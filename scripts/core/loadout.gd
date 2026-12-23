@@ -52,11 +52,13 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 }
 
 const DEFAULT_COSTUME := &"street"
+## The player starts with this for now, so shooting can be tried at once.
+const STARTING_WEAPON := &"pistol"
 const BASE_LOOT_CAPACITY := 3
 
-var owned: Dictionary[StringName, bool] = {DEFAULT_COSTUME: true}
+var owned: Dictionary[StringName, bool] = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
 var costume := DEFAULT_COSTUME
-var side_arms: Array[StringName] = []
+var side_arms: Array[StringName] = [STARTING_WEAPON]
 var heavy_back := &""
 var heavy_hip := &""
 
@@ -145,8 +147,8 @@ func unequip(id: StringName) -> void:
 
 
 func reset() -> void:
-	owned = {DEFAULT_COSTUME: true}
-	side_arms.clear()
+	owned = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
+	side_arms.assign([STARTING_WEAPON])
 	heavy_back = &""
 	heavy_hip = &""
 	_burned_costumes.clear()

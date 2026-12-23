@@ -26,6 +26,10 @@ const MAX_HEALTH := 100.0
 ## Seconds without being hurt before health starts to come back.
 const REGEN_DELAY := 6.0
 const REGEN_RATE := 8.0
+## Height the player reaches from when checking for walls in the way.
+const REACH_HEIGHT := 1.3
+## How close to a thing an obstacle can be and still count as part of it.
+const REACH_SLACK := 0.35
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.1
 const EYE_OFFSET := 0.3
@@ -265,7 +269,7 @@ func _update_interaction(delta: float) -> void:
 	var nearest_distance := INF
 	for area in _interact_area.get_overlapping_areas():
 		var candidate := area as Interactable
-		if candidate == null or not candidate.is_usable(self):
+		if candidate == null or not candidate.is_usable(self) or not _can_reach(candidate):
 			continue
 		var distance := global_position.distance_squared_to(candidate.global_position)
 		if distance < nearest_distance:
@@ -290,6 +294,20 @@ func _update_interaction(delta: float) -> void:
 		_hold_time = 0.0
 		_interact_latched = true
 		focused.complete(self)
+
+
+## False when a wall stands between the player and the thing, so nothing can
+## be used from the far side of one. Whatever the thing itself sits on or in
+## does not count.
+func _can_reach(target: Interactable) -> bool:
+	var from := global_position + Vector3.UP * minf(_height * 0.9, REACH_HEIGHT)
+	var to := target.global_position
+	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return true
+	var collider: Node = hit["collider"]
+	return collider.is_ancestor_of(target) or (hit["position"] as Vector3).distance_to(to) <= REACH_SLACK
 
 
 ## Tools shorten the jobs they are made for.

@@ -59,7 +59,7 @@ A greybox city block with a third-person player, robbery, burglary, killing, kid
   police have not seen removes some heat. Each costume works once per chase.
 - **Heavy weapons** show on your back and hip, and an officer who sees one adds
   heat.
-- **Combat.** Fists, pistol, silenced pistol, shotgun and rifle. Whatever is
+- **Combat.** You start with a pistol (press 1 to draw it). Fists, pistol, silenced pistol, shotgun and rifle. Whatever is
   under the crosshair within range is hit. Ammunition is unlimited for now.
 - **Killing.** Search the body for cash. Anyone who sees the attack reports it,
   and so does anyone who finds the body later. Killing a witness before they
