@@ -27,7 +27,7 @@ static func create(color: Color, crime_name: StringName, id: int, cash: int) -> 
 	body.rotation.z = PI / 2
 	corpse.add_child(body)
 
-	var search := Interactable.create("Hold E to search the body", SEARCH_TIME, &"", true, 1.0)
+	var search := Interactable.create("search the body", SEARCH_TIME, &"", true, 1.0)
 	search.position.y = 0.4
 	search.completed.connect(func(_player: Player) -> void: Wallet.add_cash(cash))
 	corpse.add_child(search)

@@ -11,7 +11,7 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
 offset_left = 16.0
 offset_top = 12.0
-offset_right = 1100.0
+offset_right = 1264.0
 offset_bottom = 38.0
 text = "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   1-4 draw weapon   Q holster"
 

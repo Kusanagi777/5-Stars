@@ -68,8 +68,55 @@ func _run() -> void:
 	Input.action_release("move_right")
 	_check(player.global_position.x < 2.0, "buildings block the player (x = %.2f)" % player.global_position.x)
 
+	# --- Controller. ---
+	var hud: CanvasLayer = main.get_node("HUD")
+	var before := player.global_position
+	_stick(JOY_AXIS_LEFT_Y, -1.0)  # Left stick up: walk forward (north).
+	await _physics_frames(60)
+	_stick(JOY_AXIS_LEFT_Y, 0.0)
+	var stick_walked := before.z - player.global_position.z
+	_check(stick_walked > 3.0, "the left stick moves the player (%.1f m in 1 s)" % stick_walked)
+	_check(hud.using_controller, "prompts switch to the controller once it is used")
+
+	var pivot: Node3D = player.get_node("CameraPivot")
+	var yaw_before := pivot.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	await _physics_frames(30)
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	_check(pivot.rotation.y < yaw_before - 1.0, "the right stick turns the camera")
+
+	_button(JOY_BUTTON_A, true)
+	await _physics_frames(10)
+	_button(JOY_BUTTON_A, false)
+	_check(not player.is_on_floor(), "the A button jumps")
+	await _physics_frames(90)
+
+	_button(JOY_BUTTON_LEFT_STICK, true)
+	_stick(JOY_AXIS_LEFT_Y, -1.0)
+	await _physics_frames(5)
+	_button(JOY_BUTTON_LEFT_STICK, false)
+	await _physics_frames(30)
+	_check(player.is_sprinting, "clicking the left stick sprints without holding it")
+	_stick(JOY_AXIS_LEFT_Y, 0.0)
+	await _physics_frames(20)
+	_check(not player.is_sprinting, "the sprint ends when the player stops")
+
 	print("Smoke test: %s" % ("PASSED" if _failures == 0 else "%d FAILED" % _failures))
 	quit(_failures)
+
+
+func _stick(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+
+
+func _button(button: JoyButton, pressed: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	Input.parse_input_event(event)
 
 
 func _physics_frames(count: int) -> void:

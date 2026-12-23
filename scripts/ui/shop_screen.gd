@@ -85,6 +85,7 @@ func _build() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
 	column.add_child(scroll)
 	_rows = VBoxContainer.new()
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -92,7 +93,7 @@ func _build() -> void:
 	scroll.add_child(_rows)
 
 	var hint := Label.new()
-	hint.text = "Tab or Esc to close"
+	hint.text = "Tab or Esc to close      Controller: Y or B to close, A to choose"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	column.add_child(hint)
 
@@ -105,11 +106,20 @@ func _refresh() -> void:
 		Wallet.cash, _item_name(Loadout.costume), _side_arm_names(),
 		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip),
 	]
+	# Rebuild the rows, keeping the controller's place in the list.
+	var focused_row := 0
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	if focus_owner != null and focus_owner.get_parent().get_parent() == _rows:
+		focused_row = focus_owner.get_parent().get_index()
 	for row in _rows.get_children():
+		_rows.remove_child(row)
 		row.queue_free()
 	for id: StringName in Loadout.ITEMS:
 		if _shop_mode or Loadout.owns(id):
 			_rows.add_child(_build_row(id))
+	if _rows.get_child_count() > 0:
+		var row := _rows.get_child(mini(focused_row, _rows.get_child_count() - 1))
+		(row.get_child(1) as Button).grab_focus()
 
 
 func _build_row(id: StringName) -> Control:
@@ -126,6 +136,7 @@ func _build_row(id: StringName) -> Control:
 	var button := Button.new()
 	button.custom_minimum_size = Vector2(150, 0)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.focus_mode = Control.FOCUS_ALL
 	if not Loadout.owns(id):
 		button.text = "Buy  $%d" % item["price"]
 		button.disabled = Wallet.cash < item["price"]

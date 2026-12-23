@@ -40,11 +40,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		draw(Loadout.heavy_hip)
 	elif event.is_action_pressed("holster"):
 		draw(&"")
+	elif event.is_action_pressed("weapon_next"):
+		cycle(1)
+	elif event.is_action_pressed("weapon_previous"):
+		cycle(-1)
 
 
 func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	if Input.is_action_pressed("fire") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	# A click that is only there to recapture the mouse is not an attack.
+	var stray_click := (
+		Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	)
+	if Input.is_action_pressed("fire") and not stray_click:
 		attack()
 
 
@@ -52,6 +60,16 @@ func _physics_process(delta: float) -> void:
 func draw(id: StringName) -> void:
 	if id == &"" or Loadout.is_equipped(id):
 		drawn = id
+
+
+## Steps through fists and every equipped weapon, forward or back.
+func cycle(step: int) -> void:
+	var choices: Array[StringName] = [&""]
+	choices.append_array(Loadout.side_arms)
+	for heavy in [Loadout.heavy_back, Loadout.heavy_hip]:
+		if heavy != &"":
+			choices.append(heavy)
+	drawn = choices[posmod(choices.find(drawn) + step, choices.size())]
 
 
 ## Attacks with the drawn weapon if it is ready. Returns true if it fired.

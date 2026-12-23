@@ -128,7 +128,7 @@ func _build_store(centre: Vector2, size: Vector3, color: Color) -> Store:
 func _add_fence_counter(centre: Vector2, footprint: Vector2) -> void:
 	var counter := _add_box("FenceCounter",
 		Vector3(centre.x, KERB_HEIGHT + 0.6, centre.y - footprint.y / 2 - 0.3), Vector3(2.0, 1.2, 0.6), COLOR_FENCE_COUNTER)
-	var sale := Interactable.create("Hold E to sell your loot", 1.0, &"", false, 1.0)
+	var sale := Interactable.create("sell your loot", 1.0, &"", false, 1.0)
 	sale.completed.connect(func(_player: Player) -> void: Wallet.sell_loot())
 	sale.add_to_group(&"fence_counter")
 	counter.add_child(sale)
@@ -138,7 +138,7 @@ func _add_fence_counter(centre: Vector2, footprint: Vector2) -> void:
 func _add_dealer_hatch(centre: Vector2, footprint: Vector2) -> void:
 	var hatch := _add_box("DealerHatch",
 		Vector3(centre.x + footprint.x / 2 + 0.3, KERB_HEIGHT + 0.6, centre.y), Vector3(0.6, 1.2, 2.0), COLOR_DEALER_HATCH)
-	var trade := Interactable.create("Hold E to trade with the dealer", 0.5, &"", false, 1.0)
+	var trade := Interactable.create("trade with the dealer", 0.5, &"", false, 1.0)
 	trade.completed.connect(func(_player: Player) -> void:
 		get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")
