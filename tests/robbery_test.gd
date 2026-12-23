@@ -22,6 +22,8 @@ func _run() -> void:
 	var player: CharacterBody3D = main.get_node("Player")
 	var store: Node3D = main.get_node("CityBlock/Store")
 	var clerk: CharacterBody3D = store.get_node("Clerk")
+	# This test is about witnesses and heat; police have their own test.
+	main.get_node("CityBlock/PoliceDispatch").free()
 	await _physics_frames(10)
 
 	_check(heat.stars == 1, "the player starts at one star in public")

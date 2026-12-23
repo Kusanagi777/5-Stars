@@ -29,6 +29,7 @@ var _wait_yaw := NAN
 var _state_time := 0.0
 var _witnessed_crime := &""
 var _witnessed_crime_id := 0
+var _witnessed_position := Vector3.ZERO
 var _player: Player
 
 @onready var perception: Perception = $Eyes
@@ -57,7 +58,7 @@ func _physics_process(delta: float) -> void:
 			_state_time += delta
 			move = _flee_move()
 			if _state_time >= report_delay:
-				Heat.report_crime(_witnessed_crime, _witnessed_crime_id)
+				Heat.report_crime(_witnessed_crime, _witnessed_crime_id, _witnessed_position)
 				_enter(State.RECOVERING)
 		State.RECOVERING:
 			_state_time += delta
@@ -83,6 +84,7 @@ func _physics_process(delta: float) -> void:
 func _become_witness() -> void:
 	_witnessed_crime = Heat.active_crime
 	_witnessed_crime_id = Heat.active_crime_id
+	_witnessed_position = _player.global_position
 	_enter(State.ALARMED)
 
 

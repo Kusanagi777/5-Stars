@@ -21,7 +21,7 @@ response climbs through five stars.
 
 ## Status
 
-A greybox city block with a third-person player and the first crime.
+A greybox city block with a third-person player, the first crime, and police on foot.
 
 - **Rob the corner store.** Hold E at the register for cash, or at the display
   case for loot. The clerk walks between the counter and the west wall, and
@@ -34,12 +34,24 @@ A greybox city block with a third-person player and the first crime.
 - **Fence.** Sell loot at the hatch on the pawn shop's north wall.
 - **Hideout.** Stand on the green pad outside the hideout to drain heat to zero.
 
-Police, more crimes, the shop and the loadout come next.
+- **Police.** Two officers walk beats and report any crime they see at once.
+  At two stars more arrive, run to where you were last seen, and chase on
+  sight; stay within their reach for a moment and you are arrested. At three
+  stars there are six and they fire tasers. They are slower than your sprint.
+- **Losing them.** Break line of sight and stay unseen; after a few seconds
+  the heat starts to fall. The hideout pad only works once nobody has seen
+  you for two seconds.
+- **Busted.** You lose your loot and a fifth of your cash and restart at the
+  hideout.
+
+Police vehicles, four and five stars, more crimes, the shop and the loadout
+come next.
 
 ## Layout
 
 - `scenes/` scenes. `main.tscn` is the entry point.
 - `scripts/` GDScript, mirroring `scenes/`.
 - `tests/` headless checks, run one at a time:
-  `godot --headless --script res://tests/smoke_test.gd` (movement) and
-  `godot --headless --script res://tests/robbery_test.gd` (heat, witnesses, robbery, fence, hideout)
+  `godot --headless --script res://tests/smoke_test.gd` (movement),
+  `res://tests/robbery_test.gd` (heat, witnesses, robbery, fence, hideout) and
+  `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers)

@@ -23,6 +23,8 @@ const COLOR_SAFE_ZONE := Color(0.25, 0.7, 0.35)
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const PEDESTRIAN_COUNT := 4
 
+var _hideout_spawn := Vector3.ZERO
+
 ## Buildings on the central block. `rect` is (x, z, width, depth) of the
 ## footprint's north-west corner. `sign_side` is the wall the sign hangs on.
 const BUILDINGS: Array[Dictionary] = [
@@ -54,6 +56,8 @@ func _ready() -> void:
 	_build_dumpsters()
 	_build_facades()
 	_spawn_pedestrians()
+	_bake_navigation()
+	_spawn_police()
 
 
 func _build_ground() -> void:
@@ -135,6 +139,7 @@ func _add_hideout_zone(centre: Vector2, footprint: Vector2) -> void:
 	zone.position = zone_centre + Vector3(0, 1.5, 0)
 	zone.add_to_group(&"safe_zone")
 	add_child(zone)
+	_hideout_spawn = zone_centre
 
 
 ## Passers-by who walk laps of the block's pavement in both directions.
@@ -194,6 +199,49 @@ func _build_facade_row(rng: RandomNumberGenerator, from: float, to: float, place
 
 func _facade_color(rng: RandomNumberGenerator) -> Color:
 	return Color.from_hsv(rng.randf_range(0.05, 0.12), rng.randf_range(0.1, 0.3), rng.randf_range(0.4, 0.65))
+
+
+## Builds the navigation mesh police use to path around the buildings, from
+## every static collider in the block.
+func _bake_navigation() -> void:
+	var navigation_mesh := NavigationMesh.new()
+	navigation_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	navigation_mesh.geometry_collision_mask = 1  # World.
+	navigation_mesh.cell_size = 0.25
+	navigation_mesh.cell_height = 0.25
+	navigation_mesh.agent_radius = 0.5
+	navigation_mesh.agent_height = 1.75
+	navigation_mesh.agent_max_climb = 0.25
+
+	var source_geometry := NavigationMeshSourceGeometryData3D.new()
+	NavigationServer3D.parse_source_geometry_data(navigation_mesh, source_geometry, self)
+	NavigationServer3D.bake_from_source_geometry_data(navigation_mesh, source_geometry)
+
+	var region := NavigationRegion3D.new()
+	region.name = "Navigation"
+	region.navigation_mesh = navigation_mesh
+	add_child(region)
+
+
+func _spawn_police() -> void:
+	var dispatch := PoliceDispatch.new()
+	dispatch.name = "PoliceDispatch"
+	# Patrols lap the pavement on the far side of the road, one each way.
+	var lap := BLOCK_HALF + ROAD_WIDTH + OUTER_WALK_WIDTH / 2
+	var beat := PackedVector3Array([
+		Vector3(-lap, KERB_HEIGHT, lap), Vector3(lap, KERB_HEIGHT, lap),
+		Vector3(lap, KERB_HEIGHT, -lap), Vector3(-lap, KERB_HEIGHT, -lap),
+	])
+	var reverse_beat := PackedVector3Array([beat[2], beat[1], beat[0], beat[3]])
+	dispatch.patrol_routes = [beat, reverse_beat]
+	# Reinforcements arrive from the corners of the ring road.
+	var corner := BLOCK_HALF + ROAD_WIDTH / 2
+	dispatch.spawn_points = PackedVector3Array([
+		Vector3(-corner, 0, -corner), Vector3(corner, 0, -corner),
+		Vector3(corner, 0, corner), Vector3(-corner, 0, corner),
+	])
+	dispatch.respawn_point = _hideout_spawn
+	add_child(dispatch)
 
 
 func _add_box(box_name: String, centre: Vector3, size: Vector3, color: Color, solid := true) -> Node3D:

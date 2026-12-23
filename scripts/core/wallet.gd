@@ -30,6 +30,16 @@ func sell_loot() -> int:
 	return paid
 
 
+## Being caught: all carried loot is taken along with a share of cash.
+## Returns the cash lost.
+func confiscate(cash_share: float) -> int:
+	var cash_lost := int(cash * cash_share)
+	cash -= cash_lost
+	loot_value = 0
+	changed.emit()
+	return cash_lost
+
+
 func reset() -> void:
 	cash = 0
 	loot_value = 0

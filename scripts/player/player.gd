@@ -40,6 +40,12 @@ var interact_progress: float:
 	get:
 		return _hold_time / focused.hold_time if focused != null else 0.0
 
+## True while a taser has the player locked up and unable to act.
+var is_stunned: bool:
+	get:
+		return _stun_left > 0.0
+
+var _stun_left := 0.0
 var _hold_time := 0.0
 var _interact_latched := false
 
@@ -77,16 +83,26 @@ func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * _height * 0.6
 
 
+## Locks the player in place for `duration` seconds.
+func stun(duration: float) -> void:
+	_stun_left = maxf(_stun_left, duration)
+	_cancel_interaction()
+
+
 func _physics_process(delta: float) -> void:
+	_stun_left = maxf(_stun_left - delta, 0.0)
 	_update_crouch(delta)
-	_update_interaction(delta)
+	if not is_stunned:
+		_update_interaction(delta)
 
 	if not is_on_floor():
 		velocity += get_gravity() * delta
-	elif Input.is_action_just_pressed("jump") and not is_crouching:
+	elif Input.is_action_just_pressed("jump") and not is_crouching and not is_stunned:
 		velocity.y = jump_velocity
 
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if is_stunned:
+		input = Vector2.ZERO
 	var direction := _pivot.global_basis * Vector3(input.x, 0.0, input.y)
 	direction.y = 0.0
 	direction = direction.limit_length(1.0)

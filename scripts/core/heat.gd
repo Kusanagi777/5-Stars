@@ -7,7 +7,7 @@ extends Node
 
 signal heat_changed(heat: float)
 signal stars_changed(stars: int)
-signal crime_reported(crime: StringName)
+signal crime_reported(crime: StringName, position: Vector3)
 
 const MAX_HEAT := 100.0
 const HEAT_PER_STAR := 20.0
@@ -30,6 +30,9 @@ var decay_delay := 8.0
 var decay_rate := 2.0
 ## Heat lost per second inside a safe place.
 var safe_decay_rate := 25.0
+## A safe place only works once the player has been unseen for this long, so
+## running into the hideout with police watching does not shake them.
+var safe_entry_delay := 2.0
 
 var heat := 0.0
 var stars := 1
@@ -58,7 +61,7 @@ func _process(delta: float) -> void:
 	_quiet_time += delta
 	if heat <= 0.0:
 		return
-	if in_safe_place:
+	if in_safe_place and _quiet_time >= safe_entry_delay:
 		_set_heat(heat - safe_decay_rate * delta)
 	elif _quiet_time >= decay_delay:
 		_set_heat(heat - decay_rate * delta)
@@ -77,15 +80,16 @@ func end_crime() -> void:
 	active_crime_id = 0
 
 
-## Called by a witness once they reach the police. Several witnesses of the
-## same crime only count once. Returns true if heat was added.
-func report_crime(crime: StringName, crime_id: int) -> bool:
+## Called by a witness once they reach the police, with where the player was
+## when they saw the crime. Several witnesses of the same crime only count
+## once. Returns true if heat was added.
+func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) -> bool:
 	if _reported_ids.has(crime_id):
 		return false
 	_reported_ids[crime_id] = true
 	_quiet_time = 0.0
 	_set_heat(heat + CRIME_HEAT.get(crime, 0.0))
-	crime_reported.emit(crime)
+	crime_reported.emit(crime, position)
 	return true
 
 
