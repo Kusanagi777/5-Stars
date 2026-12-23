@@ -30,6 +30,8 @@ const REGEN_RATE := 8.0
 const REACH_HEIGHT := 1.3
 ## How close to a thing an obstacle can be and still count as part of it.
 const REACH_SLACK := 0.35
+## How much further back the camera sits when driving.
+const DRIVING_CAMERA_DISTANCE := 1.7
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.1
 const EYE_OFFSET := 0.3
@@ -51,6 +53,8 @@ var visibility: float:
 
 ## The body slung over the player's shoulder, or null.
 var carried: Body
+## The car the player is driving, or null.
+var vehicle: Car
 
 ## The interactable the player is standing next to, or null.
 var focused: Interactable
@@ -114,6 +118,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## The point NPCs look at when checking whether they can see the player.
 func get_aim_point() -> Vector3:
+	if vehicle != null:
+		# A driver is seen through the windows, not through the bodywork.
+		return vehicle.global_position + Vector3.UP * 1.7
 	return global_position + Vector3.UP * _height * 0.6
 
 
@@ -146,6 +153,10 @@ func _physics_process(delta: float) -> void:
 	if _since_hurt >= REGEN_DELAY:
 		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
 	_update_stick_look(delta)
+	if vehicle != null:
+		# The car does the moving; the player rides along inside it.
+		global_position = vehicle.global_position
+		return
 	_update_carrying()
 	_update_crouch(delta)
 	if not is_stunned:
@@ -191,6 +202,41 @@ func _physics_process(delta: float) -> void:
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, facing, turn_speed * delta)
 
 	move_and_slide()
+
+
+## Gets behind the wheel. The car reads the controls from here on.
+func enter_vehicle(car: Car) -> void:
+	drop_carried()
+	_cancel_interaction()
+	focused = null
+	vehicle = car
+	velocity = Vector3.ZERO
+	is_sprinting = false
+	_collision.disabled = true
+	_visual.visible = false
+	_spring_arm.add_excluded_object(car.get_rid())
+	_spring_arm.spring_length *= DRIVING_CAMERA_DISTANCE
+
+
+## Swings the camera round with the car as it turns.
+func turn_camera(yaw: float) -> void:
+	_pivot.rotation.y += yaw
+
+
+## Steps out beside the car. Does nothing on foot.
+func leave_vehicle() -> void:
+	if vehicle == null:
+		return
+	var car := vehicle
+	vehicle = null
+	car.driver = null
+	global_position = car.exit_point()
+	_collision.disabled = false
+	_visual.visible = true
+	_spring_arm.remove_excluded_object(car.get_rid())
+	_spring_arm.spring_length /= DRIVING_CAMERA_DISTANCE
+	# The key that got the player out must not start getting back in.
+	_interact_latched = true
 
 
 ## Slings a body over the player's shoulder.

@@ -27,6 +27,9 @@ enum State { ROUTINE, ALARMED, RECOVERING }
 @export var knock_out_time := 2.0
 
 ## Points to walk between, in world space, in a loop.
+## The key id of this person's car, or 0. Whoever searches or carries them
+## off gets the key.
+var car_key := 0
 var waypoints := PackedVector3Array()
 ## Optional facing (rotation.y) to hold while paused at each waypoint.
 var waypoint_yaws := PackedFloat32Array()
@@ -91,6 +94,7 @@ func take_damage(amount: float) -> bool:
 ## is the crime witnesses to the attack, or to them being carried, report.
 func knock_out(kidnap_id: int) -> Body:
 	var body := Body.create_captive(body_color, Heat.new_crime_id(), kidnap_id)
+	body.car_key = car_key
 	get_parent().add_child(body)
 	body.global_position = global_position
 	queue_free()
@@ -99,6 +103,7 @@ func knock_out(kidnap_id: int) -> Body:
 
 func die(crime: StringName, crime_id: int) -> void:
 	var body := Body.create(body_color, crime, crime_id, randi_range(cash_min, cash_max))
+	body.car_key = car_key
 	get_parent().add_child(body)
 	body.global_position = global_position
 	queue_free()

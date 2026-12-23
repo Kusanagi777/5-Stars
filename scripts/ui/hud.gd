@@ -79,7 +79,9 @@ func _update_witnesses() -> void:
 	if player != null:
 		_health.value = player.health
 		_weapon.text = player.combat.weapon_name
-		if player.carried != null:
+		if player.vehicle != null:
+			_weapon.text = "Driving   %d km/h" % roundi(absf(player.vehicle.speed) * 3.6)
+		elif player.carried != null:
 			_weapon.text = "Carrying a %s (%s to drop)" % [
 				"captive" if player.carried.alive else "body", "D-pad down" if using_controller else "G"]
 
@@ -146,3 +148,7 @@ func _update_prompt() -> void:
 	if focused != null:
 		_prompt.text = "Hold %s to %s" % ["X" if using_controller else "E", focused.get_prompt(player)]
 		_progress.value = player.interact_progress
+	elif player != null and player.vehicle != null:
+		var action := player.vehicle.driver_prompt()
+		_prompt.visible = action != ""
+		_prompt.text = "Press %s to %s" % ["X" if using_controller else "E", action]
