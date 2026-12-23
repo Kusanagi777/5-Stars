@@ -100,9 +100,9 @@ func take_damage(amount: float) -> bool:
 
 
 func die(crime: StringName, crime_id: int) -> void:
-	var corpse := Corpse.create(UNIFORM_COLOR, crime, crime_id, randi_range(cash_min, cash_max))
-	get_parent().add_child(corpse)
-	corpse.global_position = global_position
+	var body := Body.create(UNIFORM_COLOR, crime, crime_id, randi_range(cash_min, cash_max))
+	get_parent().add_child(body)
+	body.global_position = global_position
 	queue_free()
 
 
@@ -198,10 +198,10 @@ func _patrol_watch(delta: float, wanted: bool) -> Vector3:
 		else:
 			Heat.report_crime(&"visible_weapon", Heat.new_crime_id(), _player.global_position)
 			_weapon_report_wait = weapon_report_cooldown
-	var corpse := perception.find_corpse()
-	if corpse != null:
-		corpse.found = true
-		Heat.report_crime(corpse.crime, corpse.crime_id, corpse.global_position)
+	var body := perception.find_body()
+	if body != null:
+		body.found = true
+		Heat.report_crime(body.crime, body.crime_id, body.global_position)
 	if wanted or Heat.stars >= 2:
 		state = State.RESPOND
 	return Vector3.ZERO

@@ -23,6 +23,8 @@ const COLOR_SAFE_ZONE := Color(0.25, 0.7, 0.35)
 
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const PEDESTRIAN_COUNT := 4
+## What the dealer pays for a captive delivered alive.
+const CAPTIVE_PAYOUT := 1500
 ## Seconds between checks that replace pedestrians who have been killed.
 const PEDESTRIAN_REPLACE_TIME := 30.0
 
@@ -138,11 +140,22 @@ func _add_fence_counter(centre: Vector2, footprint: Vector2) -> void:
 func _add_dealer_hatch(centre: Vector2, footprint: Vector2) -> void:
 	var hatch := _add_box("DealerHatch",
 		Vector3(centre.x + footprint.x / 2 + 0.3, KERB_HEIGHT + 0.6, centre.y), Vector3(0.6, 1.2, 2.0), COLOR_DEALER_HATCH)
+	# The dealer buys captives as well as selling gear.
 	var trade := Interactable.create("trade with the dealer", 0.5, &"", false, 1.0)
-	trade.completed.connect(func(_player: Player) -> void:
-		get_tree().call_group(&"shop_screen", &"open_shop"))
+	trade.dynamic_prompt = func(player: Player) -> String:
+		return "hand over the captive" if _has_captive(player) else trade.prompt
+	trade.completed.connect(func(player: Player) -> void:
+		if _has_captive(player):
+			player.take_carried()
+			Wallet.add_cash(CAPTIVE_PAYOUT)
+		else:
+			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")
 	hatch.add_child(trade)
+
+
+func _has_captive(player: Player) -> bool:
+	return player.carried != null and player.carried.alive
 
 
 ## The strip of pavement outside the hideout's north wall counts as off the
@@ -196,7 +209,14 @@ func _build_dumpsters() -> void:
 		# Long side runs along whichever alley the dumpster sits in.
 		var in_north_south_alley := absf(spot.x) < absf(spot.y)
 		var size := Vector3(1.2, 1.3, 2.0) if in_north_south_alley else Vector3(2.0, 1.3, 1.2)
-		_add_box("Dumpster", Vector3(spot.x, KERB_HEIGHT + size.y / 2, spot.y), size, COLOR_DUMPSTER)
+		var dumpster := _add_box("Dumpster", Vector3(spot.x, KERB_HEIGHT + size.y / 2, spot.y), size, COLOR_DUMPSTER)
+		# A dead body dropped in a dumpster is never found.
+		var hide := Interactable.create("hide the body in the dumpster", 1.0, &"", false, 1.4)
+		hide.usable_when = func(player: Player) -> bool:
+			return player.carried != null and not player.carried.alive
+		hide.completed.connect(func(player: Player) -> void: player.take_carried())
+		hide.add_to_group(&"dumpsters")
+		dumpster.add_child(hide)
 
 
 ## A closed ring of buildings around the map, so the player cannot walk off it.

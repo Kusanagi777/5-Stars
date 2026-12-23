@@ -13,7 +13,7 @@ extends CanvasLayer
 @onready var _weapon: Label = $Weapon
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   1-4 draw weapon   Q holster"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   1-4 draw weapon   Q holster   G drop"
 const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   RT attack   LB/RB change weapon"
 
 ## True once the last thing the player touched was a controller.
@@ -77,6 +77,9 @@ func _update_witnesses() -> void:
 	if player != null:
 		_health.value = player.health
 		_weapon.text = player.combat.weapon_name
+		if player.carried != null:
+			_weapon.text = "Carrying a %s (%s to drop)" % [
+				"captive" if player.carried.alive else "body", "D-pad down" if using_controller else "G"]
 
 	# Show the most urgent thing only.
 	var notice := ""
@@ -134,5 +137,5 @@ func _update_prompt() -> void:
 	_prompt.visible = focused != null
 	_progress.visible = focused != null and player.interact_progress > 0.0
 	if focused != null:
-		_prompt.text = "Hold %s to %s" % ["X" if using_controller else "E", focused.prompt]
+		_prompt.text = "Hold %s to %s" % ["X" if using_controller else "E", focused.get_prompt(player)]
 		_progress.value = player.interact_progress

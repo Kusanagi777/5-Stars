@@ -88,6 +88,13 @@ func new_crime_id() -> int:
 	return _next_crime_id - 1
 
 
+## Marks a crime that is still going on, such as carrying a captive, under
+## the id it already has, so the same crime is never counted twice.
+func resume_crime(crime: StringName, crime_id: int) -> void:
+	active_crime = crime
+	active_crime_id = crime_id
+
+
 func end_crime() -> void:
 	active_crime = &""
 	active_crime_id = 0
