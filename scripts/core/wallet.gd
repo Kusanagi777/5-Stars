@@ -6,6 +6,8 @@ signal changed
 
 var cash := 0
 var loot_value := 0
+## How many pieces of loot are being carried. The bag only holds so many.
+var loot_count := 0
 ## Everything earned so far. This is the score.
 var total_earned := 0
 
@@ -16,7 +18,12 @@ func add_cash(amount: int) -> void:
 	changed.emit()
 
 
+func has_room() -> bool:
+	return loot_count < Loadout.loot_capacity
+
+
 func add_loot(value: int) -> void:
+	loot_count += 1
 	loot_value += value
 	changed.emit()
 
@@ -25,6 +32,7 @@ func add_loot(value: int) -> void:
 func sell_loot() -> int:
 	var paid := loot_value
 	loot_value = 0
+	loot_count = 0
 	if paid > 0:
 		add_cash(paid)
 	return paid
@@ -45,6 +53,7 @@ func confiscate(cash_share: float) -> int:
 	var cash_lost := int(cash * cash_share)
 	cash -= cash_lost
 	loot_value = 0
+	loot_count = 0
 	changed.emit()
 	return cash_lost
 
@@ -52,5 +61,6 @@ func confiscate(cash_share: float) -> int:
 func reset() -> void:
 	cash = 0
 	loot_value = 0
+	loot_count = 0
 	total_earned = 0
 	changed.emit()

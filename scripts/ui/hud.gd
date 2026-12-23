@@ -26,6 +26,7 @@ var _busted_text := ""
 func _ready() -> void:
 	Heat.stars_changed.connect(func(stars: int) -> void: _stars.stars = stars)
 	Wallet.changed.connect(_update_money)
+	Loadout.changed.connect(_update_money)
 	_stars.stars = Heat.stars
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	if dispatch != null:
@@ -49,7 +50,8 @@ func _process(delta: float) -> void:
 
 
 func _update_money() -> void:
-	_money.text = "Cash $%d    Loot $%d" % [Wallet.cash, Wallet.loot_value]
+	_money.text = "Cash $%d    Loot $%d (%d of %d)" % [
+		Wallet.cash, Wallet.loot_value, Wallet.loot_count, Loadout.loot_capacity]
 
 
 func _update_witnesses() -> void:
@@ -83,6 +85,9 @@ func _update_witnesses() -> void:
 
 	# Show the most urgent thing only.
 	var notice := ""
+	var alarm_left := 0.0
+	for house: House in get_tree().get_nodes_in_group(&"houses"):
+		alarm_left = maxf(alarm_left, house.alarm_left)
 	var meter := 0.0
 	if _busted_time > 0.0:
 		notice = _busted_text
@@ -102,6 +107,8 @@ func _update_witnesses() -> void:
 		notice = "The police are searching for you"
 	elif reporting:
 		notice = "A witness is calling the police!"
+	elif alarm_left > 0.0:
+		notice = "Alarm! Switch it off at the panel: %d s" % ceili(alarm_left)
 	elif Heat.in_safe_place:
 		notice = "Safe: heat is cooling off"
 	else:

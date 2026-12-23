@@ -30,6 +30,30 @@ static func box(
 	return node
 
 
+## Adds four walls and a roof around `parent`'s origin, with a doorway in
+## the middle of the north or south wall.
+static func shell(
+	parent: Node3D, size: Vector3, color: Color, door_side: String, door_width := 3.0, door_height := 2.6
+) -> void:
+	const WALL := 0.4
+	var half := size / 2
+	var wall_y := size.y / 2
+	var door_sign := 1.0 if door_side == "south" else -1.0
+	box(parent, "WallBack", Vector3(0, wall_y, -door_sign * (half.z - WALL / 2)), Vector3(size.x, size.y, WALL), color)
+	box(parent, "WallEast", Vector3(half.x - WALL / 2, wall_y, 0), Vector3(WALL, size.y, size.z), color)
+	box(parent, "WallWest", Vector3(-half.x + WALL / 2, wall_y, 0), Vector3(WALL, size.y, size.z), color)
+	box(parent, "Roof", Vector3(0, size.y + WALL / 2, 0), Vector3(size.x, WALL, size.z), color)
+
+	var side_width := (size.x - door_width) / 2
+	var side_x := door_width / 2 + side_width / 2
+	var front_z := door_sign * (half.z - WALL / 2)
+	for side: float in [-1.0, 1.0]:
+		box(parent, "WallFront", Vector3(side * side_x, wall_y, front_z), Vector3(side_width, size.y, WALL), color)
+	var lintel_height := size.y - door_height
+	box(parent, "Lintel", Vector3(0, door_height + lintel_height / 2, front_z),
+		Vector3(door_width, lintel_height, WALL), color)
+
+
 static func material(color: Color) -> StandardMaterial3D:
 	if not _materials.has(color):
 		var new_material := StandardMaterial3D.new()

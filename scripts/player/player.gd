@@ -292,11 +292,9 @@ func _update_interaction(delta: float) -> void:
 		focused.complete(self)
 
 
-## Tools shorten crimes, but not ordinary interactions like selling loot.
+## Tools shorten the jobs they are made for.
 func _required_hold_time() -> float:
-	if focused.crime == &"":
-		return focused.hold_time
-	return focused.hold_time * Loadout.crime_time_multiplier
+	return focused.hold_time * Loadout.time_multiplier(focused.tool_tag)
 
 
 func _show_loadout() -> void:

@@ -28,7 +28,7 @@ stick or d-pad moves, A chooses, and B or Y closes.
 
 ## Status
 
-A greybox city block with a third-person player, robbery, killing, kidnapping, police on foot, and a shop.
+A greybox city block with a third-person player, robbery, burglary, killing, kidnapping, police on foot, and a shop.
 
 - **Rob the corner store.** Hold E at the register for cash, or at the display
   case for loot. The clerk walks between the counter and the west wall, and
@@ -69,6 +69,16 @@ A greybox city block with a third-person player, robbery, killing, kidnapping, p
   carry them to the dealer's hatch for $1500. Carrying is slow, and anyone who
   sees it reports a kidnapping. A captive left lying wakes after 90 seconds
   and reports the attack.
+- **Burglary.** The two houses on the west side of the block have locked
+  doors. Forcing one takes six seconds and is heard nearby; lock picks from
+  the dealer open it quietly in about two. Inside are jewellery and a laptop
+  to sell at the fence, a cash stash, and a resident who reports a burglary
+  if they see you. The house with the red box by its door is alarmed: once
+  the door opens you have 20 seconds to switch off the panel just inside, or
+  the police are called. Houses lock up and restock about two minutes after
+  you leave.
+- **Carrying limit.** You can carry three pieces of loot, or six with the
+  dealer's duffel bag.
 - **Hiding bodies.** A dead body can be searched, then carried and dropped in
   any alley dumpster, where it is never found.
 - **Noise.** Gunshots make people nearby stop and look, and bring patrol
@@ -79,7 +89,7 @@ A greybox city block with a third-person player, robbery, killing, kidnapping, p
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Police vehicles, four and five star units, burglary, car theft, ammunition
+Police vehicles, four and five star units, car theft, ammunition
 and saving come next.
 
 ## Layout
@@ -91,5 +101,6 @@ and saving come next.
   `res://tests/robbery_test.gd` (heat, witnesses, robbery, fence, hideout),
   `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers),
   `res://tests/loadout_test.gd` (shop, slots, item effects),
-  `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire) and
-  `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies)
+  `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire),
+  `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies) and
+  `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm)
