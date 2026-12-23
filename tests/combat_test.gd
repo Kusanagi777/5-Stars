@@ -56,13 +56,13 @@ func _run() -> void:
 	combat.attack()
 	await _physics_frames(2)
 	_check(not is_instance_valid(victim), "three punches kill a civilian")
-	var corpses := get_nodes_in_group("corpses")
-	_check(corpses.size() == 1, "a body is left behind")
+	var bodies := get_nodes_in_group("bodies")
+	_check(bodies.size() == 1, "a body is left behind")
 	await _physics_frames(400)
 	_check(heat.heat == 0.0, "killing a witness before they report stops the report")
 
 	# --- Searching the body. ---
-	_player.global_position = corpses[0].global_position + Vector3(0, 0.1, 1.0)
+	_player.global_position = bodies[0].global_position + Vector3(0, 0.1, 1.0)
 	await _physics_frames(5)
 	Input.action_press("interact")
 	await _physics_frames(110)
@@ -71,14 +71,14 @@ func _run() -> void:
 
 	# --- Someone finds the body. ---
 	_player.global_position = Vector3(40, 0.1, 40)
-	var passer_by := _spawn_civilian(corpses[0].global_position + Vector3(0, 0, 6))
+	var passer_by := _spawn_civilian(bodies[0].global_position + Vector3(0, 0, 6))
 	passer_by.rotation.y = 0.0  # Facing north, toward the body.
 	await _physics_frames(20)
-	_check(passer_by.state == ALARMED and corpses[0].found, "a passer-by who sees the body is alarmed")
+	_check(passer_by.state == ALARMED and bodies[0].found, "a passer-by who sees the body is alarmed")
 	await _physics_frames(260)
 	_check(is_equal_approx(heat.heat, 40.0), "the body being found reports the murder: 40 heat")
 	passer_by.free()
-	corpses[0].free()
+	bodies[0].free()
 	heat.reset()
 
 	# --- A shooting in front of a witness. ---
@@ -106,8 +106,8 @@ func _run() -> void:
 	_check(is_equal_approx(heat.heat, 50.0) and heat.stars == 3,
 		"the witness reports the assault and the murder: 50 heat, three stars (heat %.0f)" % heat.heat)
 	witness.free()
-	for corpse in get_nodes_in_group("corpses"):
-		corpse.free()
+	for body in get_nodes_in_group("bodies"):
+		body.free()
 	heat.reset()
 
 	# --- Noise. ---

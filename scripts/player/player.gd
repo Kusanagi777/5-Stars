@@ -12,6 +12,9 @@ extends CharacterBody3D
 @export var air_acceleration := 3.0
 @export var turn_speed := 12.0
 
+## Share of normal speed while carrying a body.
+@export var carry_speed_multiplier := 0.6
+
 @export_group("Camera")
 @export var mouse_sensitivity := 0.0025
 ## Camera turn rate at full right-stick deflection, in radians per second.
@@ -41,6 +44,9 @@ var visibility: float:
 		elif is_sprinting:
 			stance = 1.5
 		return stance * Loadout.visibility_multiplier
+
+## The body slung over the player's shoulder, or null.
+var carried: Body
 
 ## The interactable the player is standing next to, or null.
 var focused: Interactable
@@ -136,13 +142,14 @@ func _physics_process(delta: float) -> void:
 	if _since_hurt >= REGEN_DELAY:
 		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
 	_update_stick_look(delta)
+	_update_carrying()
 	_update_crouch(delta)
 	if not is_stunned:
 		_update_interaction(delta)
 
 	if not is_on_floor():
 		velocity += get_gravity() * delta
-	elif Input.is_action_just_pressed("jump") and not is_crouching and not is_stunned:
+	elif Input.is_action_just_pressed("jump") and not is_crouching and not is_stunned and carried == null:
 		velocity.y = jump_velocity
 
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -160,13 +167,15 @@ func _physics_process(delta: float) -> void:
 		_sprint_latched = false
 	is_sprinting = (
 		(Input.is_action_pressed("sprint") or _sprint_latched)
-		and not is_crouching and not direction.is_zero_approx()
+		and not is_crouching and not direction.is_zero_approx() and carried == null
 	)
 	var speed := walk_speed
 	if is_crouching:
 		speed = crouch_speed
 	elif is_sprinting:
 		speed = sprint_speed
+	if carried != null:
+		speed *= carry_speed_multiplier
 
 	var accel := acceleration if is_on_floor() else air_acceleration
 	var target := direction * speed
@@ -178,6 +187,51 @@ func _physics_process(delta: float) -> void:
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, facing, turn_speed * delta)
 
 	move_and_slide()
+
+
+## Slings a body over the player's shoulder.
+func pick_up(body: Body) -> void:
+	if carried != null:
+		return
+	carried = body
+	body.set_carried(true)
+	body.reparent(_visual, false)
+	body.position = Vector3(0.0, 1.15, 0.25)
+	body.rotation = Vector3.ZERO
+
+
+## Puts the carried body down in front of the player.
+func drop_carried() -> void:
+	if carried == null:
+		return
+	var body := carried
+	carried = null
+	Heat.end_crime()
+	body.reparent(get_parent(), false)
+	body.global_position = global_position - _visual.global_basis.z * 0.9
+	body.rotation = Vector3.ZERO
+	body.set_carried(false)
+
+
+## Removes the carried body from the world, as when it is handed over or
+## hidden. Returns it so the caller can read what it was.
+func take_carried() -> Body:
+	var body := carried
+	carried = null
+	if body != null:
+		Heat.end_crime()
+		body.queue_free()
+	return body
+
+
+func _update_carrying() -> void:
+	if carried == null:
+		return
+	if Input.is_action_just_pressed("drop") or is_stunned:
+		drop_carried()
+	elif Heat.active_crime == &"":
+		# Anyone who sees a body being carried knows what they are looking at.
+		Heat.resume_crime(carried.carry_crime, carried.carry_crime_id)
 
 
 func _update_stick_look(delta: float) -> void:
@@ -211,7 +265,7 @@ func _update_interaction(delta: float) -> void:
 	var nearest_distance := INF
 	for area in _interact_area.get_overlapping_areas():
 		var candidate := area as Interactable
-		if candidate == null or not candidate.enabled:
+		if candidate == null or not candidate.is_usable(self):
 			continue
 		var distance := global_position.distance_squared_to(candidate.global_position)
 		if distance < nearest_distance:

@@ -23,6 +23,8 @@ enum State { ROUTINE, ALARMED, RECOVERING }
 @export var cash_max := 120
 ## Seconds spent looking toward a noise.
 @export var startle_time := 3.0
+## Seconds of holding on from behind to knock this person out.
+@export var knock_out_time := 2.0
 
 ## Points to walk between, in world space, in a loop.
 var waypoints := PackedVector3Array()
@@ -52,11 +54,22 @@ func _ready() -> void:
 	health = max_health
 	_body_mesh.material_override = Greybox.material(body_color)
 
+	# Grabbing someone from behind knocks them out. It only works on a
+	# person going about their day who cannot see it coming.
+	var grab := Interactable.create("knock them out", knock_out_time, &"kidnapping", false, 0.8)
+	grab.position = Vector3(0, 0.9, 0.5)
+	grab.usable_when = func(player: Player) -> bool:
+		return state == State.ROUTINE and not perception.can_see(player)
+	grab.completed.connect(func(_player: Player) -> void: knock_out(grab.last_crime_id))
+	add_child(grab)
+
 
 ## Something that happens in an instant, such as a shot or a killing. This
 ## person becomes a witness if they can see the player at that moment, or
 ## if `certain` (they were the victim).
 func witness_instant_crime(crime: StringName, crime_id: int, certain := false) -> void:
+	if _player == null:
+		_player = get_tree().get_first_node_in_group(&"player") as Player
 	if _player != null and (certain or perception.can_see(_player)):
 		_add_witnessed(crime, crime_id, _player.global_position)
 
@@ -74,10 +87,20 @@ func take_damage(amount: float) -> bool:
 	return health <= 0.0
 
 
+## Leaves this person unconscious on the ground as a captive. `kidnap_id`
+## is the crime witnesses to the attack, or to them being carried, report.
+func knock_out(kidnap_id: int) -> Body:
+	var body := Body.create_captive(body_color, Heat.new_crime_id(), kidnap_id)
+	get_parent().add_child(body)
+	body.global_position = global_position
+	queue_free()
+	return body
+
+
 func die(crime: StringName, crime_id: int) -> void:
-	var corpse := Corpse.create(body_color, crime, crime_id, randi_range(cash_min, cash_max))
-	get_parent().add_child(corpse)
-	corpse.global_position = global_position
+	var body := Body.create(body_color, crime, crime_id, randi_range(cash_min, cash_max))
+	get_parent().add_child(body)
+	body.global_position = global_position
 	queue_free()
 
 
@@ -91,10 +114,10 @@ func _physics_process(delta: float) -> void:
 			perception.update(delta, _player, Heat.active_crime != &"")
 			if perception.awareness >= 1.0:
 				_add_witnessed(Heat.active_crime, Heat.active_crime_id, _player.global_position)
-			var corpse := perception.find_corpse()
-			if corpse != null:
-				corpse.found = true
-				_add_witnessed(corpse.crime, corpse.crime_id, corpse.global_position)
+			var body := perception.find_body()
+			if body != null:
+				body.found = true
+				_add_witnessed(body.crime, body.crime_id, body.global_position)
 			if state == State.ROUTINE:
 				move = _routine_move(delta)
 		State.ALARMED:

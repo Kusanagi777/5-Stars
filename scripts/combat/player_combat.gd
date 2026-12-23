@@ -74,7 +74,7 @@ func cycle(step: int) -> void:
 
 ## Attacks with the drawn weapon if it is ready. Returns true if it fired.
 func attack() -> bool:
-	if _cooldown > 0.0 or _player.is_stunned:
+	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null:
 		return false
 	var stats := _stats()
 	var weapon_range: float = stats["range"]
@@ -94,9 +94,11 @@ func attack() -> bool:
 	if noise > 0.0:
 		get_tree().call_group(&"witnesses", &"hear_noise", _player.global_position, noise)
 
-	if victim != null and victim.has_method(&"take_damage"):
+	if victim is Civilian and stats.get("tranquilliser", false):
+		victim.knock_out(_commit(&"kidnapping"))
+	elif victim != null and victim.has_method(&"take_damage"):
 		_resolve_hit(victim, stats["damage"])
-	elif is_armed:
+	elif is_armed and noise > 0.0:
 		_commit(&"shots_fired")
 	return true
 

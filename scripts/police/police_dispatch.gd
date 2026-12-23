@@ -69,6 +69,7 @@ func bust(killed := false) -> void:
 	_since_sighting = INF
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	if player != null:
+		player.drop_carried()
 		player.global_position = respawn_point
 		player.revive()
 	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):

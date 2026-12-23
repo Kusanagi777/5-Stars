@@ -20,6 +20,7 @@ response climbs through five stars.
 | Loadout | Tab | Y |
 | Attack | Left click | Right trigger |
 | Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers cycle |
+| Drop what you carry | G | D-pad down |
 | Free the mouse | Esc (click to capture it again) | |
 
 On-screen prompts follow whichever device you touched last. In the shop, the
@@ -27,7 +28,7 @@ stick or d-pad moves, A chooses, and B or Y closes.
 
 ## Status
 
-A greybox city block with a third-person player, robbery, killing, police on foot, and a shop.
+A greybox city block with a third-person player, robbery, killing, kidnapping, police on foot, and a shop.
 
 - **Rob the corner store.** Hold E at the register for cash, or at the display
   case for loot. The clerk walks between the counter and the west wall, and
@@ -63,6 +64,13 @@ A greybox city block with a third-person player, robbery, killing, police on foo
 - **Killing.** Search the body for cash. Anyone who sees the attack reports it,
   and so does anyone who finds the body later. Killing a witness before they
   report stops that report. Attacks on officers are always reported.
+- **Kidnapping.** Hold interact behind someone who has not seen you to knock
+  them out, or use the tranquilliser pistol from the dealer. Pick them up and
+  carry them to the dealer's hatch for $1500. Carrying is slow, and anyone who
+  sees it reports a kidnapping. A captive left lying wakes after 90 seconds
+  and reports the attack.
+- **Hiding bodies.** A dead body can be searched, then carried and dropped in
+  any alley dumpster, where it is never found.
 - **Noise.** Gunshots make people nearby stop and look, and bring patrol
   officers to investigate. The silenced pistol is only heard close by.
 - **Police gunfire.** At three stars officers shoot an armed player instead of
@@ -71,8 +79,8 @@ A greybox city block with a third-person player, robbery, killing, police on foo
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Police vehicles, four and five star units, more crimes, hiding bodies,
-ammunition and saving come next.
+Police vehicles, four and five star units, burglary, car theft, ammunition
+and saving come next.
 
 ## Layout
 
@@ -82,5 +90,6 @@ ammunition and saving come next.
   `godot --headless --script res://tests/smoke_test.gd` (movement),
   `res://tests/robbery_test.gd` (heat, witnesses, robbery, fence, hideout),
   `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers),
-  `res://tests/loadout_test.gd` (shop, slots, item effects) and
-  `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire)
+  `res://tests/loadout_test.gd` (shop, slots, item effects),
+  `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire) and
+  `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies)

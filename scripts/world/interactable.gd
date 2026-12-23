@@ -17,6 +17,14 @@ const LAYER := 8  # Physics layer 4, "interactable".
 @export var restock_time := 0.0
 
 var enabled := true
+## Optional extra condition, called with the player. Lets something be
+## usable only in the right circumstances, such as while carrying a body.
+var usable_when := Callable()
+## Optional prompt that depends on the player, used instead of `prompt`.
+var dynamic_prompt := Callable()
+## The id of the crime this interaction last was, for whoever handles its
+## completion.
+var last_crime_id := 0
 
 
 static func create(
@@ -41,9 +49,17 @@ func _init() -> void:
 	monitoring = false
 
 
+func is_usable(player: Player) -> bool:
+	return enabled and (not usable_when.is_valid() or usable_when.call(player))
+
+
+func get_prompt(player: Player) -> String:
+	return dynamic_prompt.call(player) if dynamic_prompt.is_valid() else prompt
+
+
 func begin() -> void:
 	if crime != &"":
-		Heat.begin_crime(crime)
+		last_crime_id = Heat.begin_crime(crime)
 
 
 func cancel() -> void:

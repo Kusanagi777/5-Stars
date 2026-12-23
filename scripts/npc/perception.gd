@@ -13,7 +13,7 @@ extends Node3D
 ## Awareness lost per second when the player is out of view.
 @export var forget_rate := 0.4
 ## How far away a body on the ground is recognised for what it is.
-@export var corpse_range := 12.0
+@export var body_range := 12.0
 
 var awareness := 0.0
 
@@ -34,10 +34,10 @@ func can_see_point(point: Vector3, max_range: float) -> bool:
 
 
 ## The first body in view that nobody has found yet, or null.
-func find_corpse() -> Corpse:
-	for corpse: Corpse in get_tree().get_nodes_in_group(&"corpses"):
-		if not corpse.found and can_see_point(corpse.global_position + Vector3.UP * 0.4, corpse_range):
-			return corpse
+func find_body() -> Body:
+	for body: Body in get_tree().get_nodes_in_group(&"bodies"):
+		if not body.found and not body.carried and can_see_point(body.global_position + Vector3.UP * 0.4, body_range):
+			return body
 	return null
 
 
