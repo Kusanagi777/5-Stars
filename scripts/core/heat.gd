@@ -17,6 +17,8 @@ const MAX_STARS := 5
 const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"trespassing": 5.0,
 	&"visible_weapon": 5.0,
+	&"shots_fired": 10.0,
+	&"assault": 10.0,
 	&"vehicle_theft": 10.0,
 	&"burglary": 15.0,
 	&"store_robbery": 25.0,

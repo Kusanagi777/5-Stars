@@ -23,6 +23,8 @@ const COLOR_SAFE_ZONE := Color(0.25, 0.7, 0.35)
 
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const PEDESTRIAN_COUNT := 4
+## Seconds between checks that replace pedestrians who have been killed.
+const PEDESTRIAN_REPLACE_TIME := 30.0
 
 var _hideout_spawn := Vector3.ZERO
 
@@ -158,23 +160,35 @@ func _add_hideout_zone(centre: Vector2, footprint: Vector2) -> void:
 
 
 ## Passers-by who walk laps of the block's pavement in both directions.
+## Anyone killed is replaced a little later.
 func _spawn_pedestrians() -> void:
+	for index in PEDESTRIAN_COUNT:
+		_spawn_pedestrian(index)
+	var arrivals := Timer.new()
+	arrivals.wait_time = PEDESTRIAN_REPLACE_TIME
+	arrivals.autostart = true
+	arrivals.timeout.connect(func() -> void:
+		if get_tree().get_nodes_in_group(&"pedestrians").size() < PEDESTRIAN_COUNT:
+			_spawn_pedestrian(randi() % PEDESTRIAN_COUNT))
+	add_child(arrivals)
+
+
+func _spawn_pedestrian(index: int) -> void:
 	var lap := BLOCK_HALF - 1.5
-	var corners := PackedVector3Array([
+	var route := PackedVector3Array([
 		Vector3(-lap, KERB_HEIGHT, lap), Vector3(lap, KERB_HEIGHT, lap),
 		Vector3(lap, KERB_HEIGHT, -lap), Vector3(-lap, KERB_HEIGHT, -lap),
 	])
-	for index in PEDESTRIAN_COUNT:
-		var pedestrian: Civilian = CIVILIAN_SCENE.instantiate()
-		pedestrian.name = "Pedestrian"
-		var route := corners.duplicate()
-		if index % 2 == 1:
-			route.reverse()
-		# Start each one at a different corner, walking to the next.
-		var start := index % route.size()
-		pedestrian.waypoints = route.slice(start + 1) + route.slice(0, start + 1)
-		pedestrian.position = route[start]
-		add_child(pedestrian, true)
+	if index % 2 == 1:
+		route.reverse()
+	var pedestrian: Civilian = CIVILIAN_SCENE.instantiate()
+	pedestrian.name = "Pedestrian"
+	# Start each one at a different corner, walking to the next.
+	var start := index % route.size()
+	pedestrian.waypoints = route.slice(start + 1) + route.slice(0, start + 1)
+	pedestrian.position = route[start]
+	pedestrian.add_to_group(&"pedestrians")
+	add_child(pedestrian, true)
 
 
 func _build_dumpsters() -> void:

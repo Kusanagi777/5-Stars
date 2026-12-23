@@ -12,19 +12,33 @@ extends Node3D
 @export var far_multiplier := 0.3
 ## Awareness lost per second when the player is out of view.
 @export var forget_rate := 0.4
+## How far away a body on the ground is recognised for what it is.
+@export var corpse_range := 12.0
 
 var awareness := 0.0
 
 
 func can_see(target: Player) -> bool:
-	var aim := target.get_aim_point()
-	var to_target := aim - global_position
-	if to_target.length() > view_range:
+	return can_see_point(target.get_aim_point(), view_range)
+
+
+## True if `point` is in range, inside the view cone and not behind a wall.
+func can_see_point(point: Vector3, max_range: float) -> bool:
+	var to_point := point - global_position
+	if to_point.length() > max_range:
 		return false
-	if (-global_basis.z).angle_to(to_target) > deg_to_rad(fov_degrees) / 2:
+	if (-global_basis.z).angle_to(to_point) > deg_to_rad(fov_degrees) / 2:
 		return false
-	var query := PhysicsRayQueryParameters3D.create(global_position, aim, 1)  # World only.
+	var query := PhysicsRayQueryParameters3D.create(global_position, point, 1)  # World only.
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
+## The first body in view that nobody has found yet, or null.
+func find_corpse() -> Corpse:
+	for corpse: Corpse in get_tree().get_nodes_in_group(&"corpses"):
+		if not corpse.found and can_see_point(corpse.global_position + Vector3.UP * 0.4, corpse_range):
+			return corpse
+	return null
 
 
 func update(delta: float, target: Player, suspicious: bool) -> void:

@@ -9,6 +9,8 @@ extends CanvasLayer
 @onready var _prompt: Label = $Prompt
 @onready var _progress: ProgressBar = $Progress
 @onready var _scanner: Label = $Scanner
+@onready var _health: ProgressBar = $Health
+@onready var _weapon: Label = $Weapon
 
 var _busted_time := 0.0
 var _busted_text := ""
@@ -46,14 +48,19 @@ func _update_witnesses() -> void:
 
 	var arrest := 0.0
 	var taser_aimed := false
+	var shooting := false
 	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
 		awareness = maxf(awareness, officer.perception.awareness)
 		arrest = maxf(arrest, officer.arrest_progress)
 		taser_aimed = taser_aimed or officer.is_aiming_taser
+		shooting = shooting or officer.is_shooting
 
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	_update_scanner(player)
+	if player != null:
+		_health.value = player.health
+		_weapon.text = player.combat.weapon_name
 
 	# Show the most urgent thing only.
 	var notice := ""
@@ -63,6 +70,8 @@ func _update_witnesses() -> void:
 	elif player != null and player.is_stunned:
 		notice = "Tasered!"
 		meter = arrest
+	elif shooting:
+		notice = "The police are shooting at you!"
 	elif arrest > 0.0:
 		notice = "You are being arrested. Get away!"
 		meter = arrest
@@ -97,8 +106,9 @@ func _update_scanner(player: Player) -> void:
 	_scanner.text = "Scanner: nearest officer %d m" % int(nearest) if nearest < INF else "Scanner: no officers nearby"
 
 
-func _on_busted(cash_lost: int, loot_lost: int) -> void:
-	_busted_text = "BUSTED! The police took $%d in cash and $%d of loot." % [cash_lost, loot_lost]
+func _on_busted(cash_lost: int, loot_lost: int, killed: bool) -> void:
+	var headline := "SHOT DOWN!" if killed else "BUSTED!"
+	_busted_text = "%s You lost $%d in cash and $%d of loot." % [headline, cash_lost, loot_lost]
 	_busted_time = 5.0
 
 

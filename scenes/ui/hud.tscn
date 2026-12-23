@@ -11,9 +11,9 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
 offset_left = 16.0
 offset_top = 12.0
-offset_right = 900.0
+offset_right = 1100.0
 offset_bottom = 38.0
-text = "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Esc free the mouse"
+text = "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   1-4 draw weapon   Q holster"
 
 [node name="Money" type="Label" parent="."]
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
@@ -101,3 +101,44 @@ grow_horizontal = 2
 grow_vertical = 0
 max_value = 1.0
 show_percentage = false
+
+[node name="Health" type="ProgressBar" parent="."]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -36.0
+offset_right = 236.0
+offset_bottom = -16.0
+grow_vertical = 0
+value = 100.0
+show_percentage = false
+
+[node name="Weapon" type="Label" parent="."]
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -316.0
+offset_top = -46.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 20
+text = "Fists"
+horizontal_alignment = 2
+
+[node name="Crosshair" type="ColorRect" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -2.0
+offset_top = -2.0
+offset_right = 2.0
+offset_bottom = 2.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2

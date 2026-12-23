@@ -18,11 +18,14 @@ response climbs through five stars.
 | Jump | Space |
 | Interact | Hold E |
 | Loadout | Tab |
+| Attack | Left click |
+| Draw a weapon | 1 and 2 side arms, 3 back, 4 hip |
+| Holster (fists) | Q |
 | Free the mouse | Esc (click to capture it again) |
 
 ## Status
 
-A greybox city block with a third-person player, the first crime, police on foot, and a shop.
+A greybox city block with a third-person player, robbery, killing, police on foot, and a shop.
 
 - **Rob the corner store.** Hold E at the register for cash, or at the display
   case for loot. The clerk walks between the counter and the west wall, and
@@ -52,12 +55,22 @@ A greybox city block with a third-person player, the first crime, police on foot
 - **Costume change.** While wanted and unseen, changing into a costume the
   police have not seen removes some heat. Each costume works once per chase.
 - **Heavy weapons** show on your back and hip, and an officer who sees one adds
-  heat. Weapons cannot be fired yet.
+  heat.
+- **Combat.** Fists, pistol, silenced pistol, shotgun and rifle. Whatever is
+  under the crosshair within range is hit. Ammunition is unlimited for now.
+- **Killing.** Search the body for cash. Anyone who sees the attack reports it,
+  and so does anyone who finds the body later. Killing a witness before they
+  report stops that report. Attacks on officers are always reported.
+- **Noise.** Gunshots make people nearby stop and look, and bring patrol
+  officers to investigate. The silenced pistol is only heard close by.
+- **Police gunfire.** At three stars officers shoot an armed player instead of
+  using tasers. Your health comes back after a few seconds unhurt; at zero you
+  go down, which costs the same as being arrested.
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Combat, police vehicles, four and five stars, more crimes and saving come
-next.
+Police vehicles, four and five star units, more crimes, hiding bodies,
+ammunition and saving come next.
 
 ## Layout
 
@@ -66,5 +79,6 @@ next.
 - `tests/` headless checks, run one at a time:
   `godot --headless --script res://tests/smoke_test.gd` (movement),
   `res://tests/robbery_test.gd` (heat, witnesses, robbery, fence, hideout),
-  `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers) and
-  `res://tests/loadout_test.gd` (shop, slots, item effects)
+  `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers),
+  `res://tests/loadout_test.gd` (shop, slots, item effects) and
+  `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire)
