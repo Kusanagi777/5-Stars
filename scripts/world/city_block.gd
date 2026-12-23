@@ -21,6 +21,20 @@ const COLOR_FENCE_COUNTER := Color(0.3, 0.22, 0.1)
 const COLOR_DEALER_HATCH := Color(0.25, 0.12, 0.3)
 const COLOR_SAFE_ZONE := Color(0.25, 0.7, 0.35)
 
+const COLOR_CAR_DROP := Color(0.55, 0.25, 0.6)
+## Parked cars: position, heading in radians (0 faces north), colour, and
+## whether the owner is standing nearby with the key.
+const PARKED_CARS: Array[Dictionary] = [
+	{"at": Vector2(-10, 31.3), "yaw": -PI / 2, "color": Color(0.7, 0.15, 0.15), "owner": true},
+	{"at": Vector2(14, 31.3), "yaw": -PI / 2, "color": Color(0.85, 0.85, 0.8), "owner": false},
+	{"at": Vector2(-31.3, -6), "yaw": 0.0, "color": Color(0.15, 0.3, 0.6), "owner": true},
+	{"at": Vector2(31.3, 14), "yaw": PI, "color": Color(0.2, 0.2, 0.22), "owner": false},
+]
+## Seconds between checks that replace cars that have been sold.
+const CAR_REPLACE_TIME := 120.0
+## Where stolen cars are sold: on the east road, outside the dealer.
+const CAR_DROP := Rect2(30.4, -12.5, 4.2, 8)
+
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const PEDESTRIAN_COUNT := 4
 ## What the dealer pays for a captive delivered alive.
@@ -29,6 +43,8 @@ const CAPTIVE_PAYOUT := 1500
 const PEDESTRIAN_REPLACE_TIME := 30.0
 
 var _hideout_spawn := Vector3.ZERO
+var _parked: Array[Car] = []
+var _car_owners: Array[Civilian] = []
 
 ## Buildings on the central block. `rect` is (x, z, width, depth) of the
 ## footprint's north-west corner. `sign_side` is the wall the sign hangs on.
@@ -69,6 +85,8 @@ func _ready() -> void:
 	for house: House in get_tree().get_nodes_in_group(&"houses"):
 		house.lock()
 	_spawn_police()
+	_build_car_drop()
+	_spawn_cars()
 
 
 func _build_ground() -> void:
@@ -215,6 +233,77 @@ func _spawn_pedestrian(index: int) -> void:
 	pedestrian.position = route[start]
 	pedestrian.add_to_group(&"pedestrians")
 	add_child(pedestrian, true)
+
+
+## A painted bay where the dealer takes stolen cars.
+func _build_car_drop() -> void:
+	var centre := CAR_DROP.get_center()
+	_add_box("CarDropPaint", Vector3(centre.x, 0.01, centre.y),
+		Vector3(CAR_DROP.size.x, 0.02, CAR_DROP.size.y), COLOR_CAR_DROP, false)
+	var label := Label3D.new()
+	label.text = "CAR DROP"
+	label.font_size = 96
+	label.position = Vector3(CAR_DROP.position.x - 0.3, 2.6, centre.y)
+	label.rotation.y = PI / 2
+	label.double_sided = true
+	add_child(label)
+
+	var drop := Area3D.new()
+	drop.name = "CarDrop"
+	drop.collision_layer = 0
+	drop.collision_mask = Car.LAYER
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(CAR_DROP.size.x, 2, CAR_DROP.size.y)
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	drop.add_child(collision)
+	drop.position = Vector3(centre.x, 1, centre.y)
+	drop.add_to_group(&"car_drops")
+	add_child(drop)
+
+
+## Cars are parked after the navigation mesh is baked, so that the mesh has
+## no holes where a car used to be.
+func _spawn_cars() -> void:
+	_parked.resize(PARKED_CARS.size())
+	_car_owners.resize(PARKED_CARS.size())
+	for index in PARKED_CARS.size():
+		_park_car(index)
+	var deliveries := Timer.new()
+	deliveries.wait_time = CAR_REPLACE_TIME
+	deliveries.autostart = true
+	deliveries.timeout.connect(func() -> void:
+		for index in PARKED_CARS.size():
+			if not is_instance_valid(_parked[index]):
+				_park_car(index))
+	add_child(deliveries)
+
+
+func _park_car(index: int) -> void:
+	var spot: Dictionary = PARKED_CARS[index]
+	var at: Vector2 = spot["at"]
+	var car := Car.create(spot["color"], Heat.new_crime_id())
+	car.name = "Car"
+	car.position = Vector3(at.x, 0, at.y)
+	car.rotation.y = spot["yaw"]
+	add_child(car, true)
+	_parked[index] = car
+	if spot["owner"] and is_instance_valid(_car_owners[index]):
+		# The owner of the car that was taken has bought another.
+		_car_owners[index].car_key = car.key_id
+	elif spot["owner"]:
+		# The owner waits on the pavement next to the car, key in pocket.
+		var owner_civilian: Civilian = CIVILIAN_SCENE.instantiate()
+		owner_civilian.name = "CarOwner"
+		owner_civilian.car_key = car.key_id
+		owner_civilian.body_color = (spot["color"] as Color).lightened(0.3)
+		owner_civilian.wait_time = 10.0
+		var kerb := Vector3(at.x, KERB_HEIGHT, at.y).move_toward(Vector3(0, KERB_HEIGHT, 0), 2.6)
+		var along := Vector3(4, 0, 0) if absf(at.y) > absf(at.x) else Vector3(0, 0, 4)
+		owner_civilian.position = kerb
+		owner_civilian.waypoints = PackedVector3Array([kerb + along, kerb - along])
+		add_child(owner_civilian, true)
+		_car_owners[index] = owner_civilian
 
 
 func _build_dumpsters() -> void:

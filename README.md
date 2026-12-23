@@ -28,7 +28,7 @@ stick or d-pad moves, A chooses, and B or Y closes.
 
 ## Status
 
-A greybox city block with a third-person player, robbery, burglary, killing, kidnapping, police on foot, and a shop.
+A greybox city block with a third-person player, robbery, burglary, car theft, killing, kidnapping, police on foot, and a shop.
 
 - **Rob the corner store.** Hold E at the register for cash, or at the display
   case for loot. The clerk walks between the counter and the west wall, and
@@ -79,6 +79,17 @@ A greybox city block with a third-person player, robbery, burglary, killing, kid
   you leave.
 - **Carrying limit.** You can carry three pieces of loot, or six with the
   dealer's duffel bag.
+- **Car theft and driving.** Four cars are parked on the ring road. To get
+  in, smash the window (fast, loud, lowers the price), slip the lock with
+  the dealer's slim jim, or take the key from the owner, who waits by two of
+  the cars: search their body or carry them off. Without the key the car
+  then has to be hot-wired, which takes six seconds, or under three with a
+  wiring kit. Being seen at any of it is vehicle theft, reported once per
+  car. Drive with W and S, steer with A and D (left stick on a controller),
+  and press interact when stopped to get out. Stop on the purple CAR DROP
+  bay outside the warehouse and press interact to sell the car for $900, or
+  $630 with a smashed window. Hitting people at speed hurts or kills them.
+  Sold cars are replaced after about two minutes.
 - **Hiding bodies.** A dead body can be searched, then carried and dropped in
   any alley dumpster, where it is never found.
 - **Noise.** Gunshots make people nearby stop and look, and bring patrol
@@ -89,7 +100,7 @@ A greybox city block with a third-person player, robbery, burglary, killing, kid
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Police vehicles, four and five star units, car theft, ammunition
+Police vehicles, four and five star units, ammunition
 and saving come next.
 
 ## Layout
@@ -102,5 +113,6 @@ and saving come next.
   `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers),
   `res://tests/loadout_test.gd` (shop, slots, item effects),
   `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire),
-  `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies) and
-  `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm)
+  `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies),
+  `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm) and
+  `res://tests/driving_test.gd` (car theft, keys, driving, selling cars)

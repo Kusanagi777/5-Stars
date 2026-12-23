@@ -1,0 +1,204 @@
+extends SceneTree
+## Headless test of car theft and driving: getting in by window, key and
+## slim jim, hot-wiring, driving, selling at the car drop, witnesses,
+## running people down, and being busted at the wheel. Run with:
+##   godot --headless --script res://tests/driving_test.gd
+## Exits with the number of failed checks.
+##
+## Scripts run this way are compiled before autoloads exist, so tests must not
+## name project classes (Player, Car, ...) or autoloads as types.
+
+const CIVILIAN_SCENE := "res://scenes/npc/civilian.tscn"
+
+var _failures := 0
+var _main: Node3D
+var _player: CharacterBody3D
+var _reports: Array[StringName] = []
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var heat: Node = root.get_node("Heat")
+	var wallet: Node = root.get_node("Wallet")
+	var loadout: Node = root.get_node("Loadout")
+	_main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(_main)
+	_player = _main.get_node("Player")
+	var cars := get_nodes_in_group("cars")
+	_check(cars.size() == 4, "four cars are parked around the block")
+	var owners := 0
+	for civilian in get_nodes_in_group("civilians"):
+		if civilian.car_key != 0:
+			owners += 1
+		civilian.free()
+	_check(owners == 2, "two of the owners are standing by their cars")
+	for officer in get_nodes_in_group("officers"):
+		officer.free()
+	var dispatch: Node = get_first_node_in_group("police_dispatch")
+	dispatch.process_mode = Node.PROCESS_MODE_DISABLED
+	heat.crime_reported.connect(func(crime: StringName, _position: Vector3) -> void: _reports.append(crime))
+	await _physics_frames(10)
+
+	# --- Smashing the window and hot-wiring. ---
+	var car: CharacterBody3D = cars[0]
+	_stand_at_door(car)
+	await _physics_frames(5)
+	_check(_prompt() == "smash the window", "a locked car's window can be smashed")
+	await _hold_interact(100)
+	_check(not car.is_locked and car.window_broken, "smashing the window gets the door open")
+	_check(_prompt() == "hot-wire the car", "an open car still has to be hot-wired")
+	await _hold_interact(370)
+	_check(car.is_started, "hot-wiring takes six seconds")
+	_check(heat.heat == 0.0, "a theft nobody sees adds no heat")
+	await _hold_interact(30)
+	_check(_player.vehicle == car, "the player gets in")
+
+	# --- Driving. ---
+	var start := car.global_position
+	var heading: float = car.rotation.y
+	Input.action_press("move_forward")
+	await _physics_frames(150)
+	_check(car.speed > 10.0, "the car picks up speed (%.1f m/s)" % car.speed)
+	_check(car.global_position.x - start.x > 10.0, "it drives the way it is facing")
+	_check(_player.global_position.distance_to(car.global_position) < 0.1, "the player rides along")
+	Input.action_press("interact")
+	await _physics_frames(3)
+	Input.action_release("interact")
+	_check(_player.vehicle == car, "nobody gets out of a moving car")
+	Input.action_press("move_left")
+	await _physics_frames(20)
+	Input.action_release("move_left")
+	Input.action_release("move_forward")
+	_check(car.rotation.y > heading + 0.2, "it steers")
+	car.speed = 0.0
+	await _physics_frames(5)
+	await _tap_interact()
+	_check(_player.vehicle == null and _player.global_position.distance_to(car.global_position) < 3.0,
+		"stopped, the player can get out beside it")
+
+	# --- Selling at the car drop. ---
+	var drop: Area3D = get_first_node_in_group("car_drops")
+	car.global_position = Vector3(drop.global_position.x, 0, drop.global_position.z)
+	car.rotation.y = 0.0
+	_stand_at_door(car)
+	await _physics_frames(5)
+	_check(_prompt() == "get in", "a car that is running needs no more work")
+	await _hold_interact(30)
+	_check(car.driver_prompt().begins_with("sell"), "on the car drop, the car can be sold")
+	await _tap_interact()
+	await _physics_frames(3)
+	_check(wallet.cash == 630 and not is_instance_valid(car), "a car with a smashed window sells for $630 (cash %d)" % wallet.cash)
+	_check(_player.vehicle == null, "selling puts the player back on foot")
+
+	# --- The owner's key. ---
+	car = cars[2]
+	var owner_civilian := _spawn_civilian(car.global_position + Vector3(6, 0, 0))
+	owner_civilian.car_key = car.key_id
+	owner_civilian.die(&"murder", heat.new_crime_id())
+	await _physics_frames(3)
+	var body: Node3D = get_first_node_in_group("bodies")
+	_player.global_position = body.global_position + Vector3(0.6, 0.1, 0)
+	await _physics_frames(5)
+	await _hold_interact(100)
+	_check(wallet.has_key(car.key_id), "searching the owner's body finds the key")
+	body.free()
+	_stand_at_door(car)
+	await _physics_frames(5)
+	_check(_prompt() == "unlock the car with its key", "the key opens the car")
+	await _hold_interact(30)
+	await _hold_interact(30)
+	_check(_player.vehicle == car and not car.window_broken, "with the key there is nothing to smash or hot-wire")
+	await _tap_interact()
+
+	# --- Slim jim and wiring kit. ---
+	wallet.add_cash(1000)
+	_check(loadout.buy(&"slim_jim") and loadout.buy(&"wiring_kit"), "the dealer sells a slim jim and a wiring kit")
+	car = cars[1]
+	_stand_at_door(car)
+	await _physics_frames(5)
+	_check(_prompt() == "slip the lock", "a slim jim opens a door without breaking anything")
+	await _hold_interact(190)
+	_check(not car.is_locked and not car.window_broken, "the window is left alone")
+	await _hold_interact(155)
+	_check(car.is_started, "a wiring kit hot-wires in under three seconds")
+
+	# --- Witnesses see one theft, however many steps it takes. ---
+	heat.reset()
+	_reports.clear()
+	car = cars[3]
+	_stand_at_door(car)
+	var witness := _spawn_civilian(_player.global_position + Vector3(0, 0, 5))
+	witness.flees = false
+	witness.rotation.y = PI  # Facing north... toward the player.
+	witness.look_at(_player.global_position, Vector3.UP)
+	await _physics_frames(5)
+	await _hold_interact(190)
+	await _hold_interact(155)
+	await _physics_frames(360)
+	_check(_reports == [&"vehicle_theft"], "breaking in and hot-wiring in front of someone is reported once (%s)" % [_reports])
+	witness.free()
+
+	# --- Running someone down. ---
+	await _hold_interact(30)
+	_check(_player.vehicle == car, "the player gets into the last car")
+	car.global_position = Vector3(-20, 0, 35)
+	car.rotation.y = -PI / 2  # Facing east along the south road.
+	var victim := _spawn_civilian(Vector3(0, 0, 35))
+	victim.flees = false
+	Input.action_press("move_forward")
+	await _physics_frames(200)
+	Input.action_release("move_forward")
+	_check(not is_instance_valid(victim) or victim.health < 100.0, "hitting someone at speed hurts them")
+
+	# --- Busted at the wheel. ---
+	dispatch.bust()
+	await _physics_frames(3)
+	_check(_player.vehicle == null and _player.visible, "being caught pulls the player out of the car")
+
+	print("Driving test: %s" % ("PASSED" if _failures == 0 else "%d FAILED" % _failures))
+	quit(_failures)
+
+
+## Puts the player on foot next to the driver's door.
+func _stand_at_door(car: Node3D) -> void:
+	_player.global_position = car.to_global(Vector3(-1.9, 0.1, 0.2))
+
+
+func _prompt() -> String:
+	return _player.focused.get_prompt(_player) if _player.focused != null else ""
+
+
+func _tap_interact() -> void:
+	Input.action_press("interact")
+	await _physics_frames(2)
+	Input.action_release("interact")
+	await _physics_frames(2)
+
+
+func _hold_interact(frames: int) -> void:
+	Input.action_press("interact")
+	await _physics_frames(frames)
+	Input.action_release("interact")
+	await _physics_frames(2)
+
+func _spawn_civilian(at: Vector3) -> CharacterBody3D:
+	var civilian: CharacterBody3D = load(CIVILIAN_SCENE).instantiate()
+	civilian.position = at
+	_main.add_child(civilian)
+	return civilian
+
+
+func _physics_frames(count: int) -> void:
+	for i in count:
+		await physics_frame
+
+
+func _check(condition: bool, description: String) -> void:
+	if condition:
+		print("  ok    ", description)
+	else:
+		_failures += 1
+		print("  FAIL  ", description)

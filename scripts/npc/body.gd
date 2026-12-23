@@ -24,6 +24,8 @@ var alive := false
 var found := false
 var carried := false
 var wake_left := WAKE_TIME
+## The key id of this person's car, or 0 if they have none on them.
+var car_key := 0
 
 var _color := Color.GRAY
 var _cash := 0
@@ -91,6 +93,9 @@ func set_carried(value: bool) -> void:
 
 
 func _on_used(player: Player) -> void:
+	if car_key != 0:
+		Wallet.add_key(car_key)
+		car_key = 0
 	if _searched:
 		player.pick_up(self)
 	else:
@@ -108,6 +113,7 @@ func _offer_pick_up(prompt: String) -> void:
 func _wake() -> void:
 	var civilian: Civilian = load(CIVILIAN_SCENE_PATH).instantiate()
 	civilian.body_color = _color
+	civilian.car_key = car_key
 	civilian.position = global_position
 	get_parent().add_child(civilian)
 	if not found:

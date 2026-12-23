@@ -8,8 +8,19 @@ var cash := 0
 var loot_value := 0
 ## How many pieces of loot are being carried. The bag only holds so many.
 var loot_count := 0
+## Keys taken from car owners, by the car's key id.
+var car_keys: Dictionary[int, bool] = {}
 ## Everything earned so far. This is the score.
 var total_earned := 0
+
+
+func add_key(key_id: int) -> void:
+	car_keys[key_id] = true
+	changed.emit()
+
+
+func has_key(key_id: int) -> bool:
+	return car_keys.has(key_id)
 
 
 func add_cash(amount: int) -> void:

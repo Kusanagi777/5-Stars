@@ -5,7 +5,7 @@ extends Node
 ## is hit.
 
 const FISTS: Dictionary = {"name": "Fists", "damage": 34.0, "interval": 0.5, "range": 2.2, "noise": 0.0}
-const HIT_MASK := 5  # World and NPCs.
+const HIT_MASK := 21  # World, NPCs and vehicles.
 const TRACER_TIME := 0.06
 const TRACER_COLOR := Color(1.0, 0.9, 0.5)
 
@@ -74,7 +74,7 @@ func cycle(step: int) -> void:
 
 ## Attacks with the drawn weapon if it is ready. Returns true if it fired.
 func attack() -> bool:
-	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null:
+	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null or _player.vehicle != null:
 		return false
 	var stats := _stats()
 	var weapon_range: float = stats["range"]
@@ -97,13 +97,13 @@ func attack() -> bool:
 	if victim is Civilian and stats.get("tranquilliser", false):
 		victim.knock_out(_commit(&"kidnapping"))
 	elif victim != null and victim.has_method(&"take_damage"):
-		_resolve_hit(victim, stats["damage"])
+		resolve_hit(victim, stats["damage"])
 	elif is_armed and noise > 0.0:
 		_commit(&"shots_fired")
 	return true
 
 
-func _resolve_hit(victim: Node, damage: float) -> void:
+func resolve_hit(victim: Node, damage: float) -> void:
 	var is_officer := victim is Officer
 	var killed: bool = victim.take_damage(damage)
 	var crime := &"assault"

@@ -27,6 +27,9 @@ var dynamic_prompt := Callable()
 ## The id of the crime this interaction last was, for whoever handles its
 ## completion.
 var last_crime_id := 0
+## If set, every use is part of this one crime, so witnesses to different
+## stages of the same job report it once.
+var crime_id := 0
 
 
 static func create(
@@ -60,7 +63,12 @@ func get_prompt(player: Player) -> String:
 
 
 func begin() -> void:
-	if crime != &"":
+	if crime == &"":
+		return
+	if crime_id != 0:
+		Heat.resume_crime(crime, crime_id)
+		last_crime_id = crime_id
+	else:
 		last_crime_id = Heat.begin_crime(crime)
 
 
