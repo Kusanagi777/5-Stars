@@ -3,9 +3,9 @@ extends CharacterBody3D
 ## A police officer on foot. Walks a beat at one star and reports any crime
 ## they see at once. From two stars they run to the player's last known
 ## position, chase on sight, and arrest by staying within reach. From three
-## stars they also fire tasers.
+## stars they also fire tasers, or their guns if the player is armed.
 
-enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE }
+enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE, INVESTIGATE }
 
 @export var patrol_speed := 1.6
 @export var respond_speed := 5.0
@@ -24,6 +24,18 @@ enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE }
 @export var lose_sight_time := 1.5
 ## Seconds before the same officer reports a visible heavy weapon again.
 @export var weapon_report_cooldown := 20.0
+@export var max_health := 150.0
+@export var gun_range := 22.0
+@export var gun_damage := 15.0
+@export var gun_interval := 0.9
+## Chance to hit at point-blank range; it falls away with distance.
+@export var gun_accuracy := 0.75
+## Seconds spent looking around where a noise came from.
+@export var investigate_time := 4.0
+@export var cash_min := 60
+@export var cash_max := 150
+
+const UNIFORM_COLOR := Color(0.08, 0.12, 0.35)
 
 var dispatch: PoliceDispatch
 ## Beat to walk at one star, in world space, in a loop.
@@ -37,6 +49,10 @@ var arrest_progress := 0.0
 var is_aiming_taser: bool:
 	get:
 		return _taser_aim > 0.0
+var is_shooting: bool:
+	get:
+		return _since_shot < 1.5
+var health := 0.0
 
 var _waypoint_index := 0
 var _lost_time := 0.0
@@ -46,6 +62,10 @@ var _search_time := 0.0
 var _taser_aim := 0.0
 var _taser_wait := 0.0
 var _weapon_report_wait := 0.0
+var _gun_wait := 0.0
+var _since_shot := INF
+var _investigate_point := Vector3.ZERO
+var _investigate_left := 0.0
 var _player: Player
 
 @onready var perception: Perception = $Eyes
@@ -55,6 +75,35 @@ var _player: Player
 
 func _ready() -> void:
 	add_to_group(&"officers")
+	add_to_group(&"witnesses")
+	health = max_health
+
+
+## An officer who sees a crime that happens in an instant reports it at once.
+func witness_instant_crime(crime: StringName, crime_id: int, certain := false) -> void:
+	if _player != null and (certain or perception.can_see(_player)):
+		Heat.report_crime(crime, crime_id, _player.global_position)
+
+
+## Officers on the beat go and look at where a loud noise came from.
+func hear_noise(noise_position: Vector3, radius: float) -> void:
+	if state == State.PATROL and global_position.distance_to(noise_position) <= radius:
+		state = State.INVESTIGATE
+		_investigate_point = noise_position
+		_investigate_left = investigate_time
+
+
+## Returns true if this killed them. The attacker then calls `die`.
+func take_damage(amount: float) -> bool:
+	health -= amount
+	return health <= 0.0
+
+
+func die(crime: StringName, crime_id: int) -> void:
+	var corpse := Corpse.create(UNIFORM_COLOR, crime, crime_id, randi_range(cash_min, cash_max))
+	get_parent().add_child(corpse)
+	corpse.global_position = global_position
+	queue_free()
 
 
 ## Drop whatever the officer was doing, after the player has been caught.
@@ -74,6 +123,8 @@ func _physics_process(delta: float) -> void:
 	var wanted := Heat.stars >= 2
 	var sees_player := perception.can_see(_player)
 	_taser_wait = maxf(_taser_wait - delta, 0.0)
+	_gun_wait = maxf(_gun_wait - delta, 0.0)
+	_since_shot += delta
 	if state != State.CHASE:
 		arrest_progress = 0.0
 		_taser_aim = 0.0
@@ -102,6 +153,8 @@ func _physics_process(delta: float) -> void:
 				state = State.RESPOND  # Someone else has found them.
 			else:
 				move = _search(delta)
+		State.INVESTIGATE:
+			move = _investigate(delta, wanted)
 		State.LEAVE:
 			if wanted:
 				state = State.RESPOND
@@ -121,6 +174,17 @@ func _physics_process(delta: float) -> void:
 
 
 func _patrol(delta: float, wanted: bool) -> Vector3:
+	_patrol_watch(delta, wanted)
+	if state != State.PATROL or waypoints.is_empty():
+		return Vector3.ZERO
+	if _flat_distance(waypoints[_waypoint_index]) < 1.0:
+		_waypoint_index = (_waypoint_index + 1) % waypoints.size()
+	return _path_toward(waypoints[_waypoint_index], patrol_speed)
+
+
+## What an officer who is not yet chasing anyone looks out for. Switches to
+## RESPOND if the player is, or becomes, wanted.
+func _patrol_watch(delta: float, wanted: bool) -> Vector3:
 	# On the beat an officer is a witness like anyone else, but with a radio:
 	# what they see is reported the moment they are sure of it.
 	# A heavy weapon on show is suspicious in itself.
@@ -134,15 +198,13 @@ func _patrol(delta: float, wanted: bool) -> Vector3:
 		else:
 			Heat.report_crime(&"visible_weapon", Heat.new_crime_id(), _player.global_position)
 			_weapon_report_wait = weapon_report_cooldown
-		wanted = Heat.stars >= 2
-	if wanted:
+	var corpse := perception.find_corpse()
+	if corpse != null:
+		corpse.found = true
+		Heat.report_crime(corpse.crime, corpse.crime_id, corpse.global_position)
+	if wanted or Heat.stars >= 2:
 		state = State.RESPOND
-		return Vector3.ZERO
-	if waypoints.is_empty():
-		return Vector3.ZERO
-	if _flat_distance(waypoints[_waypoint_index]) < 1.0:
-		_waypoint_index = (_waypoint_index + 1) % waypoints.size()
-	return _path_toward(waypoints[_waypoint_index], patrol_speed)
+	return Vector3.ZERO
 
 
 func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
@@ -168,7 +230,11 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 	else:
 		arrest_progress = maxf(arrest_progress - delta / arrest_time, 0.0)
 
-	_update_taser(delta, sees_player and distance <= taser_range)
+	if Heat.stars >= 3 and _player.is_armed:
+		_taser_aim = 0.0
+		_update_gun(sees_player and distance <= gun_range, distance)
+	else:
+		_update_taser(delta, sees_player and distance <= taser_range)
 
 	if distance <= arrest_range * 0.6:
 		return Vector3.ZERO  # Close enough; hold position and make the arrest.
@@ -185,6 +251,32 @@ func _update_taser(delta: float, in_range: bool) -> void:
 		_taser_aim = 0.0
 		_taser_wait = taser_cooldown
 		_player.stun(taser_stun_time)
+
+
+func _update_gun(in_range: bool, distance: float) -> void:
+	if not in_range or _gun_wait > 0.0:
+		return
+	_gun_wait = gun_interval
+	_since_shot = 0.0
+	var chance := gun_accuracy * (1.0 - distance / gun_range * 0.7)
+	if _player.is_sprinting:
+		chance *= 0.6
+	if randf() < chance:
+		_player.take_damage(gun_damage)
+
+
+## Walk to where a noise came from, look around, then go back to the beat.
+## Anything seen on the way is handled as it would be on patrol.
+func _investigate(delta: float, wanted: bool) -> Vector3:
+	var move := _patrol_watch(delta, wanted)
+	if state != State.INVESTIGATE:
+		return move
+	if _flat_distance(_investigate_point) > 2.0:
+		return _path_toward(_investigate_point, respond_speed * 0.7)
+	_investigate_left -= delta
+	if _investigate_left <= 0.0:
+		state = State.PATROL
+	return Vector3.ZERO
 
 
 func _start_search() -> void:
@@ -232,7 +324,7 @@ func _update_indicator() -> void:
 	elif state == State.CHASE:
 		_indicator.text = "!"
 		_indicator.modulate = Color(1.0, 0.25, 0.2)
-	elif state == State.SEARCH or state == State.RESPOND or perception.awareness > 0.05:
+	elif state in [State.SEARCH, State.RESPOND, State.INVESTIGATE] or perception.awareness > 0.05:
 		_indicator.text = "?"
 		_indicator.modulate = Color(1.0, 0.85, 0.2)
 	else:

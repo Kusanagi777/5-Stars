@@ -14,6 +14,8 @@ const DESCRIPTION_HEAT := 15.0
 ##   visibility: multiplies how quickly witnesses notice the player.
 ##   heat:       multiplies heat from reported crimes.
 ##   hold_time:  multiplies how long crimes take to carry out.
+##   damage, interval, range, noise: weapon stats. A civilian has 100 health;
+##               noise is how far away, in metres, the shot is heard.
 const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"street": {"name": "Street clothes", "kind": "costume", "price": 0,
 		"description": "What you walked in wearing.", "color": Color(0.2, 0.45, 0.85)},
@@ -27,13 +29,17 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"scanner": {"name": "Police scanner", "kind": "tool", "price": 600,
 		"description": "Shows how far away the nearest officer is."},
 	&"pistol": {"name": "Pistol", "kind": "side_arm", "price": 400,
-		"description": "Concealed side arm."},
+		"description": "Concealed side arm. Loud.",
+		"damage": 50.0, "interval": 0.35, "range": 40.0, "noise": 40.0},
 	&"silenced_pistol": {"name": "Silenced pistol", "kind": "side_arm", "price": 900,
-		"description": "Concealed, quiet side arm."},
+		"description": "Concealed side arm. Only heard close by.",
+		"damage": 45.0, "interval": 0.4, "range": 35.0, "noise": 8.0},
 	&"shotgun": {"name": "Shotgun", "kind": "heavy", "price": 1200,
-		"description": "Heavy weapon. Officers who see it add heat."},
+		"description": "Kills in one hit at short range. Officers who see it add heat.",
+		"damage": 150.0, "interval": 1.0, "range": 14.0, "noise": 60.0},
 	&"rifle": {"name": "Rifle", "kind": "heavy", "price": 2000,
-		"description": "Heavy weapon. Officers who see it add heat."},
+		"description": "Fast and long-ranged. Officers who see it add heat.",
+		"damage": 80.0, "interval": 0.25, "range": 80.0, "noise": 60.0},
 }
 
 const DEFAULT_COSTUME := &"street"

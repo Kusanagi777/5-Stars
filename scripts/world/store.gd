@@ -13,6 +13,8 @@ const REGISTER_CASH := 200
 const DISPLAY_CASE_LOOT := 600
 ## Seconds until a robbed register or display case is full again.
 const RESTOCK_TIME := 90.0
+## Seconds between checks that replace a clerk who has been killed.
+const CLERK_REPLACE_TIME := 120.0
 
 const COLOR_COUNTER := Color(0.35, 0.25, 0.18)
 const COLOR_SHELF := Color(0.6, 0.6, 0.62)
@@ -70,8 +72,19 @@ func _build_interior() -> void:
 	display_case.add_to_group(&"display_case")
 	case_box.add_child(display_case)
 
-	# The clerk alternates between the counter (watching the shop) and
-	# restocking the west wall with their back to the register.
+	_hire_clerk()
+	var staffing := Timer.new()
+	staffing.wait_time = CLERK_REPLACE_TIME
+	staffing.autostart = true
+	staffing.timeout.connect(func() -> void:
+		if not is_instance_valid(clerk):
+			_hire_clerk())
+	add_child(staffing)
+
+
+## The clerk alternates between the counter (watching the shop) and
+## restocking the west wall with their back to the register.
+func _hire_clerk() -> void:
 	clerk = CIVILIAN_SCENE.instantiate()
 	clerk.name = "Clerk"
 	clerk.flees = false

@@ -17,6 +17,10 @@ extends CharacterBody3D
 @export var min_pitch := deg_to_rad(-70.0)
 @export var max_pitch := deg_to_rad(35.0)
 
+const MAX_HEALTH := 100.0
+## Seconds without being hurt before health starts to come back.
+const REGEN_DELAY := 6.0
+const REGEN_RATE := 8.0
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.1
 const EYE_OFFSET := 0.3
@@ -43,12 +47,20 @@ var interact_progress: float:
 	get:
 		return _hold_time / _required_hold_time() if focused != null else 0.0
 
+var health := MAX_HEALTH
+## True with a weapon drawn or a heavy weapon on show. Police answer an
+## armed player with gunfire.
+var is_armed: bool:
+	get:
+		return combat.is_armed or Loadout.carrying_heavy
+
 ## True while a taser has the player locked up and unable to act.
 var is_stunned: bool:
 	get:
 		return _stun_left > 0.0
 
 var _stun_left := 0.0
+var _since_hurt := INF
 var _hold_time := 0.0
 var _interact_latched := false
 
@@ -60,6 +72,7 @@ var _height := STAND_HEIGHT
 @onready var _spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var _headroom: RayCast3D = $Headroom
 @onready var _interact_area: Area3D = $InteractArea
+@onready var combat: PlayerCombat = $Combat
 @onready var _body: MeshInstance3D = $Visual/Body
 @onready var _back_weapon: MeshInstance3D = $Visual/BackWeapon
 @onready var _hip_weapon: MeshInstance3D = $Visual/HipWeapon
@@ -97,8 +110,28 @@ func stun(duration: float) -> void:
 	_cancel_interaction()
 
 
+## Being shot. At zero health the player goes down, which costs the same as
+## being arrested.
+func take_damage(amount: float) -> void:
+	health -= amount
+	_since_hurt = 0.0
+	if health <= 0.0:
+		health = 0.0
+		get_tree().call_group(&"police_dispatch", &"bust", true)
+
+
+## Back on their feet at full health, after being caught or shot down.
+func revive() -> void:
+	health = MAX_HEALTH
+	_stun_left = 0.0
+	velocity = Vector3.ZERO
+
+
 func _physics_process(delta: float) -> void:
 	_stun_left = maxf(_stun_left - delta, 0.0)
+	_since_hurt += delta
+	if _since_hurt >= REGEN_DELAY:
+		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
 	_update_crouch(delta)
 	if not is_stunned:
 		_update_interaction(delta)
