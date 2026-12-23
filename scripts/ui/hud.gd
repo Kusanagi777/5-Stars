@@ -9,15 +9,22 @@ extends CanvasLayer
 @onready var _prompt: Label = $Prompt
 @onready var _progress: ProgressBar = $Progress
 
+var _busted_time := 0.0
+var _busted_text := ""
+
 
 func _ready() -> void:
 	Heat.stars_changed.connect(func(stars: int) -> void: _stars.stars = stars)
 	Wallet.changed.connect(_update_money)
 	_stars.stars = Heat.stars
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	if dispatch != null:
+		dispatch.busted.connect(_on_busted)
 	_update_money()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_busted_time = maxf(_busted_time - delta, 0.0)
 	_update_witnesses()
 	_update_prompt()
 
@@ -35,14 +42,52 @@ func _update_witnesses() -> void:
 				awareness = maxf(awareness, civilian.perception.awareness)
 			Civilian.State.ALARMED:
 				reporting = true
-	_detection.visible = awareness > 0.0 and not reporting
-	_detection.value = awareness
-	_notice.visible = reporting
-	if Heat.in_safe_place:
-		_notice.visible = true
-		_notice.text = "Safe: heat is cooling off"
+
+	var arrest := 0.0
+	var taser_aimed := false
+	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
+		awareness = maxf(awareness, officer.perception.awareness)
+		arrest = maxf(arrest, officer.arrest_progress)
+		taser_aimed = taser_aimed or officer.is_aiming_taser
+
+	var player := get_tree().get_first_node_in_group(&"player") as Player
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+
+	# Show the most urgent thing only.
+	var notice := ""
+	var meter := 0.0
+	if _busted_time > 0.0:
+		notice = _busted_text
+	elif player != null and player.is_stunned:
+		notice = "Tasered!"
+		meter = arrest
+	elif arrest > 0.0:
+		notice = "You are being arrested. Get away!"
+		meter = arrest
+	elif taser_aimed:
+		notice = "An officer is aiming a taser. Break line of sight!"
+	elif dispatch != null and dispatch.player_spotted:
+		notice = "The police can see you"
+	elif Heat.stars >= 2:
+		notice = "The police are searching for you"
+	elif reporting:
+		notice = "A witness is calling the police!"
+	elif Heat.in_safe_place:
+		notice = "Safe: heat is cooling off"
 	else:
-		_notice.text = "A witness is calling the police!"
+		meter = awareness
+
+	_notice.visible = notice != ""
+	_notice.text = notice
+	_detection.visible = meter > 0.0
+	_detection.value = meter
+	# Under a notice the meter moves down a line so the two do not overlap.
+	_detection.position.y = 104.0 if notice != "" else 70.0
+
+
+func _on_busted(cash_lost: int, loot_lost: int) -> void:
+	_busted_text = "BUSTED! The police took $%d in cash and $%d of loot." % [cash_lost, loot_lost]
+	_busted_time = 5.0
 
 
 func _update_prompt() -> void:
