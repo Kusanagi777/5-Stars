@@ -1,0 +1,117 @@
+extends Node
+## Autoload "Heat". Tracks how wanted the player is.
+##
+## Heat is a score from 0 to 100 shown as stars. A crime only adds heat once
+## somebody reports it. In public the player never drops below one star;
+## heat reaches zero stars only inside a safe place such as the hideout.
+
+signal heat_changed(heat: float)
+signal stars_changed(stars: int)
+signal crime_reported(crime: StringName)
+
+const MAX_HEAT := 100.0
+const HEAT_PER_STAR := 20.0
+const MAX_STARS := 5
+
+## Heat added when a crime is reported. Starting values, to tune in play.
+const CRIME_HEAT: Dictionary[StringName, float] = {
+	&"trespassing": 5.0,
+	&"vehicle_theft": 10.0,
+	&"burglary": 15.0,
+	&"store_robbery": 25.0,
+	&"kidnapping": 35.0,
+	&"murder": 40.0,
+	&"murder_officer": 60.0,
+}
+
+## Seconds without the player being spotted before heat starts to fall.
+var decay_delay := 8.0
+## Heat lost per second in public once the delay has passed.
+var decay_rate := 2.0
+## Heat lost per second inside a safe place.
+var safe_decay_rate := 25.0
+
+var heat := 0.0
+var stars := 1
+var in_safe_place := false:
+	set(value):
+		in_safe_place = value
+		_refresh_stars()
+
+## The crime the player is committing right now, or &"" for none. Witnesses
+## only pay attention to the player while this is set.
+var active_crime := &""
+var active_crime_id := 0
+
+var _next_crime_id := 1
+var _reported_ids: Dictionary[int, bool] = {}
+var _quiet_time := 0.0
+
+
+static func stars_for(heat_value: float, safe: bool) -> int:
+	if safe and heat_value <= 0.0:
+		return 0
+	return clampi(int(heat_value / HEAT_PER_STAR) + 1, 1, MAX_STARS)
+
+
+func _process(delta: float) -> void:
+	_quiet_time += delta
+	if heat <= 0.0:
+		return
+	if in_safe_place:
+		_set_heat(heat - safe_decay_rate * delta)
+	elif _quiet_time >= decay_delay:
+		_set_heat(heat - decay_rate * delta)
+
+
+## Marks the start of a crime in progress and returns its id.
+func begin_crime(crime: StringName) -> int:
+	active_crime = crime
+	active_crime_id = _next_crime_id
+	_next_crime_id += 1
+	return active_crime_id
+
+
+func end_crime() -> void:
+	active_crime = &""
+	active_crime_id = 0
+
+
+## Called by a witness once they reach the police. Several witnesses of the
+## same crime only count once. Returns true if heat was added.
+func report_crime(crime: StringName, crime_id: int) -> bool:
+	if _reported_ids.has(crime_id):
+		return false
+	_reported_ids[crime_id] = true
+	_quiet_time = 0.0
+	_set_heat(heat + CRIME_HEAT.get(crime, 0.0))
+	crime_reported.emit(crime)
+	return true
+
+
+## Called while police or a camera can see the player, so heat does not decay.
+func notify_player_spotted() -> void:
+	_quiet_time = 0.0
+
+
+func reset() -> void:
+	end_crime()
+	_reported_ids.clear()
+	_quiet_time = 0.0
+	in_safe_place = false
+	_set_heat(0.0)
+
+
+func _set_heat(value: float) -> void:
+	var clamped := clampf(value, 0.0, MAX_HEAT)
+	if not is_equal_approx(clamped, heat):
+		heat = clamped
+		heat_changed.emit(heat)
+	_refresh_stars()
+
+
+func _refresh_stars() -> void:
+	var new_stars := stars_for(heat, in_safe_place)
+	if new_stars != stars:
+		stars = new_stars
+		stars_changed.emit(stars)

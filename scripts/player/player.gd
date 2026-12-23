@@ -26,6 +26,22 @@ const CROUCH_LERP_SPEED := 10.0
 var is_crouching := false
 ## True while the player is moving at sprint speed. Stealth systems read this.
 var is_sprinting := false
+## How easy the player is to notice: crouching halves it, sprinting raises it.
+var visibility: float:
+	get:
+		if is_crouching:
+			return 0.5
+		return 1.5 if is_sprinting else 1.0
+
+## The interactable the player is standing next to, or null.
+var focused: Interactable
+## How far through holding the interact key the player is, from 0 to 1.
+var interact_progress: float:
+	get:
+		return _hold_time / focused.hold_time if focused != null else 0.0
+
+var _hold_time := 0.0
+var _interact_latched := false
 
 var _height := STAND_HEIGHT
 
@@ -34,11 +50,13 @@ var _height := STAND_HEIGHT
 @onready var _pivot: Node3D = $CameraPivot
 @onready var _spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var _headroom: RayCast3D = $Headroom
+@onready var _interact_area: Area3D = $InteractArea
 
 
 func _ready() -> void:
 	# The capsule is resized when crouching, so it must not be shared.
 	_collision.shape = _collision.shape.duplicate()
+	add_to_group(&"player")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -54,8 +72,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		)
 
 
+## The point NPCs look at when checking whether they can see the player.
+func get_aim_point() -> Vector3:
+	return global_position + Vector3.UP * _height * 0.6
+
+
 func _physics_process(delta: float) -> void:
 	_update_crouch(delta)
+	_update_interaction(delta)
 
 	if not is_on_floor():
 		velocity += get_gravity() * delta
@@ -104,3 +128,41 @@ func _update_crouch(delta: float) -> void:
 	_collision.position.y = _height / 2.0
 	_visual.scale.y = _height / STAND_HEIGHT
 	_pivot.position.y = _height - EYE_OFFSET
+
+
+func _update_interaction(delta: float) -> void:
+	var nearest: Interactable = null
+	var nearest_distance := INF
+	for area in _interact_area.get_overlapping_areas():
+		var candidate := area as Interactable
+		if candidate == null or not candidate.enabled:
+			continue
+		var distance := global_position.distance_squared_to(candidate.global_position)
+		if distance < nearest_distance:
+			nearest_distance = distance
+			nearest = candidate
+	if nearest != focused:
+		_cancel_interaction()
+		focused = nearest
+
+	var holding := Input.is_action_pressed("interact")
+	if not holding:
+		# The key must be released before the next interaction can start.
+		_interact_latched = false
+	if focused == null or not holding or _interact_latched:
+		_cancel_interaction()
+		return
+
+	if _hold_time == 0.0:
+		focused.begin()
+	_hold_time += delta
+	if _hold_time >= focused.hold_time:
+		_hold_time = 0.0
+		_interact_latched = true
+		focused.complete(self)
+
+
+func _cancel_interaction() -> void:
+	if _hold_time > 0.0 and focused != null:
+		focused.cancel()
+	_hold_time = 0.0

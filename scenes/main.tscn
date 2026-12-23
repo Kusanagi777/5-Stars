@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/world/city_block.tscn" id="1_block"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="3_hud"]
 
 [node name="Main" type="Node3D"]
 
@@ -10,11 +11,4 @@
 [node name="Player" parent="." instance=ExtResource("2_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 35)
 
-[node name="HUD" type="CanvasLayer" parent="."]
-
-[node name="Controls" type="Label" parent="HUD"]
-offset_left = 16.0
-offset_top = 12.0
-offset_right = 700.0
-offset_bottom = 40.0
-text = "WASD move   Shift sprint   Ctrl crouch   Space jump   Mouse look   Esc free the mouse"
+[node name="HUD" parent="." instance=ExtResource("3_hud")]

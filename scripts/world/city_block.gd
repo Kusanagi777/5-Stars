@@ -17,11 +17,16 @@ const COLOR_ASPHALT := Color(0.16, 0.16, 0.18)
 const COLOR_SIDEWALK := Color(0.55, 0.55, 0.53)
 const COLOR_LINE := Color(0.85, 0.8, 0.45)
 const COLOR_DUMPSTER := Color(0.15, 0.35, 0.2)
+const COLOR_FENCE_COUNTER := Color(0.3, 0.22, 0.1)
+const COLOR_SAFE_ZONE := Color(0.25, 0.7, 0.35)
+
+const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
+const PEDESTRIAN_COUNT := 4
 
 ## Buildings on the central block. `rect` is (x, z, width, depth) of the
 ## footprint's north-west corner. `sign_side` is the wall the sign hangs on.
 const BUILDINGS: Array[Dictionary] = [
-	{"name": "Store", "rect": Rect2(-27, 12, 15, 15), "height": 5.0,
+	{"name": "Store", "rect": Rect2(-27, 12, 15, 15), "height": 4.5,
 		"color": Color(0.2, 0.6, 0.6), "sign": "CORNER STORE", "sign_side": "south", "group": "store"},
 	{"name": "Hideout", "rect": Rect2(-27, -27, 12, 12), "height": 6.0,
 		"color": Color(0.45, 0.3, 0.25), "sign": "HIDEOUT", "sign_side": "north", "group": "hideout"},
@@ -43,14 +48,12 @@ const DUMPSTERS: Array[Vector2] = [
 	Vector2(-20, 1.2), Vector2(-8, -1.2), Vector2(10, 1.2), Vector2(22, -1.2),
 ]
 
-var _materials: Dictionary[Color, StandardMaterial3D] = {}
-
-
 func _ready() -> void:
 	_build_ground()
 	_build_buildings()
 	_build_dumpsters()
 	_build_facades()
+	_spawn_pedestrians()
 
 
 func _build_ground() -> void:
@@ -84,36 +87,74 @@ func _build_buildings() -> void:
 		var rect: Rect2 = building["rect"]
 		var height: float = building["height"]
 		var centre := rect.get_center()
-		var body := _add_box(building["name"], Vector3(centre.x, height / 2, centre.y),
-			Vector3(rect.size.x, height, rect.size.y), building["color"])
+		var body: Node3D
+		if building.get("group") == "store":
+			body = _build_store(centre, Vector3(rect.size.x, height, rect.size.y), building["color"])
+		else:
+			body = _add_box(building["name"], Vector3(centre.x, height / 2, centre.y),
+				Vector3(rect.size.x, height, rect.size.y), building["color"])
+			if building.has("sign"):
+				Greybox.sign(body, building["sign"], building["sign_side"], rect.size,
+					minf(height / 2 - 0.9, 3.6 - height / 2))
 		if building.has("group"):
 			body.add_to_group(building["group"])
-		if building.has("sign"):
-			_add_sign(body, building["sign"], building["sign_side"], rect.size, height)
+		match building.get("group"):
+			"fence":
+				_add_fence_counter(centre, rect.size)
+			"hideout":
+				_add_hideout_zone(centre, rect.size)
 
 
-func _add_sign(building: Node3D, text: String, side: String, footprint: Vector2, height: float) -> void:
-	var label := Label3D.new()
-	label.name = "Sign"
-	label.text = text
-	label.font_size = 96
-	label.outline_size = 24
-	label.pixel_size = 0.012
-	var y := minf(height / 2 - 0.9, 3.6 - height / 2)
-	const GAP := 0.05
-	match side:
-		"south":
-			label.position = Vector3(0, y, footprint.y / 2 + GAP)
-		"north":
-			label.position = Vector3(0, y, -footprint.y / 2 - GAP)
-			label.rotation.y = PI
-		"east":
-			label.position = Vector3(footprint.x / 2 + GAP, y, 0)
-			label.rotation.y = PI / 2
-		"west":
-			label.position = Vector3(-footprint.x / 2 - GAP, y, 0)
-			label.rotation.y = -PI / 2
-	building.add_child(label)
+func _build_store(centre: Vector2, size: Vector3, color: Color) -> Store:
+	var store := Store.new()
+	store.name = "Store"
+	store.position = Vector3(centre.x, KERB_HEIGHT, centre.y)
+	add_child(store)
+	store.build(size, color)
+	return store
+
+
+## A hatch on the pawn shop's north wall where loot is sold.
+func _add_fence_counter(centre: Vector2, footprint: Vector2) -> void:
+	var counter := _add_box("FenceCounter",
+		Vector3(centre.x, KERB_HEIGHT + 0.6, centre.y - footprint.y / 2 - 0.3), Vector3(2.0, 1.2, 0.6), COLOR_FENCE_COUNTER)
+	var sale := Interactable.create("Hold E to sell your loot", 1.0, &"", false, 1.0)
+	sale.completed.connect(func(_player: Player) -> void: Wallet.sell_loot())
+	sale.add_to_group(&"fence_counter")
+	counter.add_child(sale)
+
+
+## The strip of pavement outside the hideout's north wall counts as off the
+## street until the hideout has an interior.
+func _add_hideout_zone(centre: Vector2, footprint: Vector2) -> void:
+	var depth := BLOCK_HALF + centre.y - footprint.y / 2
+	var zone_centre := Vector3(centre.x, KERB_HEIGHT, centre.y - footprint.y / 2 - depth / 2)
+	_add_box("HideoutPad", zone_centre + Vector3(0, 0.01, 0), Vector3(footprint.x, 0.02, depth), COLOR_SAFE_ZONE, false)
+	var zone := SafeZone.create(Vector3(footprint.x, 3.0, depth))
+	zone.name = "HideoutZone"
+	zone.position = zone_centre + Vector3(0, 1.5, 0)
+	zone.add_to_group(&"safe_zone")
+	add_child(zone)
+
+
+## Passers-by who walk laps of the block's pavement in both directions.
+func _spawn_pedestrians() -> void:
+	var lap := BLOCK_HALF - 1.5
+	var corners := PackedVector3Array([
+		Vector3(-lap, KERB_HEIGHT, lap), Vector3(lap, KERB_HEIGHT, lap),
+		Vector3(lap, KERB_HEIGHT, -lap), Vector3(-lap, KERB_HEIGHT, -lap),
+	])
+	for index in PEDESTRIAN_COUNT:
+		var pedestrian: Civilian = CIVILIAN_SCENE.instantiate()
+		pedestrian.name = "Pedestrian"
+		var route := corners.duplicate()
+		if index % 2 == 1:
+			route.reverse()
+		# Start each one at a different corner, walking to the next.
+		var start := index % route.size()
+		pedestrian.waypoints = route.slice(start + 1) + route.slice(0, start + 1)
+		pedestrian.position = route[start]
+		add_child(pedestrian, true)
 
 
 func _build_dumpsters() -> void:
@@ -156,30 +197,4 @@ func _facade_color(rng: RandomNumberGenerator) -> Color:
 
 
 func _add_box(box_name: String, centre: Vector3, size: Vector3, color: Color, solid := true) -> Node3D:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh.material = _material(color)
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.mesh = mesh
-
-	var node: Node3D = mesh_instance
-	if solid:
-		var shape := BoxShape3D.new()
-		shape.size = size
-		var collision := CollisionShape3D.new()
-		collision.shape = shape
-		node = StaticBody3D.new()
-		node.add_child(collision)
-		node.add_child(mesh_instance)
-	node.name = box_name
-	node.position = centre
-	add_child(node, true)
-	return node
-
-
-func _material(color: Color) -> StandardMaterial3D:
-	if not _materials.has(color):
-		var material := StandardMaterial3D.new()
-		material.albedo_color = color
-		_materials[color] = material
-	return _materials[color]
+	return Greybox.box(self, box_name, centre, size, color, solid)

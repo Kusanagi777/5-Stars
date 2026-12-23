@@ -3,6 +3,9 @@ extends SceneTree
 ## simulated input. Run with:
 ##   godot --headless --script res://tests/smoke_test.gd
 ## Exits with the number of failed checks.
+##
+## Scripts run this way are compiled before autoloads exist, so tests must not
+## name project classes (Player, Civilian, ...) or autoloads as types.
 
 var _failures := 0
 
@@ -14,7 +17,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
-	var player: Player = main.get_node("Player")
+	var player: CharacterBody3D = main.get_node("Player")
 	var block: Node3D = main.get_node("CityBlock")
 
 	_check(get_nodes_in_group("store").size() == 1, "the block has one store")
