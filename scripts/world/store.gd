@@ -59,14 +59,14 @@ func _build_interior() -> void:
 	Greybox.box(self, "Shelf", Vector3(2.5, 0.7, 2.5), Vector3(0.8, 1.4, 5), COLOR_SHELF)
 
 	var register_box := Greybox.box(self, "Register", Vector3(4.5, 1.15, -4), Vector3(0.5, 0.3, 0.5), COLOR_REGISTER, false)
-	register = Interactable.create("Hold E to empty the register", 3.0, &"store_robbery", true)
+	register = Interactable.create("empty the register", 3.0, &"store_robbery", true)
 	register.completed.connect(func(_player: Player) -> void: Wallet.add_cash(REGISTER_CASH))
 	register.restock_time = RESTOCK_TIME
 	register.add_to_group(&"register")
 	register_box.add_child(register)
 
 	var case_box := Greybox.box(self, "DisplayCase", Vector3(-6.3, 0.55, 5.5), Vector3(1.2, 1.1, 2.0), COLOR_CASE)
-	display_case = Interactable.create("Hold E to clear out the display case", 5.0, &"store_robbery", true, 1.0)
+	display_case = Interactable.create("clear out the display case", 5.0, &"store_robbery", true, 1.0)
 	display_case.completed.connect(func(_player: Player) -> void: Wallet.add_loot(DISPLAY_CASE_LOOT))
 	display_case.restock_time = RESTOCK_TIME
 	display_case.add_to_group(&"display_case")

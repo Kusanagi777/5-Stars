@@ -8,7 +8,8 @@ signal completed(player: Player)
 
 const LAYER := 8  # Physics layer 4, "interactable".
 
-@export var prompt := "Interact"
+## What holding the interact button does, to follow "Hold E to ".
+@export var prompt := "interact"
 @export var hold_time := 1.0
 @export var crime := &""
 @export var one_shot := false

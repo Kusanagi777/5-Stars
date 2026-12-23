@@ -14,6 +14,8 @@ extends CharacterBody3D
 
 @export_group("Camera")
 @export var mouse_sensitivity := 0.0025
+## Camera turn rate at full right-stick deflection, in radians per second.
+@export var stick_look_speed := 2.8
 @export var min_pitch := deg_to_rad(-70.0)
 @export var max_pitch := deg_to_rad(35.0)
 
@@ -61,6 +63,7 @@ var is_stunned: bool:
 
 var _stun_left := 0.0
 var _since_hurt := INF
+var _sprint_latched := false
 var _hold_time := 0.0
 var _interact_latched := false
 
@@ -88,7 +91,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("ui_cancel") and event is InputEventKey:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -132,6 +135,7 @@ func _physics_process(delta: float) -> void:
 	_since_hurt += delta
 	if _since_hurt >= REGEN_DELAY:
 		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
+	_update_stick_look(delta)
 	_update_crouch(delta)
 	if not is_stunned:
 		_update_interaction(delta)
@@ -148,8 +152,15 @@ func _physics_process(delta: float) -> void:
 	direction.y = 0.0
 	direction = direction.limit_length(1.0)
 
+	# On a controller, clicking the stick starts a sprint that lasts until
+	# the player stops or crouches.
+	if Input.is_action_just_pressed("sprint_toggle"):
+		_sprint_latched = true
+	if direction.is_zero_approx() or is_crouching:
+		_sprint_latched = false
 	is_sprinting = (
-		Input.is_action_pressed("sprint") and not is_crouching and not direction.is_zero_approx()
+		(Input.is_action_pressed("sprint") or _sprint_latched)
+		and not is_crouching and not direction.is_zero_approx()
 	)
 	var speed := walk_speed
 	if is_crouching:
@@ -167,6 +178,14 @@ func _physics_process(delta: float) -> void:
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, facing, turn_speed * delta)
 
 	move_and_slide()
+
+
+func _update_stick_look(delta: float) -> void:
+	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	_pivot.rotation.y -= look.x * stick_look_speed * delta
+	_spring_arm.rotation.x = clampf(
+		_spring_arm.rotation.x - look.y * stick_look_speed * 0.7 * delta, min_pitch, max_pitch
+	)
 
 
 func _update_crouch(delta: float) -> void:

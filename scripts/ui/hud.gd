@@ -11,6 +11,13 @@ extends CanvasLayer
 @onready var _scanner: Label = $Scanner
 @onready var _health: ProgressBar = $Health
 @onready var _weapon: Label = $Weapon
+@onready var _controls: Label = $Controls
+
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   1-4 draw weapon   Q holster"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   RT attack   LB/RB change weapon"
+
+## True once the last thing the player touched was a controller.
+var using_controller := false
 
 var _busted_time := 0.0
 var _busted_text := ""
@@ -24,6 +31,15 @@ func _ready() -> void:
 	if dispatch != null:
 		dispatch.busted.connect(_on_busted)
 	_update_money()
+
+
+func _input(event: InputEvent) -> void:
+	# Prompts follow whichever device was used last.
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
+		using_controller = true
+	elif event is InputEventKey or event is InputEventMouseButton:
+		using_controller = false
+	_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
 
 
 func _process(delta: float) -> void:
@@ -118,5 +134,5 @@ func _update_prompt() -> void:
 	_prompt.visible = focused != null
 	_progress.visible = focused != null and player.interact_progress > 0.0
 	if focused != null:
-		_prompt.text = focused.prompt
+		_prompt.text = "Hold %s to %s" % ["X" if using_controller else "E", focused.prompt]
 		_progress.value = player.interact_progress

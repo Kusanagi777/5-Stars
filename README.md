@@ -9,19 +9,21 @@ response climbs through five stars.
 2. Open Godot, choose **Import**, and select `project.godot` in this folder.
 3. Press **F5** to run.
 
-| Action | Key |
-| --- | --- |
-| Move | W A S D |
-| Look | Mouse |
-| Sprint | Shift |
-| Crouch | Ctrl or C |
-| Jump | Space |
-| Interact | Hold E |
-| Loadout | Tab |
-| Attack | Left click |
-| Draw a weapon | 1 and 2 side arms, 3 back, 4 hip |
-| Holster (fists) | Q |
-| Free the mouse | Esc (click to capture it again) |
+| Action | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Move | W A S D | Left stick |
+| Look | Mouse | Right stick |
+| Sprint | Hold Shift | Click the left stick |
+| Crouch | Hold Ctrl or C | Hold B |
+| Jump | Space | A |
+| Interact | Hold E | Hold X |
+| Loadout | Tab | Y |
+| Attack | Left click | Right trigger |
+| Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers cycle |
+| Free the mouse | Esc (click to capture it again) | |
+
+On-screen prompts follow whichever device you touched last. In the shop, the
+stick or d-pad moves, A chooses, and B or Y closes.
 
 ## Status
 
