@@ -1,0 +1,137 @@
+extends Node
+## Autoload "Loadout". What the player owns and what they have equipped: one
+## costume, two side arms, a heavy weapon on the back and one on the hip.
+## Tools work from the moment they are bought and take no slot.
+
+signal changed
+
+const MAX_SIDE_ARMS := 2
+## Heat removed by changing into a fresh costume while nobody is watching.
+const DESCRIPTION_HEAT := 15.0
+
+## Everything that can be owned, in shop order. Prices and effects are
+## starting values, to tune in play.
+##   visibility: multiplies how quickly witnesses notice the player.
+##   heat:       multiplies heat from reported crimes.
+##   hold_time:  multiplies how long crimes take to carry out.
+const ITEMS: Dictionary[StringName, Dictionary] = {
+	&"street": {"name": "Street clothes", "kind": "costume", "price": 0,
+		"description": "What you walked in wearing.", "color": Color(0.2, 0.45, 0.85)},
+	&"hoodie": {"name": "Dark hoodie", "kind": "costume", "price": 300,
+		"description": "Witnesses notice you 25% slower.", "color": Color(0.16, 0.17, 0.2), "visibility": 0.75},
+	&"ski_mask": {"name": "Ski mask", "kind": "costume", "price": 400,
+		"description": "Reports add 40% less heat, but you are noticed 25% faster.",
+		"color": Color(0.05, 0.05, 0.05), "heat": 0.6, "visibility": 1.25},
+	&"crowbar": {"name": "Crowbar", "kind": "tool", "price": 250,
+		"description": "Registers and display cases open in half the time.", "hold_time": 0.5},
+	&"scanner": {"name": "Police scanner", "kind": "tool", "price": 600,
+		"description": "Shows how far away the nearest officer is."},
+	&"pistol": {"name": "Pistol", "kind": "side_arm", "price": 400,
+		"description": "Concealed side arm."},
+	&"silenced_pistol": {"name": "Silenced pistol", "kind": "side_arm", "price": 900,
+		"description": "Concealed, quiet side arm."},
+	&"shotgun": {"name": "Shotgun", "kind": "heavy", "price": 1200,
+		"description": "Heavy weapon. Officers who see it add heat."},
+	&"rifle": {"name": "Rifle", "kind": "heavy", "price": 2000,
+		"description": "Heavy weapon. Officers who see it add heat."},
+}
+
+const DEFAULT_COSTUME := &"street"
+
+var owned: Dictionary[StringName, bool] = {DEFAULT_COSTUME: true}
+var costume := DEFAULT_COSTUME
+var side_arms: Array[StringName] = []
+var heavy_back := &""
+var heavy_hip := &""
+
+## A heavy weapon cannot be concealed.
+var carrying_heavy: bool:
+	get:
+		return heavy_back != &"" or heavy_hip != &""
+var visibility_multiplier: float:
+	get:
+		return ITEMS[costume].get("visibility", 1.0)
+var crime_time_multiplier: float:
+	get:
+		var multiplier := 1.0
+		for id in owned:
+			multiplier *= ITEMS[id].get("hold_time", 1.0)
+		return multiplier
+
+# Costumes the police already have a description of. Cleared with the heat.
+var _burned_costumes: Dictionary[StringName, bool] = {}
+
+
+func _ready() -> void:
+	Heat.crime_reported.connect(func(_crime: StringName, _position: Vector3) -> void:
+		_burned_costumes[costume] = true)
+	Heat.heat_changed.connect(func(heat: float) -> void:
+		if heat <= 0.0:
+			_burned_costumes.clear())
+
+
+func owns(id: StringName) -> bool:
+	return owned.has(id)
+
+
+func is_equipped(id: StringName) -> bool:
+	return id == costume or id in side_arms or id == heavy_back or id == heavy_hip
+
+
+## Buys an item if the player can afford it. Returns true on success.
+func buy(id: StringName) -> bool:
+	if owns(id) or not Wallet.spend(ITEMS[id]["price"]):
+		return false
+	owned[id] = true
+	changed.emit()
+	return true
+
+
+func equip(id: StringName) -> void:
+	if not owns(id) or is_equipped(id):
+		return
+	match ITEMS[id]["kind"]:
+		"costume":
+			_wear(id)
+		"side_arm":
+			if side_arms.size() >= MAX_SIDE_ARMS:
+				side_arms.pop_front()
+			side_arms.append(id)
+		"heavy":
+			if heavy_back == &"":
+				heavy_back = id
+			elif heavy_hip == &"":
+				heavy_hip = id
+			else:
+				heavy_back = id
+	changed.emit()
+
+
+func unequip(id: StringName) -> void:
+	if id == costume and id != DEFAULT_COSTUME:
+		_wear(DEFAULT_COSTUME)
+	side_arms.erase(id)
+	if heavy_back == id:
+		heavy_back = &""
+	if heavy_hip == id:
+		heavy_hip = &""
+	changed.emit()
+
+
+func reset() -> void:
+	owned = {DEFAULT_COSTUME: true}
+	side_arms.clear()
+	heavy_back = &""
+	heavy_hip = &""
+	_burned_costumes.clear()
+	_wear(DEFAULT_COSTUME)
+	changed.emit()
+
+
+func _wear(id: StringName) -> void:
+	costume = id
+	Heat.witness_heat_multiplier = ITEMS[id].get("heat", 1.0)
+	# Changing into something the police have not seen, while nobody is
+	# watching, throws off their description.
+	if not _burned_costumes.has(id) and Heat.shake_description(DESCRIPTION_HEAT):
+		_burned_costumes[id] = true
