@@ -83,6 +83,9 @@ func _run() -> void:
 	# --- Robbing the display case in front of the clerk. ---
 	var display_case: Area3D = get_first_node_in_group("display_case")
 	var case_spot := display_case.global_position + Vector3(1.6, -0.55, 0)
+	player.global_position = display_case.global_position + Vector3(-1.9, -0.55, 0)
+	await _physics_frames(5)
+	_check(player.focused == null, "the display case cannot be reached through the outside wall")
 	player.global_position = case_spot
 	clerk.global_position = case_spot + Vector3(0, 0, -4)
 	clerk.rotation.y = PI  # Facing south, straight at the player.
