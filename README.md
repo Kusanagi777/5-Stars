@@ -17,11 +17,12 @@ response climbs through five stars.
 | Crouch | Ctrl or C |
 | Jump | Space |
 | Interact | Hold E |
+| Loadout | Tab |
 | Free the mouse | Esc (click to capture it again) |
 
 ## Status
 
-A greybox city block with a third-person player, the first crime, and police on foot.
+A greybox city block with a third-person player, the first crime, police on foot, and a shop.
 
 - **Rob the corner store.** Hold E at the register for cash, or at the display
   case for loot. The clerk walks between the counter and the west wall, and
@@ -44,8 +45,19 @@ A greybox city block with a third-person player, the first crime, and police on 
 - **Busted.** You lose your loot and a fifth of your cash and restart at the
   hideout.
 
-Police vehicles, four and five stars, more crimes, the shop and the loadout
-come next.
+- **Black market.** The dealer trades from the hatch on the warehouse's east
+  wall. Costumes change how witnesses react, tools make crimes quicker, and
+  weapons fill two side-arm slots and two heavy slots. Tab opens the loadout
+  anywhere.
+- **Costume change.** While wanted and unseen, changing into a costume the
+  police have not seen removes some heat. Each costume works once per chase.
+- **Heavy weapons** show on your back and hip, and an officer who sees one adds
+  heat. Weapons cannot be fired yet.
+- **Restocking.** The register and display case refill 90 seconds after a
+  robbery.
+
+Combat, police vehicles, four and five stars, more crimes and saving come
+next.
 
 ## Layout
 
@@ -53,5 +65,6 @@ come next.
 - `scripts/` GDScript, mirroring `scenes/`.
 - `tests/` headless checks, run one at a time:
   `godot --headless --script res://tests/smoke_test.gd` (movement),
-  `res://tests/robbery_test.gd` (heat, witnesses, robbery, fence, hideout) and
-  `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers)
+  `res://tests/robbery_test.gd` (heat, witnesses, robbery, fence, hideout),
+  `res://tests/police_test.gd` (patrols, chase, arrest, search, tasers) and
+  `res://tests/loadout_test.gd` (shop, slots, item effects)

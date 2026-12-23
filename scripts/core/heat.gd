@@ -16,6 +16,7 @@ const MAX_STARS := 5
 ## Heat added when a crime is reported. Starting values, to tune in play.
 const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"trespassing": 5.0,
+	&"visible_weapon": 5.0,
 	&"vehicle_theft": 10.0,
 	&"burglary": 15.0,
 	&"store_robbery": 25.0,
@@ -33,6 +34,9 @@ var safe_decay_rate := 25.0
 ## A safe place only works once the player has been unseen for this long, so
 ## running into the hideout with police watching does not shake them.
 var safe_entry_delay := 2.0
+
+## Scales heat from reported crimes. Set by the costume the player wears.
+var witness_heat_multiplier := 1.0
 
 var heat := 0.0
 var stars := 1
@@ -75,6 +79,13 @@ func begin_crime(crime: StringName) -> int:
 	return active_crime_id
 
 
+## An id for a crime that has no "in progress" phase, such as being seen
+## carrying a heavy weapon.
+func new_crime_id() -> int:
+	_next_crime_id += 1
+	return _next_crime_id - 1
+
+
 func end_crime() -> void:
 	active_crime = &""
 	active_crime_id = 0
@@ -88,7 +99,7 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 		return false
 	_reported_ids[crime_id] = true
 	_quiet_time = 0.0
-	_set_heat(heat + CRIME_HEAT.get(crime, 0.0))
+	_set_heat(heat + CRIME_HEAT.get(crime, 0.0) * witness_heat_multiplier)
 	crime_reported.emit(crime, position)
 	return true
 
@@ -96,6 +107,15 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 ## Called while police or a camera can see the player, so heat does not decay.
 func notify_player_spotted() -> void:
 	_quiet_time = 0.0
+
+
+## Removes heat because the police have lost the player's description. Only
+## works while wanted and unseen. Returns true if heat was removed.
+func shake_description(amount: float) -> bool:
+	if heat <= 0.0 or _quiet_time < safe_entry_delay:
+		return false
+	_set_heat(heat - amount)
+	return true
 
 
 func reset() -> void:

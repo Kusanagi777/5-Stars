@@ -8,6 +8,7 @@ extends CanvasLayer
 @onready var _notice: Label = $Notice
 @onready var _prompt: Label = $Prompt
 @onready var _progress: ProgressBar = $Progress
+@onready var _scanner: Label = $Scanner
 
 var _busted_time := 0.0
 var _busted_text := ""
@@ -52,6 +53,7 @@ func _update_witnesses() -> void:
 
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	_update_scanner(player)
 
 	# Show the most urgent thing only.
 	var notice := ""
@@ -83,6 +85,16 @@ func _update_witnesses() -> void:
 	_detection.value = meter
 	# Under a notice the meter moves down a line so the two do not overlap.
 	_detection.position.y = 104.0 if notice != "" else 70.0
+
+
+func _update_scanner(player: Player) -> void:
+	_scanner.visible = Loadout.owns(&"scanner") and player != null
+	if not _scanner.visible:
+		return
+	var nearest := INF
+	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
+		nearest = minf(nearest, officer.global_position.distance_to(player.global_position))
+	_scanner.text = "Scanner: nearest officer %d m" % int(nearest) if nearest < INF else "Scanner: no officers nearby"
 
 
 func _on_busted(cash_lost: int, loot_lost: int) -> void:

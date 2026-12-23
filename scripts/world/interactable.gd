@@ -12,6 +12,8 @@ const LAYER := 8  # Physics layer 4, "interactable".
 @export var hold_time := 1.0
 @export var crime := &""
 @export var one_shot := false
+## Seconds until a used one-shot interactable can be used again. 0 is never.
+@export var restock_time := 0.0
 
 var enabled := true
 
@@ -52,4 +54,6 @@ func complete(player: Player) -> void:
 	cancel()
 	if one_shot:
 		enabled = false
+		if restock_time > 0.0:
+			get_tree().create_timer(restock_time, false).timeout.connect(func() -> void: enabled = true)
 	completed.emit(player)

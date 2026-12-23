@@ -13,7 +13,7 @@ offset_left = 16.0
 offset_top = 12.0
 offset_right = 900.0
 offset_bottom = 38.0
-text = "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Esc free the mouse"
+text = "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Esc free the mouse"
 
 [node name="Money" type="Label" parent="."]
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
@@ -24,6 +24,15 @@ offset_right = 500.0
 offset_bottom = 78.0
 theme_override_font_sizes/font_size = 22
 text = "Cash $0    Loot $0"
+
+[node name="Scanner" type="Label" parent="."]
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+visible = false
+offset_left = 16.0
+offset_top = 80.0
+offset_right = 500.0
+offset_bottom = 106.0
 
 [node name="Stars" type="Control" parent="."]
 layout_mode = 3

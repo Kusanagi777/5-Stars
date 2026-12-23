@@ -29,16 +29,19 @@ var is_sprinting := false
 ## How easy the player is to notice: crouching halves it, sprinting raises it.
 var visibility: float:
 	get:
+		var stance := 1.0
 		if is_crouching:
-			return 0.5
-		return 1.5 if is_sprinting else 1.0
+			stance = 0.5
+		elif is_sprinting:
+			stance = 1.5
+		return stance * Loadout.visibility_multiplier
 
 ## The interactable the player is standing next to, or null.
 var focused: Interactable
 ## How far through holding the interact key the player is, from 0 to 1.
 var interact_progress: float:
 	get:
-		return _hold_time / focused.hold_time if focused != null else 0.0
+		return _hold_time / _required_hold_time() if focused != null else 0.0
 
 ## True while a taser has the player locked up and unable to act.
 var is_stunned: bool:
@@ -57,12 +60,17 @@ var _height := STAND_HEIGHT
 @onready var _spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var _headroom: RayCast3D = $Headroom
 @onready var _interact_area: Area3D = $InteractArea
+@onready var _body: MeshInstance3D = $Visual/Body
+@onready var _back_weapon: MeshInstance3D = $Visual/BackWeapon
+@onready var _hip_weapon: MeshInstance3D = $Visual/HipWeapon
 
 
 func _ready() -> void:
 	# The capsule is resized when crouching, so it must not be shared.
 	_collision.shape = _collision.shape.duplicate()
 	add_to_group(&"player")
+	Loadout.changed.connect(_show_loadout)
+	_show_loadout()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -172,10 +180,23 @@ func _update_interaction(delta: float) -> void:
 	if _hold_time == 0.0:
 		focused.begin()
 	_hold_time += delta
-	if _hold_time >= focused.hold_time:
+	if _hold_time >= _required_hold_time():
 		_hold_time = 0.0
 		_interact_latched = true
 		focused.complete(self)
+
+
+## Tools shorten crimes, but not ordinary interactions like selling loot.
+func _required_hold_time() -> float:
+	if focused.crime == &"":
+		return focused.hold_time
+	return focused.hold_time * Loadout.crime_time_multiplier
+
+
+func _show_loadout() -> void:
+	_body.material_override = Greybox.material(Loadout.ITEMS[Loadout.costume]["color"])
+	_back_weapon.visible = Loadout.heavy_back != &""
+	_hip_weapon.visible = Loadout.heavy_hip != &""
 
 
 func _cancel_interaction() -> void:

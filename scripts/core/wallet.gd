@@ -30,6 +30,15 @@ func sell_loot() -> int:
 	return paid
 
 
+## Pays for something if there is enough cash. Returns true on success.
+func spend(amount: int) -> bool:
+	if amount > cash:
+		return false
+	cash -= amount
+	changed.emit()
+	return true
+
+
 ## Being caught: all carried loot is taken along with a share of cash.
 ## Returns the cash lost.
 func confiscate(cash_share: float) -> int:

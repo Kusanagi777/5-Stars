@@ -1,0 +1,157 @@
+extends CanvasLayer
+## The black market shop and the loadout screen. The dealer opens it as a
+## shop; the loadout key opens it anywhere to change what is equipped. The
+## game is paused while it is open.
+
+const KIND_LABELS := {"costume": "Costume", "tool": "Tool", "side_arm": "Side arm", "heavy": "Heavy weapon"}
+
+var is_open := false
+
+var _shop_mode := false
+var _panel: PanelContainer
+var _title: Label
+var _summary: Label
+var _rows: VBoxContainer
+
+
+func _ready() -> void:
+	layer = 2
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group(&"shop_screen")
+	_build()
+	_panel.visible = false
+	Loadout.changed.connect(_refresh)
+	Wallet.changed.connect(_refresh)
+
+
+func _input(event: InputEvent) -> void:
+	if is_open:
+		if event.is_action_pressed("loadout") or event.is_action_pressed("ui_cancel"):
+			close()
+			get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("loadout") and not get_tree().paused:
+		open_loadout()
+		get_viewport().set_input_as_handled()
+
+
+func open_shop() -> void:
+	_open(true)
+
+
+func open_loadout() -> void:
+	_open(false)
+
+
+func close() -> void:
+	is_open = false
+	_panel.visible = false
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _open(shop_mode: bool) -> void:
+	_shop_mode = shop_mode
+	is_open = true
+	_panel.visible = true
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_refresh()
+
+
+func _build() -> void:
+	_panel = PanelContainer.new()
+	_panel.custom_minimum_size = Vector2(760, 520)
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	add_child(_panel)
+
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 20)
+	_panel.add_child(margin)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	margin.add_child(column)
+
+	_title = Label.new()
+	_title.add_theme_font_size_override("font_size", 28)
+	column.add_child(_title)
+
+	_summary = Label.new()
+	column.add_child(_summary)
+	column.add_child(HSeparator.new())
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
+	_rows = VBoxContainer.new()
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rows.add_theme_constant_override("separation", 8)
+	scroll.add_child(_rows)
+
+	var hint := Label.new()
+	hint.text = "Tab or Esc to close"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	column.add_child(hint)
+
+
+func _refresh() -> void:
+	if not is_open:
+		return
+	_title.text = "Black market" if _shop_mode else "Loadout"
+	_summary.text = "Cash $%d\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s" % [
+		Wallet.cash, _item_name(Loadout.costume), _side_arm_names(),
+		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip),
+	]
+	for row in _rows.get_children():
+		row.queue_free()
+	for id: StringName in Loadout.ITEMS:
+		if _shop_mode or Loadout.owns(id):
+			_rows.add_child(_build_row(id))
+
+
+func _build_row(id: StringName) -> Control:
+	var item: Dictionary = Loadout.ITEMS[id]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+
+	var text := Label.new()
+	text.text = "%s  (%s)\n%s" % [item["name"], KIND_LABELS[item["kind"]], item["description"]]
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(text)
+
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(150, 0)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if not Loadout.owns(id):
+		button.text = "Buy  $%d" % item["price"]
+		button.disabled = Wallet.cash < item["price"]
+		button.pressed.connect(Loadout.buy.bind(id))
+	elif item["kind"] == "tool":
+		button.text = "Owned"
+		button.disabled = true
+	elif Loadout.is_equipped(id):
+		button.text = "Unequip"
+		button.disabled = id == Loadout.DEFAULT_COSTUME
+		button.pressed.connect(Loadout.unequip.bind(id))
+	else:
+		button.text = "Equip"
+		button.pressed.connect(Loadout.equip.bind(id))
+	row.add_child(button)
+	return row
+
+
+func _item_name(id: StringName) -> String:
+	return Loadout.ITEMS[id]["name"] if id != &"" else "empty"
+
+
+func _side_arm_names() -> String:
+	if Loadout.side_arms.is_empty():
+		return "empty"
+	var names := PackedStringArray()
+	for id in Loadout.side_arms:
+		names.append(_item_name(id))
+	return ", ".join(names)

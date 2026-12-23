@@ -11,6 +11,8 @@ const DOOR_WIDTH := 3.0
 const DOOR_HEIGHT := 2.6
 const REGISTER_CASH := 200
 const DISPLAY_CASE_LOOT := 600
+## Seconds until a robbed register or display case is full again.
+const RESTOCK_TIME := 90.0
 
 const COLOR_COUNTER := Color(0.35, 0.25, 0.18)
 const COLOR_SHELF := Color(0.6, 0.6, 0.62)
@@ -57,12 +59,14 @@ func _build_interior() -> void:
 	var register_box := Greybox.box(self, "Register", Vector3(4.5, 1.15, -4), Vector3(0.5, 0.3, 0.5), COLOR_REGISTER, false)
 	register = Interactable.create("Hold E to empty the register", 3.0, &"store_robbery", true)
 	register.completed.connect(func(_player: Player) -> void: Wallet.add_cash(REGISTER_CASH))
+	register.restock_time = RESTOCK_TIME
 	register.add_to_group(&"register")
 	register_box.add_child(register)
 
 	var case_box := Greybox.box(self, "DisplayCase", Vector3(-6.3, 0.55, 5.5), Vector3(1.2, 1.1, 2.0), COLOR_CASE)
 	display_case = Interactable.create("Hold E to clear out the display case", 5.0, &"store_robbery", true, 1.0)
 	display_case.completed.connect(func(_player: Player) -> void: Wallet.add_loot(DISPLAY_CASE_LOOT))
+	display_case.restock_time = RESTOCK_TIME
 	display_case.add_to_group(&"display_case")
 	case_box.add_child(display_case)
 

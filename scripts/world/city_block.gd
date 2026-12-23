@@ -18,6 +18,7 @@ const COLOR_SIDEWALK := Color(0.55, 0.55, 0.53)
 const COLOR_LINE := Color(0.85, 0.8, 0.45)
 const COLOR_DUMPSTER := Color(0.15, 0.35, 0.2)
 const COLOR_FENCE_COUNTER := Color(0.3, 0.22, 0.1)
+const COLOR_DEALER_HATCH := Color(0.25, 0.12, 0.3)
 const COLOR_SAFE_ZONE := Color(0.25, 0.7, 0.35)
 
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
@@ -41,7 +42,8 @@ const BUILDINGS: Array[Dictionary] = [
 	{"name": "ApartmentsNorthWest", "rect": Rect2(-15, -27, 13, 25), "height": 12.0, "color": Color(0.55, 0.48, 0.42)},
 	{"name": "HouseNorthWest", "rect": Rect2(-27, -15, 12, 13), "height": 8.0, "color": Color(0.5, 0.42, 0.5)},
 	{"name": "OfficeNorthEast", "rect": Rect2(2, -27, 13, 25), "height": 20.0, "color": Color(0.42, 0.5, 0.58)},
-	{"name": "WarehouseEast", "rect": Rect2(15, -15, 12, 13), "height": 7.0, "color": Color(0.5, 0.5, 0.45)},
+	{"name": "WarehouseEast", "rect": Rect2(15, -15, 12, 13), "height": 7.0,
+		"color": Color(0.5, 0.5, 0.45), "sign": "WAREHOUSE", "sign_side": "east", "group": "dealer"},
 ]
 
 ## Cover in the alleys: (x, z) of each dumpster.
@@ -107,6 +109,8 @@ func _build_buildings() -> void:
 				_add_fence_counter(centre, rect.size)
 			"hideout":
 				_add_hideout_zone(centre, rect.size)
+			"dealer":
+				_add_dealer_hatch(centre, rect.size)
 
 
 func _build_store(centre: Vector2, size: Vector3, color: Color) -> Store:
@@ -126,6 +130,17 @@ func _add_fence_counter(centre: Vector2, footprint: Vector2) -> void:
 	sale.completed.connect(func(_player: Player) -> void: Wallet.sell_loot())
 	sale.add_to_group(&"fence_counter")
 	counter.add_child(sale)
+
+
+## A hatch on the warehouse's east wall where the black market dealer trades.
+func _add_dealer_hatch(centre: Vector2, footprint: Vector2) -> void:
+	var hatch := _add_box("DealerHatch",
+		Vector3(centre.x + footprint.x / 2 + 0.3, KERB_HEIGHT + 0.6, centre.y), Vector3(0.6, 1.2, 2.0), COLOR_DEALER_HATCH)
+	var trade := Interactable.create("Hold E to trade with the dealer", 0.5, &"", false, 1.0)
+	trade.completed.connect(func(_player: Player) -> void:
+		get_tree().call_group(&"shop_screen", &"open_shop"))
+	trade.add_to_group(&"dealer_hatch")
+	hatch.add_child(trade)
 
 
 ## The strip of pavement outside the hideout's north wall counts as off the

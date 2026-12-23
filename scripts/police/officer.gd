@@ -22,6 +22,8 @@ enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE }
 @export var search_radius := 12.0
 ## Seconds out of sight before a chasing officer falls back to searching.
 @export var lose_sight_time := 1.5
+## Seconds before the same officer reports a visible heavy weapon again.
+@export var weapon_report_cooldown := 20.0
 
 var dispatch: PoliceDispatch
 ## Beat to walk at one star, in world space, in a loop.
@@ -43,6 +45,7 @@ var _search_point := Vector3.ZERO
 var _search_time := 0.0
 var _taser_aim := 0.0
 var _taser_wait := 0.0
+var _weapon_report_wait := 0.0
 var _player: Player
 
 @onready var perception: Perception = $Eyes
@@ -120,10 +123,17 @@ func _physics_process(delta: float) -> void:
 func _patrol(delta: float, wanted: bool) -> Vector3:
 	# On the beat an officer is a witness like anyone else, but with a radio:
 	# what they see is reported the moment they are sure of it.
-	perception.update(delta, _player, Heat.active_crime != &"")
+	# A heavy weapon on show is suspicious in itself.
+	_weapon_report_wait = maxf(_weapon_report_wait - delta, 0.0)
+	var armed := Loadout.carrying_heavy and _weapon_report_wait <= 0.0
+	perception.update(delta, _player, Heat.active_crime != &"" or armed)
 	if perception.awareness >= 1.0:
 		perception.awareness = 0.0
-		Heat.report_crime(Heat.active_crime, Heat.active_crime_id, _player.global_position)
+		if Heat.active_crime != &"":
+			Heat.report_crime(Heat.active_crime, Heat.active_crime_id, _player.global_position)
+		else:
+			Heat.report_crime(&"visible_weapon", Heat.new_crime_id(), _player.global_position)
+			_weapon_report_wait = weapon_report_cooldown
 		wanted = Heat.stars >= 2
 	if wanted:
 		state = State.RESPOND
