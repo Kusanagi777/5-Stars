@@ -13,7 +13,8 @@ const DESCRIPTION_HEAT := 15.0
 ## starting values, to tune in play.
 ##   visibility: multiplies how quickly witnesses notice the player.
 ##   heat:       multiplies heat from reported crimes.
-##   hold_time:  multiplies how long crimes take to carry out.
+##   speeds:     multiplies how long jobs of each kind take, by tool tag.
+##   loot_capacity: how many pieces of loot can be carried.
 ##   damage, interval, range, noise: weapon stats. A civilian has 100 health;
 ##               noise is how far away, in metres, the shot is heard.
 const ITEMS: Dictionary[StringName, Dictionary] = {
@@ -25,7 +26,12 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "Reports add 40% less heat, but you are noticed 25% faster.",
 		"color": Color(0.05, 0.05, 0.05), "heat": 0.6, "visibility": 1.25},
 	&"crowbar": {"name": "Crowbar", "kind": "tool", "price": 250,
-		"description": "Registers and display cases open in half the time.", "hold_time": 0.5},
+		"description": "Registers and display cases open in half the time. Helps a little with doors.",
+		"speeds": {&"smash": 0.5, &"lock": 0.7}},
+	&"lock_picks": {"name": "Lock picks", "kind": "tool", "price": 200,
+		"description": "Doors open three times faster, and silently.", "speeds": {&"lock": 0.35}},
+	&"duffel_bag": {"name": "Duffel bag", "kind": "tool", "price": 500,
+		"description": "Carry six pieces of loot instead of three.", "loot_capacity": 6},
 	&"scanner": {"name": "Police scanner", "kind": "tool", "price": 600,
 		"description": "Shows how far away the nearest officer is."},
 	&"pistol": {"name": "Pistol", "kind": "side_arm", "price": 400,
@@ -46,6 +52,7 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 }
 
 const DEFAULT_COSTUME := &"street"
+const BASE_LOOT_CAPACITY := 3
 
 var owned: Dictionary[StringName, bool] = {DEFAULT_COSTUME: true}
 var costume := DEFAULT_COSTUME
@@ -60,12 +67,12 @@ var carrying_heavy: bool:
 var visibility_multiplier: float:
 	get:
 		return ITEMS[costume].get("visibility", 1.0)
-var crime_time_multiplier: float:
+var loot_capacity: int:
 	get:
-		var multiplier := 1.0
+		var capacity := BASE_LOOT_CAPACITY
 		for id in owned:
-			multiplier *= ITEMS[id].get("hold_time", 1.0)
-		return multiplier
+			capacity = maxi(capacity, ITEMS[id].get("loot_capacity", 0))
+		return capacity
 
 # Costumes the police already have a description of. Cleared with the heat.
 var _burned_costumes: Dictionary[StringName, bool] = {}
@@ -77,6 +84,16 @@ func _ready() -> void:
 	Heat.heat_changed.connect(func(heat: float) -> void:
 		if heat <= 0.0:
 			_burned_costumes.clear())
+
+
+## How much quicker the player's tools make a job of the given kind. The
+## best single tool counts.
+func time_multiplier(tool_tag: StringName) -> float:
+	var best := 1.0
+	for id in owned:
+		var speeds: Dictionary = ITEMS[id].get("speeds", {})
+		best = minf(best, speeds.get(tool_tag, 1.0))
+	return best
 
 
 func owns(id: StringName) -> bool:

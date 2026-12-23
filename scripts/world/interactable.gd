@@ -13,6 +13,8 @@ const LAYER := 8  # Physics layer 4, "interactable".
 @export var hold_time := 1.0
 @export var crime := &""
 @export var one_shot := false
+## What kind of job this is, for tools that speed it up: &"smash", &"lock".
+@export var tool_tag := &""
 ## Seconds until a used one-shot interactable can be used again. 0 is never.
 @export var restock_time := 0.0
 

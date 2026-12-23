@@ -40,11 +40,13 @@ const BUILDINGS: Array[Dictionary] = [
 	{"name": "Fence", "rect": Rect2(15, -27, 12, 12), "height": 5.0,
 		"color": Color(0.7, 0.55, 0.2), "sign": "PAWN SHOP", "sign_side": "north", "group": "fence"},
 	{"name": "OfficeSouthWest", "rect": Rect2(-12, 2, 10, 25), "height": 14.0, "color": Color(0.5, 0.52, 0.58)},
-	{"name": "HouseWest", "rect": Rect2(-27, 2, 15, 10), "height": 7.0, "color": Color(0.62, 0.45, 0.4)},
+	{"name": "HouseWest", "rect": Rect2(-27, 2, 15, 10), "height": 4.5,
+		"color": Color(0.62, 0.45, 0.4), "group": "house", "door_side": "north"},
 	{"name": "ApartmentsSouthEast", "rect": Rect2(2, 12, 25, 15), "height": 18.0, "color": Color(0.6, 0.58, 0.5)},
 	{"name": "GarageEast", "rect": Rect2(2, 2, 25, 10), "height": 5.0, "color": Color(0.4, 0.4, 0.42)},
 	{"name": "ApartmentsNorthWest", "rect": Rect2(-15, -27, 13, 25), "height": 12.0, "color": Color(0.55, 0.48, 0.42)},
-	{"name": "HouseNorthWest", "rect": Rect2(-27, -15, 12, 13), "height": 8.0, "color": Color(0.5, 0.42, 0.5)},
+	{"name": "HouseNorthWest", "rect": Rect2(-27, -15, 12, 13), "height": 4.5,
+		"color": Color(0.5, 0.42, 0.5), "group": "house", "door_side": "south", "alarm": true},
 	{"name": "OfficeNorthEast", "rect": Rect2(2, -27, 13, 25), "height": 20.0, "color": Color(0.42, 0.5, 0.58)},
 	{"name": "WarehouseEast", "rect": Rect2(15, -15, 12, 13), "height": 7.0,
 		"color": Color(0.5, 0.5, 0.45), "sign": "WAREHOUSE", "sign_side": "east", "group": "dealer"},
@@ -63,6 +65,9 @@ func _ready() -> void:
 	_build_facades()
 	_spawn_pedestrians()
 	_bake_navigation()
+	# Doors go on after the bake so the doorways stay walkable for police.
+	for house: House in get_tree().get_nodes_in_group(&"houses"):
+		house.lock()
 	_spawn_police()
 
 
@@ -100,6 +105,14 @@ func _build_buildings() -> void:
 		var body: Node3D
 		if building.get("group") == "store":
 			body = _build_store(centre, Vector3(rect.size.x, height, rect.size.y), building["color"])
+		elif building.get("group") == "house":
+			var house := House.new()
+			house.name = building["name"]
+			house.position = Vector3(centre.x, KERB_HEIGHT, centre.y)
+			add_child(house)
+			house.build(Vector3(rect.size.x, height, rect.size.y), building["color"], building["door_side"],
+				building.get("alarm", false))
+			body = house
 		else:
 			body = _add_box(building["name"], Vector3(centre.x, height / 2, centre.y),
 				Vector3(rect.size.x, height, rect.size.y), building["color"])
