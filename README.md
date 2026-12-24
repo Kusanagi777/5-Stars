@@ -148,6 +148,10 @@ The city is four districts, one in each quarter of the map, separated by two wid
 
 Each district's main block is laid out by hand in `scripts/world/city_block.gd`; its other three blocks are the same plan mirrored. Cars reach 26 m/s on a highway against 18 on a street. Police cars find their way along the grid (`scripts/world/roads.gd`), and roadblocks go up on the roads nearest the player, with enough cars to close a highway. District data is in `scripts/world/districts.gd`.
 
+## Upgrades
+
+The dealer also sells seven lasting upgrades, each with three levels costing $500, $1,200 and $2,500: Running (sprint speed), Toughness (health), Quick hands (job times), Low profile (how fast witnesses notice you), Strong back (loot carried), Driving (car speed) and Steady aim (hip-fire spread and reload time). They are saved with the game and listed on the loadout screen. The numbers are in `scripts/core/upgrades.gd`.
+
 ## Art and sound
 
 Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Characters are animated by `scripts/npc/character_model.gd`, and sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the two houses are still plain walls, because they have interiors the building models do not.
@@ -170,5 +174,6 @@ Everything in `assets/` is CC0 (public domain); see `assets/CREDITS.md`. The cha
   `res://tests/driving_test.gd` (car theft, keys, driving, selling cars),
   `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks),
   `res://tests/save_test.gd` (saving, loading, new game),
-  `res://tests/security_test.gd` (cameras, security box, guard) and
+  `res://tests/security_test.gd` (cameras, security box, guard),
+  `res://tests/upgrades_test.gd` (buying upgrades, their effects, saving) and
   `res://tests/districts_test.gd` (districts, highways, street routes)

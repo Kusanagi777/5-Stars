@@ -96,6 +96,7 @@ func _update_witnesses() -> void:
 	if player != null:
 		district = Districts.at(player.global_position)["name"]
 		_district.text = district
+		_health.max_value = player.max_health
 		_health.value = player.health
 		var combat := player.combat
 		_weapon.text = combat.weapon_name

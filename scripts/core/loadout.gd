@@ -85,7 +85,7 @@ var loot_capacity: int:
 		var capacity := BASE_LOOT_CAPACITY
 		for id in owned:
 			capacity = maxi(capacity, ITEMS[id].get("loot_capacity", 0))
-		return capacity
+		return capacity + int(Upgrades.bonus(&"strong_back"))
 
 # Costumes the police already have a description of. Cleared with the heat.
 var _burned_costumes: Dictionary[StringName, bool] = {}

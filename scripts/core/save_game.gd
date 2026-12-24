@@ -27,6 +27,7 @@ func _ready() -> void:
 		load_game()
 	Wallet.changed.connect(_mark_dirty)
 	Loadout.changed.connect(_mark_dirty)
+	Upgrades.changed.connect(_mark_dirty)
 
 
 func _process(delta: float) -> void:
@@ -53,6 +54,7 @@ func save_game() -> bool:
 		"version": VERSION,
 		"wallet": Wallet.to_save(),
 		"loadout": Loadout.to_save(),
+		"upgrades": Upgrades.to_save(),
 	}, "\t"))
 	return true
 
@@ -70,6 +72,9 @@ func load_game() -> bool:
 		return false
 	Wallet.from_save(data["wallet"])
 	Loadout.from_save(data["loadout"])
+	# Saves from before upgrades existed have none.
+	var upgrades: Variant = data.get("upgrades")
+	Upgrades.from_save(upgrades if upgrades is Dictionary else {})
 	_dirty = false
 	return true
 
@@ -79,6 +84,7 @@ func new_game() -> void:
 	Heat.reset()
 	Wallet.reset()
 	Loadout.reset()
+	Upgrades.reset()
 	if enabled:
 		save_game()
 	var tree := get_tree()

@@ -139,6 +139,8 @@ func _physics_process(delta: float) -> void:
 		if throttle > 0.0:
 			# There is room to open the car up on a highway.
 			top = HIGHWAY_SPEED if Roads.on_highway(global_position) else MAX_SPEED
+			if driver != null:
+				top *= Upgrades.faster(&"driving")
 		speed = move_toward(speed, throttle * top, ACCELERATION * delta)
 	# Steering only bites when the car is rolling.
 	var turn := steer * TURN_RATE * clampf(speed / 6.0, -1.0, 1.0) * delta

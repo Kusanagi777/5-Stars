@@ -24,6 +24,7 @@ func _ready() -> void:
 	_panel.visible = false
 	Loadout.changed.connect(_refresh)
 	Wallet.changed.connect(_refresh)
+	Upgrades.changed.connect(_refresh)
 
 
 func _input(event: InputEvent) -> void:
@@ -129,6 +130,10 @@ func _refresh() -> void:
 	for id: StringName in Loadout.ITEMS:
 		if _shop_mode or Loadout.owns(id):
 			_rows.add_child(_build_row(id))
+	# Upgrades are sold after the gear, and listed in the loadout once bought.
+	for id: StringName in Upgrades.STATS:
+		if _shop_mode or Upgrades.level(id) > 0:
+			_rows.add_child(_build_upgrade_row(id))
 	if _rows.get_child_count() > 0:
 		var row := _rows.get_child(mini(focused_row, _rows.get_child_count() - 1))
 		(row.get_child(1) as Button).grab_focus()
@@ -173,6 +178,36 @@ func _build_row(id: StringName) -> Control:
 	else:
 		button.text = "Equip"
 		button.pressed.connect(Loadout.equip.bind(id))
+	row.add_child(button)
+	return row
+
+
+func _build_upgrade_row(id: StringName) -> Control:
+	var stat: Dictionary = Upgrades.STATS[id]
+	var level := Upgrades.level(id)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+
+	var text := Label.new()
+	text.text = "%s  (Upgrade, level %d of %d)\n%s" % [stat["name"], level, Upgrades.MAX_LEVEL, stat["description"]]
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(text)
+
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(150, 0)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.focus_mode = Control.FOCUS_ALL
+	if level >= Upgrades.MAX_LEVEL:
+		button.text = "Maxed"
+		button.disabled = true
+	elif not _shop_mode:
+		button.text = "Level %d" % level
+		button.disabled = true
+	else:
+		button.text = "Upgrade  $%d" % Upgrades.price(id)
+		button.disabled = Wallet.cash < Upgrades.price(id)
+		button.pressed.connect(Upgrades.buy.bind(id))
 	row.add_child(button)
 	return row
 
