@@ -220,6 +220,15 @@ Tuned with Grand Theft Auto as the reference: a character with weight, and guns 
 - **Punches.** A punch turns the player to the nearest person within 2.3 metres in front, steps in, and knocks them back.
 - **Arrests.** An officer making an arrest reaches for the player. Being caught or shot down cuts to black with the verdict for two seconds.
 - **Look.** Shaded streets are lit by the sky instead of going black. Store camera cones stop at walls. Crouching no longer squashes the figure. The camera keeps further off walls. Control hints sit small along the bottom. Bystanders' alert marks no longer show through walls.
+## The land: central Chongqing
+
+The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. This first step is the land itself.
+
+- **Real terrain.** 13.2 km by 6.7 km of real elevation data: the peninsula between the Jialing river to the north and the Yangtze to the south, the ridge that climbs west to Eling, and the far banks. The hand-built centre sits where Jiefangbei is, about 90 metres above the rivers; the ridge tops out about 190 metres above them.
+- **Built as you go.** Ground within about 800 metres of the camera is built with collision in 266 metre squares; the rest is one coarse backdrop.
+- **A way out.** The highway now passes out of the centre through gaps in the surrounding facades, on all four sides.
+- **Cars on hills.** Cars follow slopes, tilt with them and fall off drops.
+- **Not yet.** No roads, bridges or buildings outside the centre, police do not path there, and the rivers can be walked into. `tools/make_chongqing_heightmap.py` rebuilds the height image.
 
 ## Art and sound
 

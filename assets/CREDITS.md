@@ -20,3 +20,7 @@ full packs are in the `From Jacob` folder, which is not committed.
 
 - `tools/make_clothes_masks.py` builds the masks that paint clothes onto the bodies.
 - `tools/extract_weapons.gd` cuts single guns out of the weapon pack.
+
+## Terrain
+
+`chongqing/height.png` is derived from Mapzen Terrain Tiles hosted on AWS Open Data (Terrarium format), which for this area come from NASA SRTM. Terrain Tiles attribution: Mapzen, with data from the sources listed at https://github.com/tilezen/joerd/blob/master/docs/attribution.md.

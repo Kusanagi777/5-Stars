@@ -16,6 +16,8 @@ const OUTER_WALK_WIDTH := 4.0
 const FACADE_DEPTH := 14.0
 const KERB_HEIGHT := 0.06
 const FACADE_SEED := 5
+## Open ground left beside the highway where it passes out through the facades.
+const GATE_SHOULDER := 2.0
 
 const COLOR_ASPHALT := Color(0.16, 0.16, 0.18)
 const COLOR_SIDEWALK := Color(0.55, 0.55, 0.53)
@@ -199,6 +201,10 @@ func _ready() -> void:
 	for store: Store in get_tree().get_nodes_in_group(&"store"):
 		store.hire_guard()
 	_spawn_cars()
+	# After the bake, so police paths stay a quick bake of the centre only.
+	var terrain := Terrain.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
 
 
 func _build_ground() -> void:
@@ -682,14 +688,17 @@ func _build_facades() -> void:
 				Models.dress_building(facade, size, "west" if side > 0 else "east", rng.randi()))
 
 
+## A row of facades with a gap where the highway leaves the centre.
 func _build_facade_row(rng: RandomNumberGenerator, from: float, to: float, place: Callable) -> void:
-	var cursor := from
-	while cursor < to:
-		var width := minf(rng.randf_range(10.0, 20.0), to - cursor)
-		if to - cursor - width < 6.0:
-			width = to - cursor
-		place.call(cursor + width / 2, width, rng.randf_range(8.0, 26.0))
-		cursor += width
+	var gate := Roads.HIGHWAY_WIDTH / 2 + GATE_SHOULDER
+	for span: Vector2 in [Vector2(from, Roads.HIGHWAY - gate), Vector2(Roads.HIGHWAY + gate, to)]:
+		var cursor := span.x
+		while cursor < span.y:
+			var width := minf(rng.randf_range(10.0, 20.0), span.y - cursor)
+			if span.y - cursor - width < 6.0:
+				width = span.y - cursor
+			place.call(cursor + width / 2, width, rng.randf_range(8.0, 26.0))
+			cursor += width
 
 
 func _facade_color(rng: RandomNumberGenerator) -> Color:

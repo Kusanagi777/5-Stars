@@ -122,8 +122,7 @@ func _drive_toward(aim: Vector3, delta: float) -> void:
 	rotation.y += steer * TURN_RATE * clampf(speed / 6.0, -1.0, 1.0) * delta
 
 	var forward := -global_basis.z
-	velocity = forward * speed
-	move_and_slide()
+	_drive(forward * speed, delta)
 	speed = velocity.dot(forward)
 	for index in get_slide_collision_count():
 		var other := get_slide_collision(index).get_collider() as Car
