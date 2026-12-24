@@ -1,0 +1,266 @@
+class_name Terrain
+extends Node3D
+## The ground of the whole city: central Chongqing's real hills and rivers,
+## read from a height image made by tools/make_chongqing_heightmap.py.
+##
+## The land near the player is built in square chunks with collision as they
+## move; everything further off is one coarse mesh with a hole cut around the
+## player, so the two never show through each other.
+
+const HEIGHTS := preload("res://assets/chongqing/height.png")
+## Metres between height samples, and which sample the world origin sits on.
+## Both come from the tool's output.
+const CELL := 8.31108
+const ORIGIN := Vector2(1218.05, 461.65)
+const WATER_LEVEL := -91.5
+const HEIGHT_OFFSET := 200.0
+const HEIGHT_SCALE := 64.0
+
+const CHUNK_CELLS := 32
+const CHUNK_SIZE := CHUNK_CELLS * CELL
+## Chunks are kept within this many chunks of the player.
+const NEAR_CHUNKS := 3
+const CHUNKS_PER_FRAME := 2
+const FAR_STEP := 4
+const HOLE_RADIUS := (NEAR_CHUNKS - 0.6) * CHUNK_SIZE
+
+const COLOR_GRASS := Color(0.24, 0.31, 0.2)
+const COLOR_EARTH := Color(0.33, 0.3, 0.25)
+const COLOR_ROCK := Color(0.36, 0.35, 0.34)
+const COLOR_SHORE := Color(0.42, 0.39, 0.32)
+const COLOR_RIVER_BED := Color(0.2, 0.19, 0.15)
+const COLOR_WATER := Color(0.36, 0.33, 0.22, 0.9)
+
+static var _heights := PackedFloat32Array()
+static var _columns := 0
+static var _rows := 0
+
+var _chunks := {}
+var _queue: Array[Vector2i] = []
+var _centre := Vector2i(999999, 999999)
+var _material: StandardMaterial3D
+var _far_material: ShaderMaterial
+
+
+## How high the ground is at a point, in metres. Works without a Terrain in
+## the scene, so anything can ask where to stand.
+static func height_at(x: float, z: float) -> float:
+	_load()
+	var u := clampf(x / CELL + ORIGIN.x, 0.0, _columns - 1.001)
+	var v := clampf(z / CELL + ORIGIN.y, 0.0, _rows - 1.001)
+	var column := int(u)
+	var row := int(v)
+	var fx := u - column
+	var fz := v - row
+	var index := row * _columns + column
+	# The same split as the mesh's two triangles, so feet meet the ground.
+	var a := _heights[index]
+	var b := _heights[index + 1]
+	var c := _heights[index + _columns]
+	var d := _heights[index + _columns + 1]
+	if fx + fz <= 1.0:
+		return a + (b - a) * fx + (c - a) * fz
+	return d + (c - d) * (1.0 - fx) + (b - d) * (1.0 - fz)
+
+
+## The point on the ground under or over a point.
+static func on_ground(point: Vector3, lift := 0.0) -> Vector3:
+	return Vector3(point.x, height_at(point.x, point.z) + lift, point.z)
+
+
+static func is_water(x: float, z: float) -> bool:
+	return height_at(x, z) < WATER_LEVEL
+
+
+## The corners of the land, in metres: position is the north-west corner.
+static func bounds() -> Rect2:
+	_load()
+	return Rect2(-ORIGIN.x * CELL, -ORIGIN.y * CELL, (_columns - 1) * CELL, (_rows - 1) * CELL)
+
+
+static func _load() -> void:
+	if _columns > 0:
+		return
+	var image := HEIGHTS.get_image()
+	image.convert(Image.FORMAT_RGB8)
+	_columns = image.get_width()
+	_rows = image.get_height()
+	var bytes := image.get_data()
+	_heights.resize(_columns * _rows)
+	for index in _columns * _rows:
+		_heights[index] = (bytes[index * 3] * 256 + bytes[index * 3 + 1]) / HEIGHT_SCALE - HEIGHT_OFFSET
+
+
+static func _sample(column: int, row: int) -> float:
+	return _heights[clampi(row, 0, _rows - 1) * _columns + clampi(column, 0, _columns - 1)]
+
+
+func _ready() -> void:
+	_load()
+	_material = StandardMaterial3D.new()
+	_material.vertex_color_use_as_albedo = true
+	_material.roughness = 1.0
+	_build_far()
+	_build_water()
+	_follow(Vector3.ZERO, true)
+
+
+func _physics_process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		_follow(camera.global_position, false)
+	for count in CHUNKS_PER_FRAME:
+		if _queue.is_empty():
+			break
+		_build_chunk(_queue.pop_front())
+
+
+## Makes sure the ground exists around a point right now. Call after moving
+## something a long way in one step.
+func build_around(point: Vector3) -> void:
+	_follow(point, true)
+
+
+func _follow(point: Vector3, at_once: bool) -> void:
+	_far_material.set_shader_parameter(&"hole_centre", point)
+	var centre := Vector2i(floori((point.x / CELL + ORIGIN.x) / CHUNK_CELLS), floori((point.z / CELL + ORIGIN.y) / CHUNK_CELLS))
+	if centre == _centre and not at_once:
+		return
+	_centre = centre
+	for key: Vector2i in _chunks.keys():
+		if maxi(absi(key.x - centre.x), absi(key.y - centre.y)) > NEAR_CHUNKS + 1:
+			_chunks[key].queue_free()
+			_chunks.erase(key)
+	_queue.clear()
+	for dz in range(-NEAR_CHUNKS, NEAR_CHUNKS + 1):
+		for dx in range(-NEAR_CHUNKS, NEAR_CHUNKS + 1):
+			var key := centre + Vector2i(dx, dz)
+			if _chunks.has(key) or key.x < 0 or key.y < 0:
+				continue
+			if key.x * CHUNK_CELLS >= _columns - 1 or key.y * CHUNK_CELLS >= _rows - 1:
+				continue
+			_queue.append(key)
+	# Nearest first, so the ground underfoot is never the one still waiting.
+	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return (a - centre).length_squared() < (b - centre).length_squared())
+	if at_once:
+		for key in _queue:
+			_build_chunk(key)
+		_queue.clear()
+
+
+func _build_chunk(key: Vector2i) -> void:
+	var mesh := _grid_mesh(key.x * CHUNK_CELLS, key.y * CHUNK_CELLS, CHUNK_CELLS, CHUNK_CELLS, 1)
+	var body := StaticBody3D.new()
+	body.name = "Ground_%d_%d" % [key.x, key.y]
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = _material
+	body.add_child(instance)
+	var collision := CollisionShape3D.new()
+	collision.shape = mesh.create_trimesh_shape()
+	body.add_child(collision)
+	add_child(body)
+	_chunks[key] = body
+
+
+func _build_far() -> void:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+uniform vec3 hole_centre;
+uniform float hole_radius;
+varying vec3 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	if (distance(world.xz, hole_centre.xz) < hole_radius) { discard; }
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 1.0;
+}
+"""
+	_far_material = ShaderMaterial.new()
+	_far_material.shader = shader
+	_far_material.set_shader_parameter(&"hole_radius", HOLE_RADIUS)
+	var instance := MeshInstance3D.new()
+	instance.name = "FarGround"
+	instance.mesh = _grid_mesh(0, 0, (_columns - 1) / FAR_STEP, (_rows - 1) / FAR_STEP, FAR_STEP)
+	instance.material_override = _far_material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+
+
+func _build_water() -> void:
+	var land := bounds()
+	var plane := PlaneMesh.new()
+	plane.size = land.size
+	var material := StandardMaterial3D.new()
+	material.albedo_color = COLOR_WATER
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.roughness = 0.15
+	material.metallic = 0.3
+	plane.material = material
+	var instance := MeshInstance3D.new()
+	instance.name = "Rivers"
+	instance.mesh = plane
+	instance.position = Vector3(land.get_center().x, WATER_LEVEL, land.get_center().y)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+
+
+## A grid of ground starting at a height sample, `step` samples per cell.
+func _grid_mesh(column: int, row: int, cells_x: int, cells_z: int, step: int) -> ArrayMesh:
+	var across := cells_x + 1
+	var count := across * (cells_z + 1)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	vertices.resize(count)
+	normals.resize(count)
+	colors.resize(count)
+	var reach := CELL * step
+	for z in cells_z + 1:
+		for x in across:
+			var c := column + x * step
+			var r := row + z * step
+			var height := _sample(c, r)
+			var slope_x := (_sample(c + step, r) - _sample(c - step, r)) / (2.0 * reach)
+			var slope_z := (_sample(c, r + step) - _sample(c, r - step)) / (2.0 * reach)
+			var index := z * across + x
+			vertices[index] = Vector3((c - ORIGIN.x) * CELL, height, (r - ORIGIN.y) * CELL)
+			normals[index] = Vector3(-slope_x, 1.0, -slope_z).normalized()
+			colors[index] = _ground_color(height, Vector2(slope_x, slope_z).length(), c, r)
+	var indices := PackedInt32Array()
+	indices.resize(cells_x * cells_z * 6)
+	var at := 0
+	for z in cells_z:
+		for x in cells_x:
+			var corner := z * across + x
+			indices[at] = corner
+			indices[at + 1] = corner + 1
+			indices[at + 2] = corner + across
+			indices[at + 3] = corner + 1
+			indices[at + 4] = corner + across + 1
+			indices[at + 5] = corner + across
+			at += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _ground_color(height: float, slope: float, column: int, row: int) -> Color:
+	if height < WATER_LEVEL - 1.0:
+		return COLOR_RIVER_BED
+	if height < WATER_LEVEL + 3.0:
+		return COLOR_SHORE
+	# A little patchiness so big hillsides do not read as one flat colour.
+	var patch := float((column * 73856093 ^ row * 19349663) & 255) / 255.0
+	var ground := COLOR_GRASS.lerp(COLOR_EARTH, patch * 0.5)
+	return ground.lerp(COLOR_ROCK, smoothstep(0.45, 0.9, slope))

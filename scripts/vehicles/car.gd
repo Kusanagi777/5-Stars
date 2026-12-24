@@ -25,6 +25,11 @@ const GRIP := 11.0
 const HANDBRAKE_GRIP := 1.6
 const HANDBRAKE_STEERING := 1.7
 const HANDBRAKE_BRAKING := 8.0
+## How far above and below the car to look for the ground, and how far the
+## wheels drop to stay on it going over a crest.
+const GROUND_PROBE_UP := 1.5
+const GROUND_PROBE_DOWN := 2.5
+const GROUND_SNAP := 0.7
 ## How far the body leans in corners and squats under power, in radians.
 const MAX_ROLL := 0.07
 const MAX_PITCH := 0.045
@@ -64,6 +69,8 @@ var speed := 0.0
 ## Speed sideways, to the car's right. Not zero while cornering or drifting.
 var slip := 0.0
 var is_handbraking := false
+## Whether the wheels are on something.
+var is_grounded := true
 var sale_value: int:
 	get:
 		return int(SALE_VALUE * (1.0 - DAMAGE_DISCOUNT)) if window_broken else SALE_VALUE
@@ -77,6 +84,9 @@ var _engine: AudioStreamPlayer3D
 var model := "car_sedan"
 var _hit_wait := 0.0
 var _chassis: Node3D
+var _collision: CollisionShape3D
+var _fall := 0.0
+var _ground_normal := Vector3.UP
 
 
 static func create(color: Color, id: int) -> Car:
@@ -99,10 +109,10 @@ func _ready() -> void:
 	# The body rides clear of the ground so kerbs do not stop it.
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(SIZE.x, SIZE.y, SIZE.z)
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
-	collision.position.y = 0.25 + SIZE.y / 2
-	add_child(collision)
+	_collision = CollisionShape3D.new()
+	_collision.shape = shape
+	_collision.position.y = 0.25 + SIZE.y / 2
+	add_child(_collision)
 
 	var body := Models.fitted(Models.CITY % model, MODEL_SIZE, MODEL_YAW)
 	body.position += Vector3(0, MODEL_SIZE.y / 2 + 0.02, 0)
@@ -151,6 +161,8 @@ func _physics_process(delta: float) -> void:
 		is_handbraking = false
 		_refresh_door()
 		if speed == 0.0:
+			if not is_grounded:
+				_drive(Vector3.ZERO, delta)
 			_lean(0.0, 0.0, delta)
 			return
 
@@ -187,8 +199,7 @@ func _physics_process(delta: float) -> void:
 	speed = moving.dot(forward)
 	slip = moving.dot(right) * exp(-(HANDBRAKE_GRIP if is_handbraking else GRIP) * delta)
 	var speed_before := speed
-	velocity = forward * speed + right * slip
-	move_and_slide()
+	_drive(forward * speed + right * slip, delta)
 	# Whatever the car ran into takes its speed away.
 	speed = velocity.dot(forward)
 	slip = velocity.dot(right)
@@ -202,8 +213,41 @@ func _physics_process(delta: float) -> void:
 ## Rolls the body out of a corner and tips it back under power.
 func _lean(cornering: float, pulling: float, delta: float) -> void:
 	var weight := minf(8.0 * delta, 1.0)
-	_chassis.rotation.z = lerpf(_chassis.rotation.z, clampf(-cornering * 0.004, -MAX_ROLL, MAX_ROLL), weight)
-	_chassis.rotation.x = lerpf(_chassis.rotation.x, clampf(pulling * 0.004, -MAX_PITCH, MAX_PITCH), weight)
+	# The body also lies along whatever slope the wheels are on.
+	var ground := global_basis.inverse() * _ground_normal
+	var slope_roll := atan2(-ground.x, ground.y)
+	var slope_pitch := atan2(ground.z, ground.y)
+	var roll := clampf(-cornering * 0.004, -MAX_ROLL, MAX_ROLL) + slope_roll
+	var pitch := clampf(pulling * 0.004, -MAX_PITCH, MAX_PITCH) + slope_pitch
+	_chassis.rotation.z = lerpf(_chassis.rotation.z, roll, weight)
+	_chassis.rotation.x = lerpf(_chassis.rotation.x, pitch, weight)
+	_collision.rotation.z = lerpf(_collision.rotation.z, slope_roll, weight)
+	_collision.rotation.x = lerpf(_collision.rotation.x, slope_pitch, weight)
+
+
+## Moves the car over the ground: along the slope it is on, falling when
+## there is nothing under the wheels, and settling onto whatever it lands on.
+func _drive(horizontal: Vector3, delta: float) -> void:
+	var climb := 0.0
+	if is_grounded:
+		# Follow the slope, so the body never digs into a hillside.
+		climb = -(_ground_normal.x * horizontal.x + _ground_normal.z * horizontal.z) / _ground_normal.y
+		_fall = 0.0
+	else:
+		_fall += get_gravity().y * delta
+	velocity = horizontal + Vector3.UP * (climb + _fall)
+	move_and_slide()
+	var from := global_position + Vector3.UP * GROUND_PROBE_UP
+	var query := PhysicsRayQueryParameters3D.create(from, global_position + Vector3.DOWN * GROUND_PROBE_DOWN, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var reach := GROUND_SNAP if is_grounded else 0.05
+	if not hit.is_empty() and hit.normal.y > 0.3 and global_position.y - hit.position.y < reach:
+		global_position.y = hit.position.y
+		_ground_normal = hit.normal
+		is_grounded = true
+	else:
+		is_grounded = false
+		_ground_normal = _ground_normal.lerp(Vector3.UP, minf(2.0 * delta, 1.0)).normalized()
 
 
 ## Where the car drop is, if the car is standing on one.

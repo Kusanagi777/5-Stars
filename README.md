@@ -213,6 +213,16 @@ Tuned with Grand Theft Auto as the reference: a character with weight, and guns 
 - **Reactions.** Anyone who is hit staggers and stops moving and shooting for 0.4 seconds. A shot above shoulder height is a headshot and does two and a half times the damage. Shots throw a puff of blood from people and dust from everything else.
 - **Chase camera.** At the wheel, a view left alone for a second settles low behind the car.
 
+## The land: central Chongqing
+
+The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. This first step is the land itself.
+
+- **Real terrain.** 13.2 km by 6.7 km of real elevation data: the peninsula between the Jialing river to the north and the Yangtze to the south, the ridge that climbs west to Eling, and the far banks. The hand-built centre sits where Jiefangbei is, about 90 metres above the rivers; the ridge tops out about 190 metres above them.
+- **Built as you go.** Ground within about 800 metres of the camera is built with collision in 266 metre squares; the rest is one coarse backdrop.
+- **A way out.** The highway now passes out of the centre through gaps in the surrounding facades, on all four sides.
+- **Cars on hills.** Cars follow slopes, tilt with them and fall off drops.
+- **Not yet.** No roads, bridges or buildings outside the centre, police do not path there, and the rivers can be walked into. `tools/make_chongqing_heightmap.py` rebuilds the height image.
+
 ## Art and sound
 
 Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Buildings are covered in wall panels from the Downtown City MegaKit, merged into one mesh per building. Characters are Universal Base Characters playing the Universal Animation Library (`scripts/npc/character_model.gd`); the bodies come undressed, so a shader paints shirts, trousers and shoes on through a mask. Guns come from the Asimov Weapon Pack. Sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the houses, which have interiors, get the same panels over their hollow shells with a gap left for the doorway (`Models.dress_shell`). Roads, crossings, manholes, planters and bollards are Downtown kit pieces, and the pavements use its concrete texture. Cars, street lamps, benches and bins are still the earlier KayKit models.
