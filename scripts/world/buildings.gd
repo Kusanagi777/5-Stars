@@ -16,6 +16,17 @@ const DOOR_WIDTH := 1.6
 const DOOR_HEIGHT := 2.3
 const ROOM_HEIGHT := 3.2
 const ROOM_INSET := 0.25
+## A room gets a second storey, up a stair along its left wall, when the
+## building is tall enough and the room is big enough to spare the space.
+const UPSTAIRS_MIN_WIDTH := 5.5
+const UPSTAIRS_MIN_DEPTH := 6.5
+const SLAB := 0.12
+const STAIR_WIDTH := 1.1
+const STAIR_START := 1.4
+const STAIR_END := 5.8
+## Where the hole in the floor above the stair begins: the point on the
+## way up where a head would meet the ceiling.
+const STAIRWELL_START := 2.7
 const COLOR_DOOR := Color(0.16, 0.13, 0.11)
 const COLOR_FRAME := Color(0.3, 0.29, 0.28)
 
@@ -183,14 +194,17 @@ static func _mesh(key: Vector2i, near: bool, fronts: Array[Dictionary]) -> Array
 				_wall(vertices, normals, colors, uvs, from, step, out, left, right, sill + DOOR_HEIGHT, height, wall, along)
 				_wall(vertices, normals, colors, uvs, from, step, out, left, right, 0.0, sill, Color(COLOR_FRAME, 0.0), along)
 				var centre := Vector3(a.x + side.x * middle, threshold, a.y + side.y * middle)
+				var storeys := 1
+				if enterable and top - threshold >= ROOM_HEIGHT * 2 + 0.4 and room.x >= UPSTAIRS_MIN_WIDTH and room.y >= UPSTAIRS_MIN_DEPTH:
+					storeys = 2
 				if enterable:
-					_room(vertices, normals, colors, uvs, centre, step, -out, room.x, room.y, look)
+					_room(vertices, normals, colors, uvs, centre, step, -out, room.x, room.y, look, storeys)
 				else:
 					# A shut door, set a little into the wall.
 					_wall(vertices, normals, colors, uvs, from - out * 0.12, step, out, left, right, sill, sill + DOOR_HEIGHT, Color(COLOR_DOOR, 0.0), along)
 				fronts.append({"id": Vector3i(key.x, key.y, building), "door": centre, "along": step, "out": out,
 					"occupant": occupant, "wealth": flags >> 1 & 3, "tidy": flags & 8 != 0, "enterable": enterable,
-					"width": room.x, "depth": room.y, "look": look, "height": top - threshold})
+					"width": room.x, "depth": room.y, "look": look, "height": top - threshold, "storeys": storeys})
 			else:
 				_wall(vertices, normals, colors, uvs, from, step, out, 0.0, length, 0.0, height, wall, along)
 			along += length
@@ -228,37 +242,60 @@ static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, col
 
 ## The shell of a room behind a door: floor, ceiling and walls, with the
 ## doorway left open in the front. `centre` is the middle of the threshold.
+## With two storeys the walls run up through both, and the floor between
+## them has a hole over where Interiors puts the stair.
 static func _room(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
-		centre: Vector3, step: Vector3, inward: Vector3, width: float, depth: float, look: int) -> void:
+		centre: Vector3, step: Vector3, inward: Vector3, width: float, depth: float, look: int, storeys: int) -> void:
 	var paint := Color(INTERIOR_WALLS[look % INTERIOR_WALLS.size()], 0.0)
 	var floor_color := Color(INTERIOR_FLOORS[(look >> 2) % INTERIOR_FLOORS.size()], 0.0)
+	var ceiling_color := Color(0.8, 0.8, 0.78, 0.0)
 	var front := centre + inward * ROOM_INSET - step * width / 2
 	var back := front + inward * depth
 	var half_door := DOOR_WIDTH / 2
+	var top := ROOM_HEIGHT * storeys
 	# Front wall either side of the doorway and over it, then the other three.
-	_wall(vertices, normals, colors, uvs, front, step, inward, 0.0, width / 2 - half_door, 0.0, ROOM_HEIGHT, paint, 0.0)
-	_wall(vertices, normals, colors, uvs, front, step, inward, width / 2 + half_door, width, 0.0, ROOM_HEIGHT, paint, 0.0)
-	_wall(vertices, normals, colors, uvs, front, step, inward, width / 2 - half_door, width / 2 + half_door, DOOR_HEIGHT, ROOM_HEIGHT, paint, 0.0)
-	_wall(vertices, normals, colors, uvs, back, step, -inward, 0.0, width, 0.0, ROOM_HEIGHT, paint, 0.0)
-	_wall(vertices, normals, colors, uvs, front, inward, step, 0.0, depth, 0.0, ROOM_HEIGHT, paint, 0.0)
-	_wall(vertices, normals, colors, uvs, front + step * width, inward, -step, 0.0, depth, 0.0, ROOM_HEIGHT, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front, step, inward, 0.0, width / 2 - half_door, 0.0, top, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front, step, inward, width / 2 + half_door, width, 0.0, top, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front, step, inward, width / 2 - half_door, width / 2 + half_door, DOOR_HEIGHT, top, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, back, step, -inward, 0.0, width, 0.0, top, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front, inward, step, 0.0, depth, 0.0, top, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front + step * width, inward, -step, 0.0, depth, 0.0, top, paint, 0.0)
 	# The door frame through the thickness of the outer wall.
 	for side: float in [-1.0, 1.0]:
 		_wall(vertices, normals, colors, uvs, centre + step * half_door * side - inward * 0.02, inward, -step * side, 0.0, ROOM_INSET + 0.02, 0.0, DOOR_HEIGHT, Color(COLOR_FRAME, 0.0), 0.0)
-	for level: float in [0.0, ROOM_HEIGHT]:
-		var a := front + Vector3.UP * level
-		var b := a + step * width
-		var c := b + inward * depth
-		var d := a + inward * depth
-		for corner: Vector3 in [a, b, c, a, c, d]:
-			vertices.append(corner)
-			normals.append(Vector3.UP if level == 0.0 else Vector3.DOWN)
-			colors.append(floor_color if level == 0.0 else Color(0.8, 0.8, 0.78, 0.0))
-			uvs.append(Vector2.ZERO)
+	_slab(vertices, normals, colors, uvs, front, step, inward, Rect2(0, 0, width, depth), Vector3.UP, floor_color)
+	_slab(vertices, normals, colors, uvs, front + Vector3.UP * top, step, inward, Rect2(0, 0, width, depth), Vector3.DOWN, ceiling_color)
+	if storeys == 2:
+		# The floor between, in three pieces around the stairwell, with a
+		# ceiling just under it and the edge of the hole closed off.
+		var pieces: Array[Rect2] = [
+			Rect2(0, 0, width, STAIRWELL_START), Rect2(STAIR_WIDTH, STAIRWELL_START, width - STAIR_WIDTH, STAIR_END - STAIRWELL_START),
+			Rect2(0, STAIR_END, width, depth - STAIR_END)]
+		for piece in pieces:
+			_slab(vertices, normals, colors, uvs, front + Vector3.UP * ROOM_HEIGHT, step, inward, piece, Vector3.UP, floor_color)
+			_slab(vertices, normals, colors, uvs, front + Vector3.UP * (ROOM_HEIGHT - SLAB), step, inward, piece, Vector3.DOWN, ceiling_color)
+		var low := ROOM_HEIGHT - SLAB
+		_wall(vertices, normals, colors, uvs, front + inward * STAIRWELL_START, step, inward, 0.0, STAIR_WIDTH, low, ROOM_HEIGHT, ceiling_color, 0.0)
+		_wall(vertices, normals, colors, uvs, front + step * STAIR_WIDTH, inward, -step, STAIRWELL_START, STAIR_END, low, ROOM_HEIGHT, ceiling_color, 0.0)
 	# The threshold between the street and the floor.
 	var sill_a := centre - step * half_door - inward * 0.05
 	for corner: Vector3 in [sill_a, sill_a + step * DOOR_WIDTH, sill_a + step * DOOR_WIDTH + inward * 0.4, sill_a, sill_a + step * DOOR_WIDTH + inward * 0.4, sill_a + inward * 0.4]:
 		vertices.append(corner)
 		normals.append(Vector3.UP)
 		colors.append(Color(COLOR_FRAME, 0.0))
+		uvs.append(Vector2.ZERO)
+
+
+## A flat piece of floor or ceiling: `area` is measured from `origin`, x
+## along `step` and y along `inward`.
+static func _slab(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		origin: Vector3, step: Vector3, inward: Vector3, area: Rect2, normal: Vector3, color: Color) -> void:
+	var a := origin + step * area.position.x + inward * area.position.y
+	var b := a + step * area.size.x
+	var c := b + inward * area.size.y
+	var d := a + inward * area.size.y
+	for corner: Vector3 in [a, b, c, a, c, d]:
+		vertices.append(corner)
+		normals.append(normal)
+		colors.append(color)
 		uvs.append(Vector2.ZERO)
