@@ -15,9 +15,15 @@ Writes, in assets/chongqing/:
               pixel per terrain vertex
   roads.png   where ground roads are, for colouring the land
   roads.bin   the road ribbons, grouped by terrain chunk
+  buildings.bin  building outlines and heights, grouped by terrain chunk
+
+Buildings: real footprints (tools/data/chongqing_buildings.json.gz, from
+tools/fetch_chongqing_buildings.py), trimmed back from the roads. Few have a
+recorded height, so the rest are guessed from footprint size and from how far
+the elevation data stands above the smoothed land.
 
 Run: python3 tools/make_chongqing.py
-Needs numpy, scipy and Pillow. Elevation tiles are cached in /tmp.
+Needs numpy, scipy, shapely and Pillow. Elevation tiles are cached in /tmp.
 """
 import gzip
 import io
@@ -73,6 +79,10 @@ SHOULDER = 12.0         # level ground kept either side of a road's edge
 UNDER_ROAD = 9.0       # the land is kept below a road this far past its edge
 BANK = 22.0             # and the width of the slope back to the real land
 FAR_CLASSES = ("motorway", "trunk", "primary")
+ROAD_SETBACK = 2.5      # metres kept clear between a road's edge and a building
+SMALLEST_BUILDING = 30.0
+FAR_BUILDING = 30.0     # buildings this tall are drawn from any distance
+BUILDING_SEED = 20261224
 
 
 def tile_xy(lon: float, lat: float) -> tuple[float, float]:
@@ -124,6 +134,8 @@ class Land:
         water |= np.isin(labels, [i + 1 for i, size in enumerate(sizes) if size < SMALLEST_ISLAND])
 
         land = ndimage.gaussian_filter(ndimage.median_filter(raw, 5), 1.2)
+        # What stands above the smoothed land is mostly buildings.
+        self.above = np.where(water, 0.0, np.maximum(raw - land, 0.0))
         land = np.maximum(land, WATER_SURFACE + 2.0)
         # Banks slope into the river over a few pixels instead of dropping off.
         shore = np.clip(ndimage.distance_transform_edt(~water) / 3.0, 0, 1)
@@ -156,6 +168,14 @@ class Land:
         u = np.clip(x / self.cell + self.origin_x, 0, self.columns - 1.001)
         v = np.clip(z / self.cell + self.origin_y, 0, self.rows - 1.001)
         return ndimage.map_coordinates(self.height, [v, u], order=1)
+
+
+    def standing(self, x: float, z: float) -> float:
+        """How far the elevation data stands above the smoothed land here:
+        a rough reading of how tall the buildings are."""
+        column = int(np.clip((x / self.cell + self.origin_x) / UPSCALE, 0, self.above.shape[1] - 1))
+        row = int(np.clip((z / self.cell + self.origin_y) / UPSCALE, 0, self.above.shape[0] - 1))
+        return float(self.above[max(row - 1, 0):row + 2, max(column - 1, 0):column + 2].max())
 
 
 def load_ways() -> list[dict]:
@@ -395,6 +415,85 @@ def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
     print(f"  roads.bin {len(table) + len(body) + 8} bytes, {len(chunks) - 1} chunks with roads, {len(far)} far bridges")
 
 
+def guess_height(area: float, standing: float, rng: np.random.Generator) -> float:
+    """A height for a footprint with none recorded: by its size, the way
+    Chongqing builds (small blocks low, mid-size footprints often towers),
+    then corrected by what the elevation data shows standing there."""
+    if area < 50:
+        height = rng.uniform(4, 8)
+    elif area < 200:
+        height = rng.uniform(9, 21)
+    elif area < 500:
+        height = rng.uniform(18, 36) if rng.random() < 0.6 else rng.uniform(60, 110)
+    elif area < 1500:
+        height = rng.uniform(24, 45) if rng.random() < 0.5 else rng.uniform(80, 160)
+    else:
+        height = rng.uniform(15, 30) if rng.random() < 0.7 else rng.uniform(90, 200)
+    if standing > 12:
+        height = max(height, min(standing * 1.3, 250.0))
+    elif standing < 4 and height > 40:
+        height = rng.uniform(15, 30)
+    return height
+
+
+def write_buildings(net: Network, heights: np.ndarray, land: Land) -> None:
+    import shapely
+    from shapely.strtree import STRtree
+
+    with gzip.open(os.path.join(HERE, "data", "chongqing_buildings.json.gz"), "rt") as file:
+        footprints = json.load(file)
+    roads = []
+    for piece in net.pieces:
+        line = shapely.LineString(net.xz_array[piece["nodes"]])
+        roads.append(line.buffer(piece["width"] / 2 + ROAD_SETBACK, cap_style="flat", quad_segs=2))
+    tree = STRtree(roads)
+    slab = shapely.box(PAD_MIN, PAD_MIN, PAD_MAX, PAD_MAX)
+    rng = np.random.default_rng(BUILDING_SEED)
+    chunks = defaultdict(list)
+    far = []
+    kept = 0
+    for known_height, floors, flat in footprints:
+        shape = shapely.Polygon(np.array(flat).reshape(-1, 2))
+        if not shape.is_valid:
+            shape = shape.buffer(0)
+        if shape.intersects(slab):
+            continue
+        near = tree.query(shape, predicate="intersects")
+        if len(near):
+            shape = shape.difference(shapely.union_all([roads[index] for index in near]))
+        if shape.geom_type == "MultiPolygon":
+            shape = max(shape.geoms, key=lambda part: part.area)
+        if shape.is_empty or shape.geom_type != "Polygon" or shape.area < SMALLEST_BUILDING:
+            continue
+        shape = shapely.Polygon(shape.exterior).simplify(1.0)
+        ring = np.array(shape.exterior.coords[:-1])
+        if len(ring) < 3 or len(ring) > 60:
+            continue
+        centre = shape.representative_point()
+        if land.at(np.array([centre.x]), np.array([centre.y]))[0] < land.water_level + 1.0:
+            continue
+        height = known_height or floors * 3.2 or guess_height(shape.area, land.standing(centre.x, centre.y), rng)
+        ground = land.at(ring[:, 0], ring[:, 1])
+        base, top = ground.min() - 2.0, ground.max() + height
+        look = int(rng.integers(0, 256))
+        record = lambda points: struct.pack("<ffBB", base, top, look, len(points)) + points.astype("<f4").tobytes()
+        key = (int((centre.x / land.cell + land.origin_x) // CHUNK_CELLS), int((centre.y / land.cell + land.origin_y) // CHUNK_CELLS))
+        chunks[key].append(record(ring))
+        if height >= FAR_BUILDING:
+            box = np.array(shape.minimum_rotated_rectangle.exterior.coords[:-1])
+            far.append(record(box))
+        kept += 1
+    chunks[(32767, 32767)] = far
+    table, body = b"", b""
+    table_size = 8 + 12 * len(chunks)
+    for (cx, cz), records in sorted(chunks.items()):
+        table += struct.pack("<hhII", cx, cz, table_size + len(body), len(records))
+        body += b"".join(records)
+    with open(os.path.join(OUT, "buildings.bin"), "wb") as file:
+        file.write(b"CQB1" + struct.pack("<I", len(chunks)) + table + body)
+    print(f"  buildings.bin {len(table) + len(body) + 8} bytes, {kept} of {len(footprints)} buildings, {len(far)} in the far skyline")
+
+
 def write_height(land: Land) -> None:
     packed = np.clip(np.round((land.height + HEIGHT_OFFSET) * HEIGHT_SCALE), 0, 65535).astype(np.uint16)
     image = np.zeros((land.rows, land.columns, 3), np.uint8)
@@ -425,6 +524,7 @@ def main() -> None:
     grade(net, heights, land)
     write_roads(net, heights, land)
     write_height(land)
+    write_buildings(net, heights, land)
     print(f"height range {land.height.min():.1f} {land.height.max():.1f}")
     preview = np.clip((land.height - land.height.min()) / (land.height.max() - land.height.min()), 0, 1)
     Image.fromarray((preview * 255).astype(np.uint8)).save("/tmp/chongqing_preview.png")
