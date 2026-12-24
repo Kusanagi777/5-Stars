@@ -267,6 +267,16 @@ Modelled on what Rockstar has said and shown of GTA 6's characters.
 - **Shop staff** watch whoever comes near, and take a gun left out in front of them for a hold-up. Robbed, most do as they are told, some have a panic button (the alarm goes sooner) and a few bring up a gun of their own. Nobody raises the alarm while your gun is on them, so holding staff at gunpoint buys time. Staff shout for the guard.
 - **Guards** follow anyone crouching or armed round the shop, tell an armed customer to put it away and report it after four seconds if they do not, and come when staff shout. Banks and the better pawn shops in the real city now have one.
 
+## Climbing and vaulting
+
+No button of its own: the player climbs by context.
+
+- **Jump** beside something up to 2.5 m high and the player hauls themselves on top of it.
+- **Push into** something up to 1.7 m high for a second and they climb it: onto it if it is deep, over to the far side if it is a thin barrier.
+- **Run at** a thin barrier up to 1.25 m high and they vault it without breaking stride.
+
+Walls, crates, furniture and cars all count. It does not work while crouched, aiming, in cover or carrying someone.
+
 ## Roads, tunnels and car physics
 
 - The land no longer carries a painted copy of each road, which never lined up with the real surface: under and beside a road it is worn earth. Each run of road has a round end, which closes the gaps at junctions and bends; the surface is shaded smoothly; lane lines stop at junctions; and road heights are solved by distance, so slopes change evenly.
