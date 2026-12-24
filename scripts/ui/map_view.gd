@@ -19,6 +19,8 @@ const PIN_HEIGHT := 26.0
 ## Zoomed out past this only the hideout is shown of the places, as the
 ## rest would pile up on top of each other.
 const PLACES_FROM := 0.5
+const ROUTE_COLOR := Color(0.76, 0.4, 1.0)
+const ROUTE_WIDTH := 4.0
 
 const LAND_SHADER := """
 shader_type canvas_item;
@@ -262,12 +264,14 @@ func _add_sheet(is_fog: bool) -> void:
 func _draw_overlay() -> void:
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	_draw_heat()
+	_draw_route()
 	for place in CityMap.places:
 		_draw_place(place)
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):
 		if car.trunk_count > 0:
 			_draw_stash(to_screen(CityMap.flat(car.global_position)))
 	if player != null:
+		_draw_last_car(player)
 		_draw_police(player)
 	for marker in CityMap.markers:
 		if marker != CityMap.tracked:
@@ -300,6 +304,28 @@ func _draw_heat() -> void:
 		return
 	_overlay.draw_circle(to_screen(at), radius * zoom, Color(UiTheme.DANGER, 0.22 * strength))
 	_overlay.draw_arc(to_screen(at), radius * zoom, 0, TAU, 64, Color(UiTheme.DANGER, 0.8 * strength), 2.0, true)
+
+
+## The way by road to the tracked marker.
+func _draw_route() -> void:
+	if Gps.path.size() < 2:
+		return
+	var line := Transform2D(turn, Vector2(zoom, zoom), 0.0, size / 2 - centre.rotated(turn) * zoom) * Gps.path
+	_overlay.draw_polyline(line, Color.BLACK, ROUTE_WIDTH + 2.5, true)
+	_overlay.draw_polyline(line, ROUTE_COLOR, ROUTE_WIDTH, true)
+
+
+## The car the player left somewhere, unless it is marked for its loot.
+func _draw_last_car(player: Player) -> void:
+	if not is_instance_valid(player.last_car):
+		return
+	var car := player.last_car
+	if car == player.vehicle or car.trunk_count > 0:
+		return
+	var at := to_screen(CityMap.flat(car.global_position))
+	_overlay.draw_circle(at, 9.5, Color.BLACK)
+	_overlay.draw_circle(at, 8.0, CityMap.MARKER_KINDS[&"vehicle"]["color"])
+	draw_sign(_overlay, at, "V", 13, Color.BLACK, false)
 
 
 ## A car with loot in its trunk, so it can be found again.

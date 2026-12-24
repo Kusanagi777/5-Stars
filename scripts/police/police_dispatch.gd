@@ -20,6 +20,8 @@ const EMPTY_CAR_TIME := 20.0
 ## Share of the cash carried that is taken when the player is caught. What
 ## is in the bank is safe.
 const CASH_PENALTY := 0.5
+## The share taken from a player who gives themselves up.
+const SURRENDER_PENALTY := 0.25
 ## Seconds between checks that replace officers who have been killed.
 const TOP_UP_INTERVAL := 10.0
 
@@ -42,6 +44,9 @@ var last_known_heading := Vector3.ZERO
 var player_spotted: bool:
 	get:
 		return _since_sighting < 0.5
+
+## True if the player gave themselves up the last time they were caught.
+var gave_up := false
 
 var _since_sighting := INF
 var _officers_spawned := 0
@@ -85,11 +90,12 @@ func report_sighting(position: Vector3, heading := Vector3.ZERO) -> void:
 ## player is shot down. Either way the player loses their loot and a share
 ## of their cash and restarts at the hideout.
 func bust(killed := false) -> void:
+	var player := get_tree().get_first_node_in_group(&"player") as Player
+	gave_up = not killed and player != null and player.is_surrendering
 	var loot_lost := Wallet.loot_value
-	var cash_lost := Wallet.confiscate(CASH_PENALTY)
+	var cash_lost := Wallet.confiscate(SURRENDER_PENALTY if gave_up else CASH_PENALTY)
 	Heat.reset()
 	_since_sighting = INF
-	var player := get_tree().get_first_node_in_group(&"player") as Player
 	if player != null:
 		player.drop_carried()
 		player.leave_vehicle()

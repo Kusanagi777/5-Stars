@@ -228,7 +228,7 @@ func _update_tip(at: Vector2) -> void:
 	elif player != null and _view.hovered != null:
 		text = "%s   %s%s" % [CityMap.MARKER_KINDS[_view.hovered.kind]["name"],
 			MarkerPin.distance_text(_view.hovered.at.distance_to(CityMap.flat(player.global_position))),
-			"   Tracked" if _view.hovered == CityMap.tracked else ""]
+			_tracked_text() if _view.hovered == CityMap.tracked else ""]
 	else:
 		for place in CityMap.places:
 			if _view.shows_place(place) and _view.to_screen(place.at).distance_to(at) < 13.0:
@@ -238,6 +238,10 @@ func _update_tip(at: Vector2) -> void:
 		_tip.text = text
 		_tip.reset_size()
 		_tip.position = (at + Vector2(18, 14)).min(_view.size - _tip.size)
+
+
+func _tracked_text() -> String:
+	return "   Tracked" + ("   %s by road" % MarkerPin.distance_text(Gps.length) if Gps.length > 0.0 else "")
 
 
 func _refresh() -> void:

@@ -15,15 +15,19 @@ var _district: Label
 var _description: HBoxContainer
 var _outfit_tag: Label
 var _car_tag: Label
+var _face_tag: Label
+var _focus: ProgressBar
+var _said := ""
+var _said_left := 0.0
 @onready var _health: ProgressBar = $Health
 @onready var _weapon: Label = $Weapon
 @onready var _crosshair: ColorRect = $Crosshair
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   F cover   Hold X weapon wheel   G drop"
-const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   M map   E get out"
-const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   D-pad left/right change weapon   View map   X get out"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   RB cover   Hold LB weapon wheel   D-pad left/right change weapon"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   P phone   H bandana   Click attack   Right-click aim   R reload   V focus   1-4 draw weapon   Q holster   F cover (hold to surrender)   Hold X weapon wheel   G drop"
+const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Hold Ctrl duck when stopped   H bandana   M map   E get out"
+const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad left/right change weapon, down bandana   View map   X get out"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   L3+R3 focus   RB cover (hold to surrender)   Hold LB weapon wheel   D-pad left/right change weapon, up phone, down bandana"
 
 ## True once the last thing the player touched was a controller.
 const HIT_MARKER_TIME := 0.25
@@ -103,16 +107,22 @@ func _ready() -> void:
 	_description.add_theme_constant_override(&"separation", 14)
 	_description.anchor_left = 1.0
 	_description.anchor_right = 1.0
-	_description.offset_left = -316.0
+	_description.offset_left = -436.0
 	_description.offset_right = -16.0
 	_description.offset_top = 54.0
 	_description.offset_bottom = 76.0
 	_description.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_description)
+	_face_tag = _description_tag()
 	_outfit_tag = _description_tag()
 	_car_tag = _description_tag()
+	_add_focus_bar()
 	_dress()
 	_add_minimap()
+	# Under the whole display, so that Focus leaves it in colour.
+	var focus_view := FocusView.new()
+	add_child(focus_view)
+	move_child(focus_view, 0)
 	add_to_group(&"hud")
 
 
@@ -143,6 +153,30 @@ func _add_minimap() -> void:
 	frame.add_child(_minimap)
 
 
+## A thin bar under the health bar for how much Focus is left.
+func _add_focus_bar() -> void:
+	_focus = ProgressBar.new()
+	_focus.show_percentage = false
+	_focus.max_value = 1.0
+	_focus.step = 0.001
+	_focus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_focus.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_focus.custom_minimum_size = Vector2(220, 5)
+	_focus.offset_left = 52.0
+	_focus.offset_right = 272.0
+	_focus.offset_top = -12.0
+	_focus.offset_bottom = -7.0
+	add_child(_focus)
+	_focus.add_theme_stylebox_override(&"fill", UiTheme.fill(UiTheme.GOLD))
+
+
+## Shows a line at the top of the screen for a few seconds, unless
+## something more urgent has it.
+func say(text: String, seconds := 4.0) -> void:
+	_said = text
+	_said_left = seconds
+
+
 func _update_minimap(player: Player, delta: float) -> void:
 	_minimap.centre = CityMap.flat(player.global_position)
 	_minimap.turn = player.camera_yaw()
@@ -164,7 +198,7 @@ func _dress() -> void:
 		label.add_theme_font_override(&"font", UiTheme.FONT)
 	_money.add_theme_color_override(&"font_color", UiTheme.CASH_GREEN)
 	_controls.offset_left = 300.0
-	_controls.offset_right = -300.0
+	_controls.offset_right = -345.0
 	_district.position.y = 124.0
 	_scanner.position.y = 92.0
 	_health.add_theme_stylebox_override(&"fill", UiTheme.fill(UiTheme.DANGER))
@@ -266,6 +300,7 @@ func _on_hit_landed(killed: bool, headshot: bool) -> void:
 
 func _process(delta: float) -> void:
 	_busted_time = maxf(_busted_time - delta, 0.0)
+	_said_left = maxf(_said_left - delta, 0.0)
 	if _verdict != null:
 		_verdict_left = maxf(_verdict_left - delta, 0.0)
 		_verdict.visible = _verdict_left > 0.0
@@ -312,6 +347,8 @@ func _update_description(dispatch: PoliceDispatch) -> void:
 		return
 	var fits := Color(1.0, 0.62, 0.2)
 	var shed := Color(1, 1, 1, 0.4)
+	_face_tag.text = "FACE KNOWN" if Heat.known_face else "FACE NOT SEEN"
+	_face_tag.modulate = fits if Heat.known_face else shed
 	_outfit_tag.visible = Heat.known_outfit != &""
 	_outfit_tag.text = "OUTFIT KNOWN" if Heat.fits_outfit else "OUTFIT CHANGED"
 	_outfit_tag.modulate = fits if Heat.fits_outfit else shed
@@ -354,6 +391,7 @@ func _update_witnesses() -> void:
 		_district.text = district
 		_health.max_value = player.max_health
 		_health.value = player.health
+		_focus.value = player.combat.focus
 		var combat := player.combat
 		_weapon.text = combat.weapon_name
 		if combat.is_reloading:
@@ -402,6 +440,10 @@ func _update_witnesses() -> void:
 	var meter := 0.0
 	if _busted_time > 0.0:
 		notice = _busted_text
+	elif player != null and player.is_surrendering:
+		notice = "Hands up. Jump or sprint to break away"
+	elif player != null and player.surrender_progress > 0.0:
+		notice = "Keep holding to give yourself up"
 	elif player != null and player.is_stunned:
 		notice = "Tasered!"
 		meter = arrest
@@ -412,8 +454,12 @@ func _update_witnesses() -> void:
 		meter = arrest
 	elif taser_aimed:
 		notice = "An officer is aiming a taser. Break line of sight!"
+	elif player != null and player.is_ducking and not player.is_hidden:
+		notice = "They know you are in the car!"
 	elif dispatch != null and dispatch.player_spotted:
 		notice = "The police can see you"
+	elif player != null and player.is_hidden:
+		notice = "Keeping your head down"
 	elif Heat.stars >= 2:
 		notice = "The police are searching for you"
 	elif recorded:
@@ -422,6 +468,8 @@ func _update_witnesses() -> void:
 		notice = "A witness is calling the police!"
 	elif alarm_left > 0.0:
 		notice = "Alarm! Switch it off at the panel: %d s" % ceili(alarm_left)
+	elif _said_left > 0.0:
+		notice = _said
 	elif Heat.stars == 1 and player != null and Heat.in_zone(player.global_position):
 		notice = "Heat zone: police here remember you"
 	elif Heat.in_safe_place:
@@ -452,8 +500,11 @@ func _update_scanner(player: Player) -> void:
 
 
 func _on_busted(cash_lost: int, loot_lost: int, killed: bool) -> void:
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	var headline := "SHOT DOWN!" if killed else "BUSTED!"
 	_busted_text = "%s You lost $%d in cash and $%d of loot." % [headline, cash_lost, loot_lost]
+	if dispatch != null and dispatch.gave_up:
+		_busted_text = "You gave yourself up and lost $%d in cash and $%d of loot." % [cash_lost, loot_lost]
 	_busted_time = 5.0
 	# The screen cuts to black with the verdict, then clears.
 	if _verdict == null:

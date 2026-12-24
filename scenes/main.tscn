@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/world/city_block.tscn" id="1_block"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="3_hud"]
 [ext_resource type="Script" path="res://scripts/ui/shop_screen.gd" id="4_shop"]
 [ext_resource type="Script" path="res://scripts/ui/map_screen.gd" id="5_map"]
+[ext_resource type="Script" path="res://scripts/ui/phone_screen.gd" id="6_phone"]
 
 [node name="Main" type="Node3D"]
 
@@ -20,3 +21,6 @@ script = ExtResource("4_shop")
 
 [node name="MapScreen" type="CanvasLayer" parent="."]
 script = ExtResource("5_map")
+
+[node name="PhoneScreen" type="CanvasLayer" parent="."]
+script = ExtResource("6_phone")

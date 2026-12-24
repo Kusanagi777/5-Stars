@@ -19,7 +19,7 @@ var awareness := 0.0
 
 
 func can_see(target: Player) -> bool:
-	return can_see_point(target.get_aim_point(), view_range)
+	return can_see_point(target.get_aim_point(), minf(view_range, target.hidden_range))
 
 
 ## True if `point` is in range, inside the view cone and not behind a wall.

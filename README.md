@@ -19,6 +19,11 @@ response climbs through five stars.
 | Interact | Hold E | Hold X |
 | Loadout | Tab | Y |
 | Map | M | View |
+| Phone | P | D-pad up |
+| Bandana up or down | H | D-pad down |
+| Focus | V | Click both sticks |
+| Give yourself up (gun away, police in sight) | Hold F | Hold right bumper |
+| Duck down in a stopped car | Hold Ctrl or C | Hold B |
 | Attack | Left click | Right trigger |
 | Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers or D-pad left and right cycle |
 | Drop what you carry | G | D-pad down |
@@ -56,7 +61,7 @@ A city block dressed in free low-poly models, with animated characters and sound
   the heat starts to fall. The hideout pad only works once nobody has seen
   you for two seconds.
 - **Busted.** You lose the loot in your bag and half the cash in your pocket
-  and restart at the hideout. Money in the bank and loot in a car's trunk are
+  (a quarter if you gave yourself up) and restart at the hideout. Money in the bank and loot in a car's trunk are
   safe.
 - **Hold-ups.** Aim a gun at the clerk, or at staff in any shop with a till,
   and keep it on them for 3.5 seconds: they empty the till for you ($350 at
@@ -213,6 +218,17 @@ A minimap sits over the health bar and turns with the view. M, or View on a cont
 - Explored ground, places and markers are saved with the game, and New game clears them.
 
 What the player knows is kept in `scripts/core/city_map.gd`. The map itself is drawn from the same street and building data as the city (`scripts/ui/map_chart.gd`), so it follows any change to it.
+
+## Tricks from GTA 6
+
+Six more ideas borrowed from GTA 6. Every price, time and distance here is a first guess to tune.
+
+- **Route.** Tracking a marker draws the way there by road in purple on the minimap and the full map, with the distance by road. It follows one-way streets, and works itself out again when you leave it (`scripts/core/gps.gd`).
+- **Phone.** It pauses the game. For $100 the last car you drove is brought to a kerb near you with whatever is in its trunk. A taxi takes you to your tracked marker or the nearest hideout, fence, dealer, cash machine or store you have found, for $25 plus $40 a kilometre. No taxi comes at two stars or more, or while you are carrying someone.
+- **Bandana.** $150 from the dealer. With it up, nobody sees your face, but people notice you a quarter faster. The tag under the stars says whether the police know your face. If they never saw it, a change of clothes is enough to walk past them, and the heat falls three times as fast instead of twice. A ski mask covers your face too.
+- **Hiding in a car.** Duck down in a stopped car while nobody is looking. Police then only find you from within 4 m, or 10 m if they are looking for that car.
+- **Giving up.** At two to four stars, with your gun away and an officer able to see you, hold the button to put your hands up. You lose a quarter of your cash instead of half, and your loot. Jump or sprint to break away before the cuffs go on, which adds heat. At five stars they are not taking prisoners.
+- **Focus.** People and things worth using show through walls: police in red, others in white, things to use in yellow, money in green. With a gun drawn it also slows time, for six seconds on a full bar that takes 40 seconds to refill.
 
 ## Interiors and verticality
 

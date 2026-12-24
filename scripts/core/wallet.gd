@@ -103,6 +103,12 @@ func spend(amount: int) -> bool:
 	return true
 
 
+## Gives back money that was spent on something that did not happen.
+func refund(amount: int) -> void:
+	cash += amount
+	changed.emit()
+
+
 ## Being caught: all carried loot is taken along with a share of the cash
 ## carried. The bank, and loot stashed in a car, are left alone.
 ## Returns the cash lost.

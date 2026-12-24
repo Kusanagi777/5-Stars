@@ -49,6 +49,7 @@ static func create(
 
 
 func _init() -> void:
+	add_to_group(&"interactables")
 	collision_layer = LAYER
 	collision_mask = 0
 	monitoring = false

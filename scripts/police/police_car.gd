@@ -174,7 +174,7 @@ func _deploy_crew() -> void:
 func _sees(player: Player) -> bool:
 	var eyes := global_position + Vector3.UP * 1.2
 	var point := player.get_aim_point()
-	if eyes.distance_to(point) > SIGHT_RANGE:
+	if eyes.distance_to(point) > minf(SIGHT_RANGE, player.hidden_range):
 		return false
 	var query := PhysicsRayQueryParameters3D.create(eyes, point, 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
