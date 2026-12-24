@@ -1,13 +1,29 @@
 class_name Roads
-## The street grid: three roads running east-west and three north-south,
-## with the four city blocks between them. Police cars use it to find their
-## way, and dispatch uses it to place roadblocks.
+## The street grid. Five roads run east-west and five north-south. The
+## middle one each way is a highway that separates the districts; the rest
+## are streets between the blocks of a district. Police cars use the grid
+## to find their way, and dispatch uses it to place roadblocks.
 
 ## Where the centre line of each road sits, on both axes.
-const LINES: Array[float] = [-35.0, 35.0, 105.0]
-const WIDTH := 10.0
-const FIRST := -35.0
-const LAST := 105.0
+const LINES: Array[float] = [-105.0, -35.0, 42.0, 119.0, 189.0]
+## The line that is a highway, on both axes.
+const HIGHWAY := 42.0
+const STREET_WIDTH := 10.0
+const HIGHWAY_WIDTH := 24.0
+const FIRST := -105.0
+const LAST := 189.0
+## The middle of each block, on both axes: two blocks either side of the highway.
+const BLOCKS: Array[float] = [-70.0, 0.0, 84.0, 154.0]
+
+
+## How wide the road on `line` is.
+static func width(line: float) -> float:
+	return HIGHWAY_WIDTH if is_equal_approx(line, HIGHWAY) else STREET_WIDTH
+
+
+## True if `point` is on one of the two highways.
+static func on_highway(point: Vector3) -> bool:
+	return absf(point.x - HIGHWAY) < HIGHWAY_WIDTH / 2 or absf(point.z - HIGHWAY) < HIGHWAY_WIDTH / 2
 
 
 ## The nearest point on any road's centre line.
@@ -74,15 +90,15 @@ static func distance(from: Vector3, to: Vector3) -> float:
 	return total
 
 
-## Every stretch of road between two junctions: its middle and the
-## direction it runs in.
+## Every stretch of road between two junctions: its middle, the direction
+## it runs in and how wide it is.
 static func stretches() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for line in LINES:
 		for index in LINES.size() - 1:
 			var middle := (LINES[index] + LINES[index + 1]) / 2
-			found.append({"centre": Vector3(middle, 0, line), "along": Vector3.RIGHT})
-			found.append({"centre": Vector3(line, 0, middle), "along": Vector3.BACK})
+			found.append({"centre": Vector3(middle, 0, line), "along": Vector3.RIGHT, "width": width(line)})
+			found.append({"centre": Vector3(line, 0, middle), "along": Vector3.BACK, "width": width(line)})
 	return found
 
 

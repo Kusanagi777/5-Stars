@@ -7,6 +7,7 @@ extends Car
 ## road as half of a roadblock, in which case it never moves.
 
 const CRUISE_SPEED := 15.0
+const HIGHWAY_CRUISE_SPEED := 22.0
 const CORNER_SPEED := 7.0
 ## How close to the target the crew gets out.
 const DEPLOY_DISTANCE := 8.0
@@ -100,7 +101,8 @@ func _drive_toward(aim: Vector3, delta: float) -> void:
 	var to_aim := aim - global_position
 	to_aim.y = 0.0
 	var turn_needed := wrapf(atan2(-to_aim.x, -to_aim.z) - rotation.y, -PI, PI)
-	var wanted_speed := CORNER_SPEED if absf(turn_needed) > 0.5 else CRUISE_SPEED
+	var cruise := HIGHWAY_CRUISE_SPEED if Roads.on_highway(global_position) else CRUISE_SPEED
+	var wanted_speed := CORNER_SPEED if absf(turn_needed) > 0.5 else cruise
 	var steer := clampf(turn_needed * 2.0, -1.0, 1.0)
 
 	# Back away from whatever the car has run into.

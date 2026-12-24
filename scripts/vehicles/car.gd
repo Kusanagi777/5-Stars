@@ -7,6 +7,7 @@ extends CharacterBody3D
 ## A stolen car can be sold at the car drop.
 
 const MAX_SPEED := 18.0
+const HIGHWAY_SPEED := 26.0
 const MAX_REVERSE := 6.0
 const ACCELERATION := 9.0
 const BRAKING := 22.0
@@ -109,7 +110,7 @@ func _process(_delta: float) -> void:
 		_engine.play()
 	elif not running and _engine.playing:
 		_engine.stop()
-	_engine.pitch_scale = 0.7 + absf(speed) / MAX_SPEED * 0.9
+	_engine.pitch_scale = 0.7 + absf(speed) / HIGHWAY_SPEED * 1.2
 
 
 func _physics_process(delta: float) -> void:
@@ -134,7 +135,10 @@ func _physics_process(delta: float) -> void:
 	elif signf(throttle) != signf(speed) and speed != 0.0:
 		speed = move_toward(speed, 0.0, BRAKING * delta)
 	else:
-		var top := MAX_SPEED if throttle > 0.0 else MAX_REVERSE
+		var top := MAX_REVERSE
+		if throttle > 0.0:
+			# There is room to open the car up on a highway.
+			top = HIGHWAY_SPEED if Roads.on_highway(global_position) else MAX_SPEED
 		speed = move_toward(speed, throttle * top, ACCELERATION * delta)
 	# Steering only bites when the car is rolling.
 	var turn := steer * TURN_RATE * clampf(speed / 6.0, -1.0, 1.0) * delta

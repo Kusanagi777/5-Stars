@@ -28,12 +28,17 @@ func _run() -> void:
 	var hud: Node = _main.find_child("HUD", true, false)
 	await _physics_frames(10)
 
-	# --- Four districts, each a block of its own. ---
-	_check(districts.ALL.size() == 4, "the city has four districts")
+	# --- Four districts of four blocks each, split by two highways. ---
+	var roads: Script = load("res://scripts/world/roads.gd")
+	_check(districts.ALL.size() == 4 and districts.blocks().size() == 16, "the city has four districts of four blocks")
+	_check(roads.on_highway(Vector3(0, 0, 42)) and roads.on_highway(Vector3(42, 0, -80))
+		and not roads.on_highway(Vector3(0, 0, -35)), "two highways cross between the districts")
+	_check(roads.width(42.0) > roads.width(-35.0) * 2, "a highway is more than twice as wide as a street")
 	var names := {
-		Vector3(0, 0, 0): "City Centre", Vector3(70, 0, 0): "Industrial Estate",
-		Vector3(0, 0, 70): "Maple Row", Vector3(70, 0, 70): "The Slums",
-		Vector3(100, 0, 104): "The Slums", Vector3(-38, 0, 80): "Maple Row",
+		Vector3(0, 0, 0): "City Centre", Vector3(84, 0, 0): "Industrial Estate",
+		Vector3(0, 0, 84): "Maple Row", Vector3(84, 0, 84): "The Slums",
+		Vector3(154, 0, 180): "The Slums", Vector3(-70, 0, -70): "City Centre",
+		Vector3(-38, 0, 100): "Maple Row", Vector3(150, 0, -100): "Industrial Estate",
 	}
 	var named := true
 	for point: Vector3 in names:
@@ -41,11 +46,13 @@ func _run() -> void:
 	_check(named, "every point in the city belongs to the right district")
 
 	# --- What is in them. ---
-	_check(get_nodes_in_group("houses").size() == 9, "there are nine houses (%d)" % get_nodes_in_group("houses").size())
+	_check(get_nodes_in_group("houses").size() == 30, "there are thirty houses (%d)" % get_nodes_in_group("houses").size())
 	_check(_main.get_node_or_null("CityBlock/HouseMapleOne") != null
 		and _main.get_node_or_null("CityBlock/HouseSlumTwo") != null, "Maple Row and the Slums have houses to burgle")
-	_check(get_nodes_in_group("pedestrians_The Slums").size() == 4
-		and get_nodes_in_group("pedestrians_Industrial Estate").size() == 1,
+	_check(_main.get_node_or_null("CityBlock/HouseMapleOneEastSouth") != null
+		and _main.get_node_or_null("CityBlock/TowerNorthWestEast") != null, "the other blocks are built from mirrored plans")
+	_check(get_nodes_in_group("pedestrians_84_84").size() == 4
+		and get_nodes_in_group("pedestrians_84_0").size() == 1,
 		"the Slums are busy and the Industrial Estate is nearly empty")
 	_check(get_nodes_in_group("cars").size() == 11, "eleven cars are parked round the city (%d)" % get_nodes_in_group("cars").size())
 	var beats := 0
@@ -54,18 +61,18 @@ func _run() -> void:
 	_check(beats == 3, "three officers walk a beat, one of them in Maple Row (%d)" % beats)
 
 	# --- The player can walk the new streets, and the HUD says where. ---
-	_player.global_position = Vector3(70, 1.0, 105)
+	_player.global_position = Vector3(84, 1.0, 119)
 	await _physics_frames(60)
 	_check(_player.is_on_floor() and absf(_player.global_position.y) < 0.2, "the player stands on the far road")
 	_check(hud != null and hud.district == "The Slums", "the HUD names the district")
-	_player.global_position = Vector3(70, 1.0, 40.5)
+	_player.global_position = Vector3(84, 1.0, 54.5)
 	await _physics_frames(60)
 	_check(absf(_player.global_position.y - 0.06) < 0.05, "the new blocks have pavements")
 	Input.action_press("move_forward")
 	_player.get_node("CameraPivot").rotation.y = PI / 2  # Facing west along the pavement.
 	await _physics_frames(120)
 	Input.action_release("move_forward")
-	_check(_player.global_position.x < 64.0, "and they can be walked along (x %.1f)" % _player.global_position.x)
+	_check(_player.global_position.x < 78.0, "and they can be walked along (x %.1f)" % _player.global_position.x)
 
 	# --- Each district feels differently about crime. ---
 	for civilian in get_nodes_in_group("civilians"):
@@ -75,10 +82,10 @@ func _run() -> void:
 	_player.set_physics_process(false)
 	_player.global_position = Vector3(0, 300, 0)  # Nowhere anyone can see.
 	heat.reset()
-	heat.report_crime(&"assault", 8001, Vector3(70, 0, 70))
+	heat.report_crime(&"assault", 8001, Vector3(84, 0, 84))
 	var slum_heat: float = heat.heat
 	heat.reset()
-	heat.report_crime(&"assault", 8002, Vector3(0, 0, 70))
+	heat.report_crime(&"assault", 8002, Vector3(0, 0, 84))
 	var maple_heat: float = heat.heat
 	heat.reset()
 	heat.report_crime(&"assault", 8003, Vector3(0, 0, 0))
@@ -89,7 +96,7 @@ func _run() -> void:
 
 	# --- A police car crosses the city to a crime in the Slums. ---
 	heat.reset()
-	var scene := Vector3(80, 0, 105)
+	var scene := Vector3(150, 0, 119)
 	heat.report_crime(&"store_robbery", 8004, scene)
 	heat.report_crime(&"assault", 8005, scene)
 	await _physics_frames(5)
@@ -105,6 +112,29 @@ func _run() -> void:
 		var flat := Vector3(car.global_position.x, 0, car.global_position.z)
 		_check(car.crew_deployed and flat.distance_to(scene) < 12.0,
 			"it drives through the streets to the scene (%.0f m away after %.0f s)" % [flat.distance_to(scene), frames / 60.0])
+
+	# --- A car goes faster on the highway than on a street. ---
+	heat.reset()
+	for unit in get_nodes_in_group("officers") + get_nodes_in_group("police_cars"):
+		unit.free()
+	_player.set_physics_process(true)
+	var top_speeds: Array[float] = []
+	for start: Vector3 in [Vector3(-95, 0, 44), Vector3(-95, 0, -35)]:
+		var car: CharacterBody3D = get_nodes_in_group("cars")[0]
+		car.global_position = start
+		car.rotation.y = -PI / 2  # Facing east.
+		car.speed = 0.0
+		car.is_started = true
+		car._on_door_used(_player)
+		Input.action_press("move_forward")
+		await _physics_frames(240)
+		Input.action_release("move_forward")
+		top_speeds.append(car.speed)
+		car.speed = 0.0
+		_player.leave_vehicle()
+		await _physics_frames(5)
+	_check(top_speeds[0] > top_speeds[1] + 5.0,
+		"a car reaches %.0f m/s on the highway and %.0f on a street" % [top_speeds[0], top_speeds[1]])
 
 	print("Districts test: %s" % ("PASSED" if _failures == 0 else "%d FAILED" % _failures))
 	quit(_failures)
