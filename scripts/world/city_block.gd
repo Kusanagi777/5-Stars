@@ -54,6 +54,10 @@ const CAR_REPLACE_TIME := 120.0
 const CAR_DROP := Rect2(30.4, -12.5, 4.2, 8)
 
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
+const PEDESTRIAN_TEMPERAMENTS: Array[Civilian.Temperament] = [
+	Civilian.Temperament.RUNNER, Civilian.Temperament.CALLER, Civilian.Temperament.RUNNER,
+	Civilian.Temperament.FIGHTER, Civilian.Temperament.FREEZER,
+]
 ## What the dealer pays for a captive delivered alive.
 const CAPTIVE_PAYOUT := 1500
 ## Seconds between checks that replace pedestrians who have been killed.
@@ -62,6 +66,7 @@ const PEDESTRIAN_REPLACE_TIME := 30.0
 var _hideout_spawn := Vector3.ZERO
 var _parked: Array[Car] = []
 var _car_owners: Array[Civilian] = []
+var _pedestrians_spawned := 0
 
 ## Buildings on the central block. `rect` is (x, z, width, depth) of the
 ## footprint's north-west corner. `sign_side` is the wall the sign hangs on.
@@ -426,6 +431,10 @@ func _spawn_pedestrian(origin: Vector2, index: int) -> void:
 		route.reverse()
 	var pedestrian: Civilian = CIVILIAN_SCENE.instantiate()
 	pedestrian.name = "Pedestrian"
+	# A fixed mix of temperaments, so every street has runners, a caller,
+	# someone who freezes and someone who fights back.
+	pedestrian.temperament = PEDESTRIAN_TEMPERAMENTS[_pedestrians_spawned % PEDESTRIAN_TEMPERAMENTS.size()]
+	_pedestrians_spawned += 1
 	# Start each one at a different corner, walking to the next.
 	var start := index % route.size()
 	pedestrian.waypoints = route.slice(start + 1) + route.slice(0, start + 1)
@@ -496,6 +505,8 @@ func _park_car(index: int) -> void:
 		# The owner waits on the pavement next to the car, key in pocket.
 		var owner_civilian: Civilian = CIVILIAN_SCENE.instantiate()
 		owner_civilian.name = "CarOwner"
+		# People stand up for their own car.
+		owner_civilian.temperament = Civilian.Temperament.FIGHTER
 		owner_civilian.car_key = car.key_id
 		owner_civilian.body_color = (spot["color"] as Color).lightened(0.3)
 		owner_civilian.wait_time = 10.0

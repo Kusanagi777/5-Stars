@@ -6,6 +6,12 @@ extends CharacterBody3D
 ## stars they also fire tasers, or their guns if the player is armed.
 ## Armed response officers, sent from four stars, are tougher and shoot
 ## whether the player is armed or not. At five stars every officer does.
+##
+## Officers work together. In a chase one runs straight at the player while
+## the others swing out to either side and aim ahead of where the player is
+## running. In a gunfight they keep their distance and duck behind something
+## to reload. When the player is lost each officer searches their own slice
+## of ground, starting the way the player was heading and spreading out.
 
 enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE, INVESTIGATE }
 
@@ -48,8 +54,30 @@ const ARMED_RESPONSE_HEALTH := 300.0
 const ARMED_RESPONSE_DAMAGE := 20.0
 const ARMED_RESPONSE_INTERVAL := 0.45
 const ARMED_RESPONSE_MAGAZINE := 20
+## Flankers swing this far out to the side of the player.
+const FLANK_OFFSET := 6.0
+## Closer than this everyone just runs straight in.
+const FLANK_MIN_DISTANCE := 7.0
+## Most seconds ahead of a running player a flanker aims.
+const LEAD_TIME := 1.5
+## An officer trading shots with an armed player holds at this distance.
+const STAND_OFF_DISTANCE := 10.0
+## How far an officer will go to get behind something while reloading.
+const COVER_DISTANCES: Array[float] = [3.0, 6.0]
+## Metres a second the searched area grows by, up to the limit.
+const SEARCH_GROWTH := 0.8
+const SEARCH_MAX_RADIUS := 40.0
+## Slices the ground round the last known position is split into.
+const SEARCH_SECTORS := 6
 
 var dispatch: PoliceDispatch
+## Set by dispatch. Decides this officer's side in a chase and their slice
+## of a search, so that officers spread out instead of bunching up.
+var squad_index := 0
+## True while the officer is behind something, or heading there, to reload.
+var in_cover: bool:
+	get:
+		return _has_cover and is_reloading
 ## Beat to walk at one star, in world space, in a loop.
 var waypoints := PackedVector3Array()
 ## Reinforcements walk off the map when the heat dies down.
@@ -80,6 +108,9 @@ var _lost_time := 0.0
 var _search_origin := Vector3.ZERO
 var _search_point := Vector3.ZERO
 var _search_time := 0.0
+var _search_elapsed := 0.0
+var _cover_point := Vector3.ZERO
+var _has_cover := false
 var _taser_aim := 0.0
 var _taser_wait := 0.0
 var _weapon_report_wait := 0.0
@@ -288,7 +319,7 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 
 	if sees_player:
 		_lost_time = 0.0
-		dispatch.report_sighting(_player.global_position)
+		dispatch.report_sighting(_player.global_position, _player.velocity)
 	else:
 		_lost_time += delta
 		if _lost_time >= lose_sight_time:
@@ -318,7 +349,56 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 	if distance <= arrest_range * 0.6:
 		return Vector3.ZERO  # Close enough; hold position and make the arrest.
 	var speed := chase_speed_three_stars if Heat.stars >= 3 else chase_speed
-	return _path_toward(dispatch.last_known_position, speed)
+	if shoots and is_reloading:
+		if _has_cover:
+			return _path_toward(_cover_point, speed) if _flat_distance(_cover_point) > 0.6 else Vector3.ZERO
+	else:
+		_has_cover = false
+	if shoots and sees_player and _player.is_armed and distance <= STAND_OFF_DISTANCE:
+		_face(_player.global_position, delta)
+		return Vector3.ZERO  # Trade shots from here instead of running onto the gun.
+	return _path_toward(_chase_point(sees_player, distance, speed), speed)
+
+
+## Where to run to in a chase. The first officer of every three goes
+## straight for the player. The other two aim to either side and ahead of
+## the player, so someone running away runs into them.
+func _chase_point(sees_player: bool, distance: float, speed: float) -> Vector3:
+	var role := squad_index % 3
+	if role == 0 or not sees_player or distance < FLANK_MIN_DISTANCE:
+		return dispatch.last_known_position
+	var to_player := _player.global_position - global_position
+	to_player.y = 0.0
+	var side := to_player.normalized().cross(Vector3.UP) * (1.0 if role == 1 else -1.0)
+	var lead := dispatch.last_known_heading * minf(distance / speed, LEAD_TIME)
+	var point := _player.global_position + lead + side * minf(FLANK_OFFSET, distance * 0.5)
+	return NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), point)
+
+
+## The nearest spot the player cannot see, or false if there is none close.
+func _find_cover() -> bool:
+	var space := get_world_3d().direct_space_state
+	var eye := _player.get_aim_point()
+	var best := INF
+	_has_cover = false
+	for reach in COVER_DISTANCES:
+		for step in 8:
+			var offset := Vector3.RIGHT.rotated(Vector3.UP, TAU * step / 8.0) * reach
+			var point := NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), global_position + offset)
+			var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 1.2, eye, 1)
+			if space.intersect_ray(query).is_empty():
+				continue  # The player can see this spot.
+			var cost := global_position.distance_to(point)
+			if cost < best:
+				best = cost
+				_cover_point = point
+				_has_cover = true
+	return _has_cover
+
+
+func _face(point: Vector3, delta: float) -> void:
+	var to_point := point - global_position
+	rotation.y = lerp_angle(rotation.y, atan2(-to_point.x, -to_point.z), 10.0 * delta)
 
 
 func _update_taser(delta: float, in_range: bool) -> void:
@@ -340,6 +420,7 @@ func _update_gun(in_range: bool, distance: float) -> void:
 	if rounds <= 0:
 		# An officer changing magazines is a chance to move or shoot back.
 		_reload_left = reload_time
+		_find_cover()
 		_model.reload(reload_time)
 		Sfx.play_at(&"reload", global_position)
 	else:
@@ -371,20 +452,35 @@ func _investigate(delta: float, wanted: bool) -> Vector3:
 func _start_search() -> void:
 	state = State.SEARCH
 	_search_origin = dispatch.last_known_position
+	_search_elapsed = 0.0
 	_pick_search_point()
 
 
 func _search(delta: float) -> Vector3:
 	_search_time -= delta
+	_search_elapsed += delta
 	if _search_time <= 0.0 or _flat_distance(_search_point) < 1.0:
 		_pick_search_point()
 	return _path_toward(_search_point, patrol_speed * 2.0)
 
 
 func _pick_search_point() -> void:
-	var offset := Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(3.0, search_radius)
+	var offset := Vector3.RIGHT.rotated(Vector3.UP, search_angle() + randf_range(-0.5, 0.5))
+	offset *= randf_range(3.0, minf(search_radius + _search_elapsed * SEARCH_GROWTH, SEARCH_MAX_RADIUS))
 	_search_point = NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), _search_origin + offset)
 	_search_time = 5.0
+
+
+## The middle of this officer's slice of a search, as an angle round the
+## last known position. Slices are counted from the way the player was
+## heading, so the first officers look there first.
+func search_angle() -> float:
+	var heading := dispatch.last_known_heading
+	var base := atan2(-heading.z, heading.x) if heading.length() > 0.5 else 0.0
+	# 0, +1, -1, +2, -2, 3 slices from the heading.
+	var slot := squad_index % SEARCH_SECTORS
+	var step := (slot + 1) / 2 * (1 if slot % 2 == 1 else -1)
+	return base + TAU * step / SEARCH_SECTORS
 
 
 ## Horizontal velocity that follows the navigation mesh toward `target`.
@@ -407,7 +503,10 @@ func _flat_distance(point: Vector3) -> float:
 
 
 func _update_indicator() -> void:
-	if is_reloading:
+	if in_cover:
+		_indicator.text = "IN COVER"
+		_indicator.modulate = Color(0.6, 0.8, 1.0)
+	elif is_reloading:
 		_indicator.text = "RELOADING"
 		_indicator.modulate = Color(0.6, 0.8, 1.0)
 	elif is_aiming_taser:
