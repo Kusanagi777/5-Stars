@@ -69,7 +69,22 @@ func confiscate(cash_share: float) -> int:
 	return cash_lost
 
 
+## What the save file keeps. Car keys are not kept: the cars they fit are
+## gone when the game closes.
+func to_save() -> Dictionary:
+	return {"cash": cash, "loot_value": loot_value, "loot_count": loot_count, "total_earned": total_earned}
+
+
+func from_save(data: Dictionary) -> void:
+	cash = maxi(int(data.get("cash", 0)), 0)
+	loot_value = maxi(int(data.get("loot_value", 0)), 0)
+	loot_count = maxi(int(data.get("loot_count", 0)), 0)
+	total_earned = maxi(int(data.get("total_earned", 0)), 0)
+	changed.emit()
+
+
 func reset() -> void:
+	car_keys.clear()
 	cash = 0
 	loot_value = 0
 	loot_count = 0

@@ -12,6 +12,8 @@ var _panel: PanelContainer
 var _title: Label
 var _summary: Label
 var _rows: VBoxContainer
+var _new_game: Button
+var _new_game_armed := false
 
 
 func _ready() -> void:
@@ -51,6 +53,7 @@ func close() -> void:
 
 func _open(shop_mode: bool) -> void:
 	_shop_mode = shop_mode
+	_new_game_armed = false
 	is_open = true
 	_panel.visible = true
 	get_tree().paused = true
@@ -92,16 +95,25 @@ func _build() -> void:
 	_rows.add_theme_constant_override("separation", 8)
 	scroll.add_child(_rows)
 
+	var footer := HBoxContainer.new()
+	column.add_child(footer)
+	# Starting again takes two presses, so it cannot happen by accident.
+	_new_game = Button.new()
+	_new_game.pressed.connect(_on_new_game_pressed)
+	footer.add_child(_new_game)
 	var hint := Label.new()
-	hint.text = "Tab or Esc to close      Controller: Y or B to close, A to choose"
+	hint.text = "Progress saves by itself.   Tab or Esc to close      Controller: Y or B to close, A to choose"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	column.add_child(hint)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(hint)
 
 
 func _refresh() -> void:
 	if not is_open:
 		return
 	_title.text = "Black market" if _shop_mode else "Loadout"
+	_new_game.visible = not _shop_mode
+	_new_game.text = "Press again to erase everything" if _new_game_armed else "New game"
 	_summary.text = "Cash $%d\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s" % [
 		Wallet.cash, _item_name(Loadout.costume), _side_arm_names(),
 		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip),
@@ -120,6 +132,16 @@ func _refresh() -> void:
 	if _rows.get_child_count() > 0:
 		var row := _rows.get_child(mini(focused_row, _rows.get_child_count() - 1))
 		(row.get_child(1) as Button).grab_focus()
+
+
+func _on_new_game_pressed() -> void:
+	if not _new_game_armed:
+		_new_game_armed = true
+		_refresh()
+		_new_game.grab_focus()
+		return
+	close()
+	SaveGame.new_game()
 
 
 func _build_row(id: StringName) -> Control:
