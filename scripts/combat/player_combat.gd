@@ -6,6 +6,12 @@ extends Node
 ## or on the reload key; spare ammunition is unlimited. Shots from the hip
 ## stray a little, and aimed shots go exactly where the crosshair is.
 
+## A shot or a punch has hurt someone. `killed` if it finished them.
+signal hit_landed(killed: bool)
+
+## How far a shot throws the view up, in radians.
+const RECOIL := 0.012
+const RECOIL_HEAVY := 0.03
 const FISTS: Dictionary = {"name": "Fists", "damage": 34.0, "interval": 0.5, "range": 2.2, "noise": 0.0}
 const HIT_MASK := 21  # World, NPCs and vehicles.
 const SIGHT_RANGE := 100.0
@@ -163,6 +169,7 @@ func attack() -> bool:
 	if is_armed:
 		_show_tracer(from, hit.get("position", to))
 		_player.model.shoot()
+		_player.kick_camera(RECOIL_HEAVY if Loadout.ITEMS[drawn].get("kind") == "heavy" else RECOIL)
 		if noise > 0.0:
 			var heavy: bool = Loadout.ITEMS[drawn].get("kind") == "heavy"
 			# A silencer is heard only close by, and sounds like it.
@@ -193,6 +200,7 @@ func attack() -> bool:
 func resolve_hit(victim: Node, damage: float) -> void:
 	var is_officer := victim is Officer
 	var killed: bool = victim.take_damage(damage)
+	hit_landed.emit(killed)
 	var crime := &"assault"
 	if killed:
 		crime = &"murder_officer" if is_officer else &"murder"

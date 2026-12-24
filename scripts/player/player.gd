@@ -46,6 +46,35 @@ const DRIVING_AIM_DISTANCE := 0.75
 const DRIVING_SPEED_FOV := 12.0
 const STAND_HEIGHT := 1.8
 const CLIMB_SPEED := 3.0
+## Metres a second gained each second: quick off the mark, slower to wind
+## up into a sprint, and a short slide to a stop.
+const GROUND_ACCELERATION := 26.0
+const SPRINT_ACCELERATION := 10.0
+const GROUND_BRAKING := 32.0
+## A sprinting runner cannot turn on the spot.
+const SPRINT_TURN_SPEED := 6.5
+## How far the figure banks into a turn, and how fast it gets there.
+const LEAN := 0.045
+const MAX_LEAN := 0.22
+const LEAN_SPEED := 8.0
+const SPRINT_FOV := 6.0
+## Seconds off the ground before it counts as falling, not a step.
+const AIRBORNE_TIME := 0.12
+## Landing speeds that make the knees bend, and that need a roll.
+const LAND_SPEED := 5.5
+const HARD_LAND_SPEED := 10.0
+const LAND_SLOW_TIME := 0.25
+const HARD_LAND_SLOW_TIME := 0.7
+const LAND_SLOW := 0.45
+## How fast the view settles after recoil, in radians a second.
+const RECOIL_RECOVERY := 0.25
+const SHAKE_TIME := 0.3
+const SHAKE := 0.06
+## Lock-on: aiming with a controller pulls the view onto the nearest
+## person inside this angle and distance.
+const LOCK_ANGLE := deg_to_rad(16.0)
+const LOCK_RANGE := 45.0
+const LOCK_TIME := 0.12
 ## Metres from a ladder's line at which the player can still be on it.
 const LADDER_REACH := 2.0
 ## Landing faster than this hurts: about a nine metre drop.
@@ -109,6 +138,17 @@ var is_stunned: bool:
 		return _stun_left > 0.0
 
 var _stun_left := 0.0
+var _air_time := 0.0
+var _land_slow_left := 0.0
+var _lean := 0.0
+var _recoil := 0.0
+var _shake_left := 0.0
+var _was_aiming := false
+var _lock_left := 0.0
+var _lock_yaw := 0.0
+var _lock_pitch := 0.0
+## True once the last thing touched was a controller.
+var _on_controller := false
 ## Seconds after letting go of a ladder before it can be caught again.
 var _ladder_ignore := 0.0
 var _since_hurt := INF
@@ -153,6 +193,19 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
+		_on_controller = true
+	elif event is InputEventKey or event is InputEventMouseButton:
+		_on_controller = false
+
+
+## Throws the view up a little, as a shot does. It settles by itself.
+func kick_camera(amount: float) -> void:
+	_recoil += amount
+	_spring_arm.rotation.x = clampf(_spring_arm.rotation.x + amount, min_pitch, max_pitch)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and event is InputEventKey:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -185,6 +238,8 @@ func stun(duration: float) -> void:
 func take_damage(amount: float) -> void:
 	health -= amount
 	_since_hurt = 0.0
+	_shake_left = SHAKE_TIME
+	model.flinch()
 	if health <= 0.0:
 		health = 0.0
 		get_tree().call_group(&"police_dispatch", &"bust", true)
@@ -219,6 +274,7 @@ func _physics_process(delta: float) -> void:
 	elif Input.is_action_just_pressed("jump") and not is_crouching and not is_stunned and carried == null:
 		velocity.y = jump_velocity
 		Sfx.play(&"jump", -8.0)
+		model.jump()
 
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	if is_stunned:
@@ -244,24 +300,53 @@ func _physics_process(delta: float) -> void:
 		speed = sprint_speed * Upgrades.faster(&"running")
 	if carried != null:
 		speed *= carry_speed_multiplier
+	_land_slow_left = maxf(_land_slow_left - delta, 0.0)
+	if _land_slow_left > 0.0:
+		speed *= LAND_SLOW
 
-	var accel := acceleration if is_on_floor() else air_acceleration
+	# Momentum: the runner takes a moment to get going and to stop, and
+	# longer to wind up from a jog into a sprint.
 	var target := direction * speed
-	velocity.x = move_toward(velocity.x, target.x, accel * speed * delta)
-	velocity.z = move_toward(velocity.z, target.z, accel * speed * delta)
+	var ground := Vector2(velocity.x, velocity.z)
+	var wanted := Vector2(target.x, target.z)
+	var rate := air_acceleration * speed
+	if is_on_floor():
+		if wanted.length() < ground.length() - 0.1:
+			rate = GROUND_BRAKING
+		elif ground.length() > walk_speed and is_sprinting:
+			rate = SPRINT_ACCELERATION
+		else:
+			rate = GROUND_ACCELERATION
+	ground = ground.move_toward(wanted, rate * delta)
+	velocity.x = ground.x
+	velocity.z = ground.y
 
+	var turned := 0.0
 	if is_aiming:
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, _pivot.rotation.y, turn_speed * 2.0 * delta)
 	elif not direction.is_zero_approx():
 		var facing := atan2(-direction.x, -direction.z)
-		_visual.rotation.y = lerp_angle(_visual.rotation.y, facing, turn_speed * delta)
+		var before := _visual.rotation.y
+		_visual.rotation.y = lerp_angle(before, facing, (SPRINT_TURN_SPEED if is_sprinting else turn_speed) * delta)
+		turned = angle_difference(before, _visual.rotation.y) / delta
+	# Bank into the turn, more the faster the run.
+	var pace := Vector2(velocity.x, velocity.z).length() / sprint_speed
+	_lean = lerpf(_lean, clampf(turned * LEAN * pace, -MAX_LEAN, MAX_LEAN), minf(LEAN_SPEED * delta, 1.0))
+	model.rotation.z = _lean
 
 	is_climbing = _update_climbing(direction, delta)
 	var fall_speed := -velocity.y
 	var was_on_floor := is_on_floor()
 	move_and_slide()
-	if is_on_floor() and not was_on_floor and fall_speed > SAFE_FALL_SPEED:
-		take_damage((fall_speed - SAFE_FALL_SPEED) * FALL_DAMAGE)
+	if is_on_floor() and not was_on_floor and not is_climbing:
+		if fall_speed > SAFE_FALL_SPEED:
+			take_damage((fall_speed - SAFE_FALL_SPEED) * FALL_DAMAGE)
+		if fall_speed > LAND_SPEED and _air_time > AIRBORNE_TIME:
+			var hard := fall_speed > HARD_LAND_SPEED
+			model.land(hard)
+			_land_slow_left = HARD_LAND_SLOW_TIME if hard else LAND_SLOW_TIME
+			Sfx.play(&"jump", -4.0 if hard else -10.0)
+	_air_time = 0.0 if is_on_floor() or is_climbing else _air_time + delta
 	_update_figure(delta)
 
 
@@ -302,7 +387,8 @@ func _update_climbing(direction: Vector3, delta: float) -> bool:
 func _update_figure(delta: float) -> void:
 	var ground_speed := Vector2(velocity.x, velocity.z).length()
 	model.hold_gun(combat.is_armed and carried == null, combat.drawn)
-	model.move(ground_speed if is_on_floor() else 0.0, delta, combat.is_armed and carried == null, is_crouching)
+	model.move(ground_speed if is_on_floor() else 0.0, delta, combat.is_armed and carried == null, is_crouching,
+		_air_time > AIRBORNE_TIME, is_aiming, is_climbing or (_hold_time > 0.0 and focused != null))
 	# Creeping along crouched makes no sound.
 	var stepping := is_on_floor() and ground_speed > 1.0 and not is_crouching
 	if stepping and not _steps.playing:
@@ -408,6 +494,16 @@ func _update_camera(delta: float) -> void:
 		distance = AIM_DISTANCE
 		offset = AIM_SHOULDER_OFFSET
 		fov = AIM_FOV
+	elif is_sprinting:
+		fov += SPRINT_FOV
+	_update_lock_on(delta)
+	# Recoil settles back to where the player was looking.
+	var settle := minf(_recoil, RECOIL_RECOVERY * delta)
+	_recoil -= settle
+	_spring_arm.rotation.x = clampf(_spring_arm.rotation.x - settle, min_pitch, max_pitch)
+	# Being hurt rattles the view.
+	_shake_left = maxf(_shake_left - delta, 0.0)
+	_camera.v_offset = randf_range(-1.0, 1.0) * SHAKE * _shake_left / SHAKE_TIME
 	# Next to a wall on the right, tuck the camera in so it stays indoors.
 	if offset > 0.0:
 		var from := _pivot.global_position
@@ -420,6 +516,36 @@ func _update_camera(delta: float) -> void:
 	_spring_arm.spring_length = lerpf(_spring_arm.spring_length, distance, weight)
 	_camera.h_offset = lerpf(_camera.h_offset, offset, weight)
 	_camera.fov = lerpf(_camera.fov, fov, weight)
+
+
+## Starting to aim with a controller swings the view onto the nearest
+## person near the middle of the screen, as long as they can be seen.
+func _update_lock_on(delta: float) -> void:
+	var aiming := is_aiming
+	if aiming and not _was_aiming and _on_controller:
+		var from := _camera.global_position
+		var forward := -_camera.global_basis.z
+		var best: Node3D
+		var best_angle := LOCK_ANGLE
+		for target: Node3D in get_tree().get_nodes_in_group(&"witnesses"):
+			var to: Vector3 = target.global_position + Vector3.UP * REACH_HEIGHT - from
+			if to.length() > LOCK_RANGE or forward.angle_to(to) >= best_angle:
+				continue
+			var query := PhysicsRayQueryParameters3D.create(from, from + to, 1)
+			if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+				best = target
+				best_angle = forward.angle_to(to)
+		if best != null:
+			var to: Vector3 = best.global_position + Vector3.UP * REACH_HEIGHT - from
+			_lock_yaw = atan2(-to.x, -to.z)
+			_lock_pitch = clampf(asin(to.normalized().y), min_pitch, max_pitch)
+			_lock_left = LOCK_TIME
+	_was_aiming = aiming
+	if _lock_left > 0.0:
+		var weight := minf(delta / _lock_left, 1.0)
+		_pivot.rotation.y = lerp_angle(_pivot.rotation.y, _lock_yaw, weight)
+		_spring_arm.rotation.x = lerp_angle(_spring_arm.rotation.x, _lock_pitch, weight)
+		_lock_left -= delta
 
 
 func _update_stick_look(delta: float) -> void:

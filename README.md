@@ -194,6 +194,18 @@ the way you were heading, and the searched area grows over time.
 
 The numbers here are first guesses to tune.
 
+## Game feel
+
+Tuned with Grand Theft Auto as the reference: a character with weight, and guns that kick.
+
+- **Layered animation.** Each character's animations are mixed by a tree (`scripts/npc/character_model.gd`): the legs stand, walk, jog, sprint, crouch or fall, and the arms and chest are laid over the top. So a gun stays raised while running, and shooting, reloading, punching and flinching no longer stop the legs. Aiming has its own pose, hands come up while working on a lock or a safe, and police aim when they shoot.
+- **Jumping and landing.** A take-off, an in-air pose, a knee-bend on landing and a roll after a long drop. A hard landing slows the player for a moment.
+- **Falling over.** People who are killed or knocked out fall down instead of appearing flat on the ground.
+- **Momentum.** The player takes a moment to get going, longer to wind up into a sprint, and slides a little to a stop. A sprinting runner turns in an arc and banks into it.
+- **Camera.** The view widens in a sprint, kicks up with each shot and settles, and rattles when the player is hurt.
+- **Lock-on.** Starting to aim with a controller swings the view onto the nearest person near the middle of the screen who can be seen. Mouse aim is left alone.
+- **Hit markers.** A cross flashes on the crosshair when an attack lands, red if it finished them.
+
 ## Art and sound
 
 Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Buildings are covered in wall panels from the Downtown City MegaKit, merged into one mesh per building. Characters are Universal Base Characters playing the Universal Animation Library (`scripts/npc/character_model.gd`); the bodies come undressed, so a shader paints shirts, trousers and shoes on through a mask. Guns come from the Asimov Weapon Pack. Sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the houses, which have interiors, get the same panels over their hollow shells with a gap left for the doorway (`Models.dress_shell`). Roads, crossings, manholes, planters and bollards are Downtown kit pieces, and the pavements use its concrete texture. Cars, street lamps, benches and bins are still the earlier KayKit models.

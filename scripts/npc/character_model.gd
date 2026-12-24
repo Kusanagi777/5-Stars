@@ -40,30 +40,53 @@ const GUNS := {
 	&"shotgun": "shotgun", &"rifle": "rifle", &"smg": "smg",
 }
 const GUN_FOLDER := "res://assets/weapons/"
-const LOOPS: Array[StringName] = [&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Pistol_Idle"]
+const LOOPS: Array[StringName] = [
+	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Pistol_Idle", &"Pistol_Aim_Neutral",
+	&"Jump", &"Interact",
+]
+## What the legs can be doing. One of these is always playing.
+const LEGS: Array[StringName] = [
+	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Jump", &"Death01",
+]
 ## How a gun sits in the right hand.
 const GUN_ROTATION := Vector3(0.0, PI / 2, 0.0)
 const GUN_OFFSET := Vector3(0.0, 0.1, 0.0)
 const WALK_SPEED := 0.3
 const RUN_SPEED := 3.2
 const SPRINT_SPEED := 7.0
-const BLEND := 0.15
+const BLEND := 0.2
+## Seconds to raise or lower the arms.
+const POSE_TIME := 0.18
+## Speeds the jog and sprint animations were made for.
+const JOG_PACE := 4.0
+## How much faster than the animation was made a body drops.
+const FALL_SPEED := 1.4
+const SPRINT_PACE := 7.5
 ## Walking pace the walk animation was made for, in metres a second.
 const WALK_PACE := 1.5
 
-var _player: AnimationPlayer
+var _tree: AnimationTree
+var _pose_clip: AnimationNodeAnimation
+var _upper_clip: AnimationNodeAnimation
+var _body_clip: AnimationNodeAnimation
+## What the legs are doing now: one of LEGS.
+var _legs := &"Idle"
+## How far the arms are raised into their pose, from 0 to 1.
+var _pose := 0.0
+var _head := false
+var _fall_left := 0.0
 var _gun: Node3D
 var _gun_id := &""
 var _hand: Node3D
 var _clothes: Array[ShaderMaterial] = []
 ## Uniforms are one colour from the collar to the ankle.
 var _uniform := false
-var _action_left := 0.0
-var _aiming := false
 var _down := false
 var _jab := false
 
 static var _library: AnimationLibrary
+## Tracks of the bones from the spine up.
+static var _upper_body: Array[NodePath] = []
 
 
 static func create(kind: StringName, tint := Color.WHITE) -> CharacterModel:
@@ -128,13 +151,24 @@ static func create(kind: StringName, tint := Color.WHITE) -> CharacterModel:
 		for animation in LOOPS:
 			_library.get_animation(animation).loop_mode = Animation.LOOP_LINEAR
 		source.free()
-	model._player = AnimationPlayer.new()
-	scene.add_child(model._player)
-	model._player.add_animation_library(&"", _library)
+		# Everything from the first spine bone up counts as the upper body.
+		var spine := -1
+		for bone in skeleton.get_bone_count():
+			if skeleton.get_bone_name(bone).to_lower().contains("spine"):
+				spine = bone
+				break
+		var idle := _library.get_animation(&"Idle")
+		for track in idle.get_track_count():
+			var path := idle.track_get_path(track)
+			var bone := skeleton.find_bone(path.get_concatenated_subnames())
+			while bone > spine and spine >= 0:
+				bone = skeleton.get_bone_parent(bone)
+			if bone == spine and spine >= 0:
+				_upper_body.append(path)
+	model._build_tree(scene)
 
 	model._uniform = kind == &"police"
 	model.tint(tint if tint != Color.WHITE else DEFAULT_SHIRT)
-	model._player.play(&"Idle")
 	return model
 
 
@@ -170,40 +204,139 @@ func hold_gun(held: bool, weapon := &"pistol") -> void:
 		_gun.visible = held
 
 
-## Call every frame with the speed over the ground.
-func move(speed: float, delta: float, aiming := false, crouching := false) -> void:
-	_aiming = aiming
+## The animations are mixed by a tree, so that the legs and the arms can
+## do different things:
+##
+##   legs (standing, walking, running, crouching, in the air, dead)
+##     -> arms held in a pose over the top (gun ready, aiming, working)
+##     -> a one-off upper body action (shot, reload, punch, flinch)
+##     -> a one-off whole body action (take-off, landing, roll)
+func _build_tree(scene: Node3D) -> void:
+	var root := AnimationNodeBlendTree.new()
+	var legs := AnimationNodeTransition.new()
+	legs.xfade_time = BLEND
+	root.add_node(&"legs", legs)
+	for i in LEGS.size():
+		var clip := AnimationNodeAnimation.new()
+		clip.animation = LEGS[i]
+		root.add_node(LEGS[i], clip)
+		legs.add_input(LEGS[i])
+		root.connect_node(&"legs", i, LEGS[i])
+	root.add_node(&"pace", AnimationNodeTimeScale.new())
+	root.connect_node(&"pace", 0, &"legs")
+
+	_pose_clip = AnimationNodeAnimation.new()
+	_pose_clip.animation = &"Pistol_Idle"
+	root.add_node(&"pose_clip", _pose_clip)
+	var pose := AnimationNodeBlend2.new()
+	_filter_upper_body(pose)
+	root.add_node(&"pose", pose)
+	root.connect_node(&"pose", 0, &"pace")
+	root.connect_node(&"pose", 1, &"pose_clip")
+
+	_upper_clip = AnimationNodeAnimation.new()
+	_upper_clip.animation = &"Pistol_Shoot"
+	root.add_node(&"upper_clip", _upper_clip)
+	root.add_node(&"upper_speed", AnimationNodeTimeScale.new())
+	root.connect_node(&"upper_speed", 0, &"upper_clip")
+	var upper := AnimationNodeOneShot.new()
+	upper.fadein_time = 0.06
+	upper.fadeout_time = 0.18
+	_filter_upper_body(upper)
+	root.add_node(&"upper", upper)
+	root.connect_node(&"upper", 0, &"pose")
+	root.connect_node(&"upper", 1, &"upper_speed")
+
+	_body_clip = AnimationNodeAnimation.new()
+	_body_clip.animation = &"Jump_Land"
+	root.add_node(&"body_clip", _body_clip)
+	root.add_node(&"body_speed", AnimationNodeTimeScale.new())
+	root.connect_node(&"body_speed", 0, &"body_clip")
+	var body := AnimationNodeOneShot.new()
+	body.fadein_time = 0.08
+	body.fadeout_time = 0.2
+	root.add_node(&"body", body)
+	root.connect_node(&"body", 0, &"upper")
+	root.connect_node(&"body", 1, &"body_speed")
+	root.connect_node(&"output", 0, &"body")
+
+	_tree = AnimationTree.new()
+	_tree.name = "Animation"
+	scene.add_child(_tree)
+	_tree.add_animation_library(&"", _library)
+	_tree.tree_root = root
+	_tree.active = true
+
+
+func _filter_upper_body(node: AnimationNode) -> void:
+	node.filter_enabled = true
+	for path in _upper_body:
+		node.set_filter_path(path, true)
+
+
+## Call every frame with the speed over the ground. `armed` holds a gun
+## ready, `aiming` points it, `airborne` is off the ground and `working`
+## has the hands busy with something in front.
+func move(
+	speed: float, delta: float, armed := false, crouching := false, airborne := false, aiming := false,
+	working := false
+) -> void:
 	if _down:
-		return
-	if _action_left > 0.0:
-		_action_left -= delta
 		return
 	var wanted := &"Idle"
 	var pace := 1.0
-	if crouching:
+	if airborne:
+		wanted = &"Jump"
+	elif crouching:
 		wanted = &"Crouch_Fwd" if speed > WALK_SPEED else &"Crouch_Idle"
 	elif speed > SPRINT_SPEED:
 		wanted = &"Sprint"
+		pace = clampf(speed / SPRINT_PACE, 0.9, 1.3)
 	elif speed > RUN_SPEED:
 		wanted = &"Jog_Fwd"
+		pace = clampf(speed / JOG_PACE, 0.8, 1.5)
 	elif speed > WALK_SPEED:
 		wanted = &"Walk"
 		pace = clampf(speed / WALK_PACE, 0.7, 1.6)
+	_stand(wanted)
+	_tree.set(&"parameters/pace/scale", pace)
+
+	# The arms come up over whatever the legs are doing.
+	var pose := &""
+	if working:
+		pose = &"Interact"
 	elif aiming:
-		wanted = &"Pistol_Idle"
-	if _player.current_animation != wanted:
-		_player.play(wanted, BLEND)
-	_player.speed_scale = pace
+		pose = &"Pistol_Aim_Neutral"
+	elif armed and wanted != &"Sprint":
+		pose = &"Pistol_Idle"
+	if pose != &"" and _pose_clip.animation != pose:
+		_pose_clip.animation = pose
+	_pose = move_toward(_pose, 1.0 if pose != &"" else 0.0, delta / POSE_TIME)
+	_tree.set(&"parameters/pose/blend_amount", _pose)
 
 
-## Plays a one-off action over the walking and standing animations.
+func _stand(animation: StringName) -> void:
+	if animation != _legs:
+		_legs = animation
+		_tree.set(&"parameters/legs/transition_request", String(animation))
+
+
+## Plays a one-off action with the arms and chest while the legs carry on.
 func act(animation: StringName, speed := 1.0) -> void:
 	if _down:
 		return
-	_player.speed_scale = 1.0
-	_player.play(animation, BLEND * 0.5, speed)
-	_player.seek(0.0)
-	_action_left = _player.get_animation(animation).length / speed
+	_upper_clip.animation = animation
+	_tree.set(&"parameters/upper_speed/scale", speed)
+	_tree.set(&"parameters/upper/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+## Plays a one-off action with the whole body.
+func act_fully(animation: StringName, speed := 1.0) -> void:
+	if _down:
+		return
+	_body_clip.animation = animation
+	_tree.set(&"parameters/body_speed/scale", speed)
+	_tree.set(&"parameters/body/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 
 func shoot() -> void:
@@ -211,7 +344,7 @@ func shoot() -> void:
 
 
 func reload(seconds: float) -> void:
-	act(&"Pistol_Reload", _player.get_animation(&"Pistol_Reload").length / maxf(seconds, 0.1))
+	act(&"Pistol_Reload", _library.get_animation(&"Pistol_Reload").length / maxf(seconds, 0.1))
 
 
 func punch() -> void:
@@ -220,13 +353,46 @@ func punch() -> void:
 
 
 func flinch() -> void:
-	act(&"Hit_Chest", 1.5)
+	_head = not _head
+	act(&"Hit_Head" if _head else &"Hit_Chest", 1.5)
 
 
-## Lies flat and still, as a body does.
-func lie_down() -> void:
+func jump() -> void:
+	act_fully(&"Jump_Start", 1.6)
+
+
+## Coming back to the ground: a roll after a long drop, a crouch otherwise.
+func land(hard: bool) -> void:
+	act_fully(&"Roll" if hard else &"Jump_Land", 1.3 if hard else 1.5)
+
+
+## Reaching out to take or use something.
+func reach() -> void:
+	act(&"PickUp_Table", 1.6)
+
+
+## Falls to the ground and lies still, as a body does. With `instant`
+## the figure is already lying there.
+func lie_down(instant := false) -> void:
 	_down = true
-	_player.speed_scale = 1.0
-	_player.play(&"Death01")
-	_player.seek(_player.get_animation(&"Death01").length, true)
-	_player.pause()
+	_tree.set(&"parameters/upper/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+	_tree.set(&"parameters/body/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+	_tree.set(&"parameters/pose/blend_amount", 0.0)
+	_tree.set(&"parameters/pace/scale", 1.0)
+	_stand(&"Death01")
+	var fall := _library.get_animation(&"Death01").length + BLEND
+	if instant:
+		_tree.advance(0.0)
+		_tree.advance(fall)
+		_tree.active = false
+	else:
+		_tree.set(&"parameters/pace/scale", FALL_SPEED)
+		_fall_left = fall / FALL_SPEED
+
+
+func _process(delta: float) -> void:
+	# Once a falling body has come to rest there is nothing left to animate.
+	if _fall_left > 0.0:
+		_fall_left -= delta
+		if _fall_left <= 0.0:
+			_tree.active = false
