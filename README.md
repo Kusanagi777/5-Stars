@@ -98,6 +98,18 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
   bay outside the warehouse and press interact to sell the car for $900, or
   $630 with a smashed window. Hitting people at speed hurts or kills them.
   Sold cars are replaced after about two minutes.
+- **Police cars.** From two stars a police car drives round the ring road
+  to where you were last seen, and more come at four and five stars. If you
+  are driving it chases and rams you, which knocks your speed down. Once it
+  is close to you on foot, or to your stopped car, its two officers get out.
+  They are a little slower than a stolen car. They cannot be stolen.
+- **Armed response.** From four stars the extra officers wear black, take
+  twice the punishment, carry rifles and shoot whether you are armed or
+  not. At five stars every officer shoots on sight. Eight officers respond
+  at four stars and ten at five, plus car crews.
+- **Roadblocks.** At four stars two police cars and two officers block the
+  ring road on the far side of the block, and at five stars a second side
+  is blocked. A car cannot get through, though the pavements stay open.
 - **Hiding bodies.** A dead body can be searched, then carried and dropped in
   any alley dumpster, where it is never found.
 - **Noise.** Gunshots make people nearby stop and look, and bring patrol
@@ -108,7 +120,7 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Police vehicles, four and five star units, ammunition
+Ammunition, cameras, body armour
 and saving come next.
 
 ## Layout
@@ -122,5 +134,6 @@ and saving come next.
   `res://tests/loadout_test.gd` (shop, slots, item effects),
   `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire),
   `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies),
-  `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm) and
-  `res://tests/driving_test.gd` (car theft, keys, driving, selling cars)
+  `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm),
+  `res://tests/driving_test.gd` (car theft, keys, driving, selling cars) and
+  `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks)

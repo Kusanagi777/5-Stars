@@ -145,14 +145,17 @@ func _run() -> void:
 	_check(is_equal_approx(heat.heat, 70.0) and heat.stars == 4, "killing an officer adds 60 heat (heat %.0f)" % heat.heat)
 
 	# --- Being shot. ---
+	# Four stars brings armed response and police cars; hold them all back.
+	for unit in get_nodes_in_group("officers") + get_nodes_in_group("police_cars"):
+		unit.set_physics_process(false)
 	_player.take_damage(40.0)
 	_check(is_equal_approx(_player.health, 60.0), "the player takes damage")
 	await _physics_frames(420)
 	_check(_player.health > 60.0, "health comes back after a few seconds unhurt")
 
 	# --- Police gunfire and being shot down. ---
-	for other in get_nodes_in_group("officers"):
-		other.set_physics_process(true)
+	for unit in get_nodes_in_group("officers") + get_nodes_in_group("police_cars"):
+		unit.set_physics_process(true)
 	wallet.add_loot(500)
 	var cash_before: int = wallet.cash
 	var frames := 0
