@@ -180,6 +180,7 @@ const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south
 
 
 func _ready() -> void:
+	_build_sky()
 	_build_ground()
 	_build_buildings()
 	_build_dumpsters()
@@ -709,3 +710,36 @@ func _spawn_police() -> void:
 
 func _add_box(box_name: String, centre: Vector3, size: Vector3, color: Color, solid := true) -> Node3D:
 	return Greybox.box(self, box_name, centre, size, color, solid)
+
+
+## A painted sky with drifting clouds, in place of the plain one in the
+## scene. The shader is from Jacob's asset folder; the clouds are noise.
+func _build_sky() -> void:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://assets/shaders/sky.gdshader")
+	var seeds := {&"cloud_tex_01": 4, &"cloud_tex_02": 11, &"night_noise_01": 23, &"night_noise_02": 31}
+	for layer: StringName in seeds:
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		noise.seed = seeds[layer]
+		noise.fractal_octaves = 6
+		var texture := NoiseTexture2D.new()
+		texture.width = 512
+		texture.height = 512
+		texture.seamless = true
+		texture.seamless_blend_skirt = 0.2
+		texture.noise = noise
+		material.set_shader_parameter(layer, texture)
+	material.set_shader_parameter(&"sky_day", Color(0.16, 0.38, 0.72))
+	material.set_shader_parameter(&"horizon_day", Color(0.5, 0.63, 0.8))
+	# The sun stays high all day, so the sunset tint is left out.
+	material.set_shader_parameter(&"horizon_sunset", Color(0.5, 0.63, 0.8))
+	material.set_shader_parameter(&"sky_sunset", Color(0.16, 0.38, 0.72))
+	material.set_shader_parameter(&"cloud_shape_exponent", 1.2)
+	material.set_shader_parameter(&"cloud_tiling", Vector2(0.6, 0.6))
+	material.set_shader_parameter(&"cloud_color", Color(0.95, 0.95, 0.93))
+	material.set_shader_parameter(&"cloud_density", 1.0)
+	material.set_shader_parameter(&"sun_strength", 4.0)
+	var sky := Sky.new()
+	sky.sky_material = material
+	($WorldEnvironment as WorldEnvironment).environment.sky = sky

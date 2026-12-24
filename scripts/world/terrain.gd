@@ -204,12 +204,26 @@ uniform float hole_radius;
 uniform sampler2D roads : filter_linear, repeat_disable;
 uniform vec4 land;
 uniform vec3 asphalt : source_color;
+uniform sampler2D grass : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tarmac : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 world;
-void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+varying float steep;
+void vertex() {
+	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	steep = 1.0 - NORMAL.y;
+}
 void fragment() {
 	if (distance(world.xz, hole_centre.xz) < hole_radius) { discard; }
-	float road = texture(roads, (world.xz - land.xy) / land.zw).r;
-	ALBEDO = mix(COLOR.rgb, asphalt, smoothstep(0.3, 0.6, road));
+	float road = smoothstep(0.3, 0.6, texture(roads, (world.xz - land.xy) / land.zw).r);
+	// Mid-grey textures laid over the land's own colours: grass on the
+	// flat, rock on the slopes, and each again at a larger size so the
+	// repeat does not show from far off.
+	vec3 turf = texture(grass, world.xz / 5.0).rgb * texture(grass, world.xz / 37.0).rgb * 3.5;
+	vec3 stone = texture(rock, world.xz / 6.0).rgb * texture(rock, world.xz / 41.0).rgb * 4.0;
+	vec3 ground = COLOR.rgb * mix(turf, stone, smoothstep(0.08, 0.3, steep));
+	vec3 street = asphalt * texture(tarmac, world.xz / 4.0).rgb * 2.0;
+	ALBEDO = mix(ground, street, road);
 	ROUGHNESS = 1.0;
 }
 """
@@ -220,6 +234,9 @@ void fragment() {
 	material.set_shader_parameter(&"roads", ROADS)
 	material.set_shader_parameter(&"land", Vector4(area.position.x, area.position.y, area.size.x, area.size.y))
 	material.set_shader_parameter(&"asphalt", Streets.COLOR_ASPHALT)
+	material.set_shader_parameter(&"grass", preload("res://assets/textures/grass.png"))
+	material.set_shader_parameter(&"rock", preload("res://assets/textures/rock.png"))
+	material.set_shader_parameter(&"tarmac", preload("res://assets/textures/wall_concrete.png"))
 	return material
 
 
@@ -240,11 +257,47 @@ func _build_water() -> void:
 	var land := bounds()
 	var plane := PlaneMesh.new()
 	plane.size = land.size
-	var material := StandardMaterial3D.new()
-	material.albedo_color = COLOR_WATER
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.roughness = 0.15
-	material.metallic = 0.3
+	# Two layers of ripples sliding across each other, a paler tint where
+	# the view grazes the surface, and a slow drift downstream.
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+// The sky's own reflection washes the river out to white, so the shader
+// leaves it off and paints a paler tint at grazing angles instead.
+render_mode ambient_light_disabled;
+uniform vec4 tint : source_color;
+uniform sampler2D ripples : filter_linear_mipmap, repeat_enable;
+varying vec3 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 drift = vec2(TIME * 0.6, TIME * 0.15);
+	vec3 one = texture(ripples, (world.xz + drift) / 23.0).rgb;
+	vec3 two = texture(ripples, (world.zx - drift * 1.7) / 9.0).rgb;
+	NORMAL_MAP = normalize(one + two - vec3(1.0)) * 0.5 + 0.5;
+	NORMAL_MAP_DEPTH = 0.55;
+	float grazing = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = mix(tint.rgb, tint.rgb * 1.5 + vec3(0.1, 0.13, 0.16), grazing);
+	EMISSION = ALBEDO * 0.25;
+	ALPHA = mix(tint.a, 1.0, grazing);
+	ROUGHNESS = 0.3;
+	METALLIC = 0.0;
+	SPECULAR = 0.25;
+}
+"""
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.02
+	var ripples := NoiseTexture2D.new()
+	ripples.width = 256
+	ripples.height = 256
+	ripples.seamless = true
+	ripples.as_normal_map = true
+	ripples.bump_strength = 6.0
+	ripples.noise = noise
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter(&"tint", COLOR_WATER)
+	material.set_shader_parameter(&"ripples", ripples)
 	plane.material = material
 	var instance := MeshInstance3D.new()
 	instance.name = "Rivers"

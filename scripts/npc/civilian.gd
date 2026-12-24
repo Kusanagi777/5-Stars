@@ -287,6 +287,18 @@ func _add_witnessed(crime: StringName, crime_id: int, where: Vector3) -> void:
 		_enter(State.ALARMED)
 
 
+## Forgets whatever they saw and goes back to their day.
+func calm() -> void:
+	if state == State.ROUTINE:
+		perception.awareness = 0.0
+		return
+	_witnessed.clear()
+	perception.awareness = 0.0
+	is_calling = false
+	_startle_left = 0.0
+	_enter(State.ROUTINE)
+
+
 func _enter(new_state: State) -> void:
 	state = new_state
 	_state_time = 0.0

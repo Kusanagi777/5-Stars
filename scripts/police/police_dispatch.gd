@@ -94,10 +94,32 @@ func bust(killed := false) -> void:
 		player.leave_vehicle()
 		player.global_position = respawn_point
 		player.revive()
-	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
-		officer.stand_down()
+	_settle_world()
 	_recall_vehicles()
+	# Heat is cleared last, after everything that could have raised it again.
+	Heat.reset()
 	busted.emit(cash_lost, loot_lost, killed)
+
+
+## Puts the city back to an ordinary day after the player is caught or
+## killed: nobody is still phoning it in, no bodies are waiting to be
+## found, the extra police are gone, and alarms and cameras are quiet.
+## Without this the old trouble raises the heat again the moment it clears.
+func _settle_world() -> void:
+	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
+		if officer.is_reinforcement:
+			officer.queue_free()
+		else:
+			officer.stand_down()
+	for civilian: Civilian in get_tree().get_nodes_in_group(&"civilians"):
+		civilian.calm()
+	for body in get_tree().get_nodes_in_group(&"bodies"):
+		body.queue_free()
+	for house: House in get_tree().get_nodes_in_group(&"houses"):
+		house.alarm_left = 0.0
+	for camera: SecurityCamera in get_tree().get_nodes_in_group(&"cameras"):
+		camera.perception.awareness = 0.0
+		camera.since_recorded = INF
 
 
 func _on_crime_reported(_crime: StringName, position: Vector3) -> void:
