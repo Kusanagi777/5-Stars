@@ -70,6 +70,11 @@ const SEARCH_MAX_RADIUS := 40.0
 ## Slices the ground round the last known position is split into.
 const SEARCH_SECTORS := 6
 
+## Seconds a hit stops an officer moving and shooting.
+const STAGGER_TIME := 0.4
+## How much of an officer's aim is left against someone behind cover.
+const COVER_HIT_CHANCE := 0.15
+var _stagger_left := 0.0
 var dispatch: PoliceDispatch
 ## Set by dispatch. Decides this officer's side in a chase and their slice
 ## of a search, so that officers spread out instead of bunching up.
@@ -175,6 +180,9 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 func take_damage(amount: float) -> bool:
 	health -= amount
 	_model.flinch()
+	_stagger_left = STAGGER_TIME
+	_gun_wait = maxf(_gun_wait, STAGGER_TIME)
+	_taser_aim = 0.0
 	Sfx.play_at(&"hurt", global_position)
 	return health <= 0.0
 
@@ -260,6 +268,10 @@ func _physics_process(delta: float) -> void:
 			else:
 				move = _path_toward(exit_point, respond_speed)
 
+	# Being hit stops an officer in their tracks for a moment.
+	_stagger_left = maxf(_stagger_left - delta, 0.0)
+	if _stagger_left > 0.0:
+		move = Vector3.ZERO
 	velocity.x = move.x
 	velocity.z = move.z
 	if not is_on_floor():
@@ -431,6 +443,8 @@ func _update_gun(in_range: bool, distance: float) -> void:
 	var chance := gun_accuracy * (1.0 - distance / gun_range * 0.7)
 	if _player.is_sprinting:
 		chance *= 0.6
+	if _player.is_covered_from(global_position):
+		chance *= COVER_HIT_CHANCE
 	if randf() < chance:
 		_player.take_damage(gun_damage)
 

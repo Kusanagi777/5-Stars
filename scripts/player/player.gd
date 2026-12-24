@@ -46,6 +46,24 @@ const DRIVING_AIM_DISTANCE := 0.75
 const DRIVING_SPEED_FOV := 12.0
 const STAND_HEIGHT := 1.8
 const CLIMB_SPEED := 3.0
+## Chase camera: left alone for this long at the wheel, the view settles
+## low behind the car.
+const CHASE_DELAY := 1.0
+const CHASE_PITCH := -0.2
+const CHASE_SPEED := 2.5
+## The car must be moving at least this fast for the view to follow it.
+const CHASE_MIN_SPEED := 2.0
+## Cover: how near a wall or car must be, how far off it the player
+## stands, and the speed of sliding along it.
+const COVER_REACH := 1.6
+const COVER_GAP := 0.45
+const COVER_SPEED := 2.6
+## Walls and cars.
+const COVER_MASK := 1 | 16
+## Cover lower than this has to be crouched behind.
+const COVER_HEAD_HEIGHT := 1.5
+## Seconds of pulling away from cover before letting go of it.
+const COVER_LEAVE_TIME := 0.25
 ## Metres a second gained each second: quick off the mark, slower to wind
 ## up into a sprint, and a short slide to a stop.
 const GROUND_ACCELERATION := 26.0
@@ -113,6 +131,8 @@ var vehicle: Car
 ## The ladder within reach, set by the ladder itself.
 var ladder: Ladder
 var is_climbing := false
+## True while pressed up against a wall or a car.
+var in_cover := false
 
 ## The interactable the player is standing next to, or null.
 var focused: Interactable
@@ -138,6 +158,12 @@ var is_stunned: bool:
 		return _stun_left > 0.0
 
 var _stun_left := 0.0
+## Seconds since the player last moved the view themselves.
+var _look_idle := 0.0
+## Which way the cover's face points: away from the wall.
+var _cover_normal := Vector3.ZERO
+var _cover_low := false
+var _cover_leave := 0.0
 var _air_time := 0.0
 var _land_slow_left := 0.0
 var _lean := 0.0
@@ -200,6 +226,84 @@ func _input(event: InputEvent) -> void:
 		_on_controller = false
 
 
+## True when cover stands between the player and `point`. Leaning out to
+## aim gives the protection up.
+func is_covered_from(point: Vector3) -> bool:
+	return in_cover and not is_aiming and (point - global_position).dot(_cover_normal) < 0.0
+
+
+## Presses up against the nearest wall or car in reach. Returns false if
+## there is none.
+func take_cover() -> bool:
+	var space := get_world_3d().direct_space_state
+	var from := global_position + Vector3.UP * 0.6
+	var facing := -_visual.global_basis.z
+	var best := {}
+	var best_distance := COVER_REACH
+	for step in 8:
+		var direction := facing.rotated(Vector3.UP, step * TAU / 8.0)
+		var query := PhysicsRayQueryParameters3D.create(from, from + direction * COVER_REACH, COVER_MASK, [get_rid()])
+		var hit := space.intersect_ray(query)
+		# Only upright faces count, and what is ahead wins over what is nearer.
+		if hit.is_empty() or absf(hit["normal"].y) > 0.3:
+			continue
+		var distance := from.distance_to(hit["position"]) + (0.0 if step == 0 else 0.3)
+		if distance < best_distance:
+			best = hit
+			best_distance = distance
+	if best.is_empty():
+		return false
+	_cover_normal = (best["normal"] * Vector3(1, 0, 1)).normalized()
+	var spot: Vector3 = best["position"] + _cover_normal * COVER_GAP
+	global_position = Vector3(spot.x, global_position.y, spot.z)
+	# Low cover is anything that does not reach head height.
+	var high := global_position + Vector3.UP * COVER_HEAD_HEIGHT
+	_cover_low = space.intersect_ray(PhysicsRayQueryParameters3D.create(
+		high, high - _cover_normal * (COVER_GAP + 0.4), COVER_MASK, [get_rid()])).is_empty()
+	in_cover = true
+	_cover_leave = 0.0
+	velocity = Vector3.ZERO
+	return true
+
+
+func leave_cover() -> void:
+	in_cover = false
+
+
+## Movement while in cover: sliding along it, and letting go by pulling
+## away, jumping or sprinting. Returns the direction to move in.
+func _update_cover(direction: Vector3, delta: float) -> Vector3:
+	if Input.is_action_just_pressed("cover") and vehicle == null and not is_stunned and carried == null:
+		if in_cover:
+			leave_cover()
+		else:
+			take_cover()
+	if not in_cover:
+		return direction
+	_cover_leave = _cover_leave + delta if direction.dot(_cover_normal) > 0.7 else 0.0
+	var let_go := (
+		_cover_leave > COVER_LEAVE_TIME or is_stunned or carried != null or not is_on_floor()
+		or Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("sprint")
+		or Input.is_action_just_pressed("sprint_toggle")
+	)
+	# The cover may have driven off, or run out at a corner.
+	var chest := global_position + Vector3.UP * 0.6
+	var behind := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+		chest, chest - _cover_normal * (COVER_GAP + 0.5), COVER_MASK, [get_rid()]))
+	if let_go or behind.is_empty():
+		leave_cover()
+		return direction
+	var along := _cover_normal.cross(Vector3.UP)
+	var slide := along * direction.dot(along)
+	# Stop at the end of the cover rather than sliding out of it.
+	var ahead := chest + slide.normalized() * 0.5
+	if not slide.is_zero_approx() and get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(ahead, ahead - _cover_normal * (COVER_GAP + 0.5), COVER_MASK, [get_rid()])
+		).is_empty():
+		slide = Vector3.ZERO
+	return slide
+
+
 ## Throws the view up a little, as a shot does. It settles by itself.
 func kick_camera(amount: float) -> void:
 	_recoil += amount
@@ -211,8 +315,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not combat.wheel_open:
 		var sensitivity := mouse_sensitivity * (AIM_LOOK_SCALE if is_aiming else 1.0)
+		_look_idle = 0.0
 		_pivot.rotation.y -= event.relative.x * sensitivity
 		_spring_arm.rotation.x = clampf(
 			_spring_arm.rotation.x - event.relative.y * sensitivity, min_pitch, max_pitch
@@ -282,6 +387,7 @@ func _physics_process(delta: float) -> void:
 	var direction := _pivot.global_basis * Vector3(input.x, 0.0, input.y)
 	direction.y = 0.0
 	direction = direction.limit_length(1.0)
+	direction = _update_cover(direction, delta)
 
 	# On a controller, clicking the stick starts a sprint that lasts until
 	# the player stops or crouches.
@@ -293,8 +399,12 @@ func _physics_process(delta: float) -> void:
 		(Input.is_action_pressed("sprint") or _sprint_latched)
 		and not is_aiming and not is_crouching and not direction.is_zero_approx() and carried == null
 	)
+	if in_cover:
+		is_sprinting = false
 	var speed := walk_speed
-	if is_crouching:
+	if in_cover:
+		speed = COVER_SPEED
+	elif is_crouching:
 		speed = crouch_speed
 	elif is_sprinting:
 		speed = sprint_speed * Upgrades.faster(&"running")
@@ -324,6 +434,9 @@ func _physics_process(delta: float) -> void:
 	var turned := 0.0
 	if is_aiming:
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, _pivot.rotation.y, turn_speed * 2.0 * delta)
+	elif in_cover:
+		# Back to the wall.
+		_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(-_cover_normal.x, -_cover_normal.z), turn_speed * delta)
 	elif not direction.is_zero_approx():
 		var facing := atan2(-direction.x, -direction.z)
 		var before := _visual.rotation.y
@@ -409,6 +522,7 @@ func enter_vehicle(car: Car) -> void:
 	_collision.disabled = true
 	_visual.visible = false
 	_spring_arm.add_excluded_object(car.get_rid())
+	_look_idle = CHASE_DELAY  # Settle behind the car as soon as it moves.
 
 
 ## Swings the camera round with the car as it turns.
@@ -481,9 +595,14 @@ func _update_camera(delta: float) -> void:
 	var distance := _camera_distance
 	var offset := SHOULDER_OFFSET
 	var fov := _camera_fov
+	_look_idle += delta
 	if vehicle != null:
 		distance *= DRIVING_CAMERA_DISTANCE
 		offset = 0.0
+		if not is_aiming and _look_idle > CHASE_DELAY and absf(vehicle.speed) > CHASE_MIN_SPEED:
+			var settle_weight := minf(CHASE_SPEED * delta, 1.0)
+			_pivot.rotation.y = lerp_angle(_pivot.rotation.y, vehicle.global_rotation.y, settle_weight)
+			_spring_arm.rotation.x = lerpf(_spring_arm.rotation.x, CHASE_PITCH, settle_weight)
 		if is_aiming:
 			distance *= DRIVING_AIM_DISTANCE
 			fov = AIM_FOV
@@ -549,7 +668,11 @@ func _update_lock_on(delta: float) -> void:
 
 
 func _update_stick_look(delta: float) -> void:
+	if combat.wheel_open:
+		return  # The stick is picking a weapon.
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	if look.length() > 0.1:
+		_look_idle = 0.0
 	if is_aiming:
 		look *= AIM_LOOK_SCALE
 	_pivot.rotation.y -= look.x * stick_look_speed * delta
@@ -559,7 +682,8 @@ func _update_stick_look(delta: float) -> void:
 
 
 func _update_crouch(delta: float) -> void:
-	var wants_crouch := Input.is_action_pressed("crouch")
+	# Behind low cover the player keeps their head down until they aim.
+	var wants_crouch := Input.is_action_pressed("crouch") or (in_cover and _cover_low and not is_aiming)
 	if wants_crouch and is_on_floor():
 		is_crouching = true
 	elif not wants_crouch and is_crouching and not _headroom.is_colliding():
