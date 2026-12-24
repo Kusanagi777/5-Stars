@@ -76,6 +76,15 @@ const STAGGER_TIME := 0.4
 const COVER_HIT_CHANCE := 0.15
 ## A point further than this from the navigation mesh is off it.
 const OFF_MESH := 4.0
+## Someone who fits no part of the description is only known by their
+## face, from this close.
+const FACE_RANGE := 6.0
+## How far ahead an officer off the navigation mesh feels for a wall, and
+## how long they keep to one side of it once they have picked.
+const FEEL_AHEAD := 2.2
+const SIDE_TIME := 2.5
+## Seconds of getting nowhere before they try the other way round.
+const STALL_TIME := 1.2
 ## Off the mesh, an officer further than this from where they are going
 ## follows the streets there, looking the way up again every so often.
 const STREET_FROM := 22.0
@@ -137,6 +146,10 @@ var _investigate_left := 0.0
 var _player: Player
 var _street := PackedInt32Array()
 var _street_wait := 0.0
+var _side := 0.0
+var _side_left := 0.0
+var _stalled := 0.0
+var _stall_from := Vector3.ZERO
 
 @onready var perception: Perception = $Eyes
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
@@ -238,7 +251,7 @@ func _physics_process(delta: float) -> void:
 			return
 
 	var wanted := Heat.stars >= 2
-	var sees_player := perception.can_see(_player)
+	var sees_player := perception.can_see(_player) and _recognises()
 	_taser_wait = maxf(_taser_wait - delta, 0.0)
 	_gun_wait = maxf(_gun_wait - delta, 0.0)
 	if _reload_left > 0.0:
@@ -307,6 +320,17 @@ func _physics_process(delta: float) -> void:
 	_update_indicator()
 
 
+## True if this officer would know the player for the suspect. Police
+## hunt a description: anyone dressed as reported or in the reported car
+## is picked out across the street, but a suspect who has changed both is
+## only known up close, by doing something criminal, or by an officer who
+## never lost sight of them.
+func _recognises() -> bool:
+	if Heat.fits_description or Heat.active_crime != &"" or state == State.CHASE or _player.is_armed:
+		return true
+	return _flat_distance(_player.global_position) < FACE_RANGE
+
+
 func _patrol(delta: float, wanted: bool) -> Vector3:
 	_patrol_watch(delta, wanted)
 	if state != State.PATROL:
@@ -342,7 +366,7 @@ func _patrol_watch(delta: float, wanted: bool) -> Vector3:
 	if body != null:
 		body.found = true
 		Heat.report_crime(body.crime, body.crime_id, body.global_position)
-	if wanted or Heat.stars >= 2:
+	if wanted and (Heat.fits_description or dispatch.player_spotted or perception.can_see(_player) and _recognises()):
 		state = State.RESPOND
 	return Vector3.ZERO
 
@@ -549,7 +573,9 @@ func _path_toward(target: Vector3, speed: float) -> Vector3:
 				aim = StreetGraph.point(_street[0])
 		var straight := aim - global_position
 		straight.y = 0.0
-		return straight.normalized() * speed if straight.length() > 0.5 else Vector3.ZERO
+		if straight.length() < 0.5:
+			return Vector3.ZERO
+		return _round_walls(straight.normalized()) * speed
 	if _agent.target_position.distance_squared_to(target) > 0.25:
 		_agent.target_position = target
 	if _agent.is_navigation_finished():
@@ -557,6 +583,54 @@ func _path_toward(target: Vector3, speed: float) -> Vector3:
 	var direction := _agent.get_next_path_position() - global_position
 	direction.y = 0.0
 	return direction.normalized() * speed
+
+
+## The way to walk to head along `heading` without pressing into a
+## building: straight on while the way is clear, otherwise along the wall,
+## keeping to one side of it for a while and trying the other if that gets
+## nowhere.
+func _round_walls(heading: Vector3) -> Vector3:
+	var delta := get_physics_process_delta_time()
+	_side_left -= delta
+	_stalled += delta
+	if _stalled >= STALL_TIME:
+		# Barely moved in that time: whichever side this was, try the other.
+		if global_position.distance_to(_stall_from) < STALL_TIME * 0.8 and _side != 0.0:
+			_side = -_side
+			_side_left = SIDE_TIME * 2
+		_stalled = 0.0
+		_stall_from = global_position
+	var wall := _wall_ahead(heading)
+	if wall == Vector3.ZERO:
+		if _side_left <= 0.0:
+			_side = 0.0
+			return heading
+		# Still passing the corner: keep along the wall a little longer.
+		var along := heading.rotated(Vector3.UP, _side * PI / 2)
+		return along if _wall_ahead(along) == Vector3.ZERO else heading
+	if _side == 0.0 or _side_left <= 0.0:
+		# The side that turns least from where they want to go.
+		_side = 1.0 if wall.cross(Vector3.UP).dot(heading) < 0.0 else -1.0
+		_side_left = SIDE_TIME
+	var slide := wall.rotated(Vector3.UP, _side * PI / 2)
+	if _wall_ahead(slide) != Vector3.ZERO:
+		# Boxed into a corner: back out the other way.
+		_side = -_side
+		_side_left = SIDE_TIME
+		slide = -slide
+	return slide
+
+
+## The flat normal of a wall within reach along `heading`, or zero.
+func _wall_ahead(heading: Vector3) -> Vector3:
+	var from := global_position + Vector3.UP * 1.1
+	var query := PhysicsRayQueryParameters3D.create(from, from + heading * FEEL_AHEAD, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or (hit["normal"] as Vector3).y > 0.5:
+		return Vector3.ZERO  # Nothing, or only the slope of the hill.
+	var normal: Vector3 = hit["normal"]
+	normal.y = 0.0
+	return normal.normalized()
 
 
 func _flat_distance(point: Vector3) -> float:

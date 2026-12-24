@@ -58,6 +58,14 @@ const KNOCK_DECAY := 10.0
 ## Chatting: how near two people must pass, how likely they are to stop,
 ## how long they talk, and how long before either will stop again.
 const CHAT_DISTANCE := 2.2
+## People who can see a gun in the player's hand keep this far from it,
+## and bolt if it is pointed their way from inside the second distance.
+const WARY_DISTANCE := 7.0
+const THREAT_DISTANCE := 12.0
+## Cosine of how squarely the gun must point at someone to threaten them.
+const THREAT_AIM := 0.96
+## Having seen a gun, people keep moving off this long without looking back.
+const WARY_TIME := 3.0
 const CHAT_CHANCE := 0.4
 const CHAT_TIME := 7.0
 const CHAT_REST := 45.0
@@ -65,6 +73,7 @@ const CHAT_CHECK_TIME := 0.5
 var _knock := Vector3.ZERO
 var _chat_left := 0.0
 var _chat_wait := 0.0
+var _wary_left := 0.0
 var _stagger_left := 0.0
 var car_key := 0
 var waypoints := PackedVector3Array()
@@ -181,7 +190,7 @@ func _physics_process(delta: float) -> void:
 				body.found = true
 				_add_witnessed(body.crime, body.crime_id, body.global_position)
 			if state == State.ROUTINE:
-				move = _routine_move(delta)
+				move = _wary_move(_routine_move(delta))
 		State.PANIC:
 			# Running from gunfire. They saw nothing, unless they look back
 			# and catch the player at it.
@@ -242,6 +251,30 @@ func _physics_process(delta: float) -> void:
 	_model.idle = &"Idle_Talking" if is_calling or _chat_left > 0.0 else &"Idle"
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta, false, cowering)
 	_update_indicator()
+
+
+## What someone going about their day does about a gun in the player's
+## hand: in earlier games a drawn gun drew no reaction; here people who
+## see one give it room, and run if it is levelled at them.
+func _wary_move(routine: Vector3) -> Vector3:
+	if _player == null or _player.vehicle != null or not _player.combat.is_armed:
+		return routine
+	var distance := global_position.distance_to(_player.global_position)
+	_wary_left -= get_physics_process_delta_time()
+	if distance > THREAT_DISTANCE or not perception.can_see_point(_player.get_aim_point(), THREAT_DISTANCE):
+		# Turned away from it by now, but they know it is there.
+		if _wary_left > 0.0 and distance < WARY_DISTANCE and flees:
+			return _away_from(_player.global_position) * walk_speed * 1.3
+		return routine
+	_wary_left = WARY_TIME
+	var to_me := (global_position - _player.global_position).normalized()
+	if _player.is_aiming and _player.facing.dot(to_me) > THREAT_AIM:
+		_noise_position = _player.global_position
+		_enter(State.PANIC)
+		return Vector3.ZERO
+	if distance < WARY_DISTANCE and flees:
+		return _away_from(_player.global_position) * walk_speed * 1.3
+	return routine
 
 
 ## Pushed by a blow. Takes effect while staggered.

@@ -8,6 +8,9 @@ extends Node
 signal heat_changed(heat: float)
 signal stars_changed(stars: int)
 signal crime_reported(crime: StringName, position: Vector3)
+## The police have learned, or lost track of, part of what the player
+## looks like.
+signal description_changed
 
 const MAX_HEAT := 100.0
 const HEAT_PER_STAR := 20.0
@@ -27,6 +30,10 @@ const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"murder_officer": 60.0,
 }
 
+## How much faster heat falls once the player fits no part of the
+## description the police are working from.
+const UNRECOGNISED_DECAY := 2.0
+
 ## Seconds without the player being spotted before heat starts to fall.
 var decay_delay := 8.0
 ## Heat lost per second in public once the delay has passed.
@@ -41,6 +48,13 @@ var safe_entry_delay := 2.0
 var witness_heat_multiplier := 1.0
 
 var heat := 0.0
+## What the police have been told the suspect is wearing: a costume id,
+## or &"" while they have no description. Being wanted and being
+## recognised are separate problems: a witness or an officer gives the
+## police an outfit and a car to look for, and the player can shed either.
+var known_outfit := &""
+## The car the police are looking for, as an instance id, or 0.
+var known_car := 0
 var stars := 1
 var in_safe_place := false:
 	set(value):
@@ -70,7 +84,8 @@ func _process(delta: float) -> void:
 	if in_safe_place and _quiet_time >= safe_entry_delay:
 		_set_heat(heat - safe_decay_rate * delta)
 	elif _quiet_time >= decay_delay:
-		_set_heat(heat - decay_rate * delta)
+		var unrecognised := has_description and not fits_description
+		_set_heat(heat - decay_rate * (UNRECOGNISED_DECAY if unrecognised else 1.0) * delta)
 
 
 ## Marks the start of a crime in progress and returns its id.
@@ -108,6 +123,7 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 		return false
 	_reported_ids[crime_id] = true
 	_quiet_time = 0.0
+	describe()
 	# Say where it happened before the heat changes, so that police sent
 	# by a new star know where to go.
 	crime_reported.emit(crime, position)
@@ -120,6 +136,56 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 ## Called while police or a camera can see the player, so heat does not decay.
 func notify_player_spotted() -> void:
 	_quiet_time = 0.0
+	if heat > 0.0:
+		describe()
+
+
+## True once the police have anything to go on.
+var has_description: bool:
+	get:
+		return known_outfit != &"" or known_car != 0
+
+## True while the player is still dressed as the police were told.
+var fits_outfit: bool:
+	get:
+		return known_outfit != &"" and Loadout.costume == known_outfit
+
+## True while the player is in the car the police are looking for.
+var fits_car: bool:
+	get:
+		return known_car != 0 and _player_car() == known_car
+
+## True while the player matches any part of the description, or the
+## police have none and stop whoever they find.
+var fits_description: bool:
+	get:
+		return not has_description or fits_outfit or fits_car
+
+
+## Takes down what the player looks like right now: what they wear and
+## the car they are in. Called whenever a crime is reported or the police
+## have eyes on them.
+func describe() -> void:
+	var car := _player_car()
+	# Seen on foot, the police stop looking for the car.
+	if known_outfit != Loadout.costume or known_car != car:
+		known_outfit = Loadout.costume
+		known_car = car
+		description_changed.emit()
+
+
+func _player_car() -> int:
+	var player := get_tree().get_first_node_in_group(&"player")
+	if player == null or player.get(&"vehicle") == null:
+		return 0
+	return player.get(&"vehicle").get_instance_id()
+
+
+func _forget_description() -> void:
+	if has_description:
+		known_outfit = &""
+		known_car = 0
+		description_changed.emit()
 
 
 ## Removes heat because the police have lost the player's description. Only
@@ -144,6 +210,8 @@ func _set_heat(value: float) -> void:
 	if not is_equal_approx(clamped, heat):
 		heat = clamped
 		heat_changed.emit(heat)
+	if heat <= 0.0:
+		_forget_description()
 	_refresh_stars()
 
 

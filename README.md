@@ -255,6 +255,16 @@ The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. Thi
 - Every pawn shop buys loot at a counter by its door. Every warehouse has a dealer's hatch by its door, for gear and captives, and takes stolen cars in front.
 - The HUD names the real city "Yuzhong".
 
+## Smarter people, drivers and police
+
+Modelled on what Rockstar has said and shown of GTA 6's characters.
+
+- **The police hunt a description.** A report, or an officer's sighting, tells them what you are wearing and the car you are in. Tags under the stars show what they know. Change costume or leave the car while nobody is watching and officers only know you up close (6 m), by a weapon on show, or by a crime in progress; heat also falls twice as fast. Put the reported clothes back on and they know you again.
+- **The stars pulse** while you are wanted and the police have lost sight of you.
+- **A drawn gun matters.** People who see one in your hand back away from it; aim it at someone and they run. Holster it and they carry on.
+- **Drivers have habits.** Each has their own pace, following distance and patience. They go slower down lanes than along avenues, pull out round something that has stopped, and race off at gunfire. Aim a gun at a driver and some stop for you while others put their foot down.
+- **Officers find their way round buildings** out in the real city: they follow the wall of whatever is in the way, and try the other way round if that gets them nowhere.
+
 ## Roads, tunnels and car physics
 
 - The land no longer carries a painted copy of each road, which never lined up with the real surface: under and beside a road it is worn earth. Each run of road has a round end, which closes the gaps at junctions and bends; the surface is shaded smoothly; lane lines stop at junctions; and road heights are solved by distance, so slopes change evenly.

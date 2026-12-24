@@ -12,6 +12,21 @@ const ARRIVE := 4.5
 ## It brakes for anything this far ahead: people, the player, other cars.
 const LOOK_AHEAD := 9.0
 const PULL_OUT_TIME := 1.0
+## Cruising speed on the narrowest street, and what each metre of road
+## half-width adds to it.
+const STREET_SPEED := 5.0
+const SPEED_PER_WIDTH := 1.1
+## Going round something stopped: how long the manoeuvre lasts, how much
+## of it is spent pulling out, and how close the driver lets things get.
+const PASS_TIME := 9.0
+const PASS_ASIDE := 3.0
+const PASS_LENGTH := 20.0
+const PASS_GAP := 2.5
+## A driver who has heard gunfire or had a gun pointed at them.
+const SCARED_TIME := 9.0
+const SCARED_PACE := 1.7
+const THREAT_DISTANCE := 12.0
+const GUNFIRE_NOISE := 30.0
 ## Seconds held up before the driver gives up and the car is cleared away.
 const STUCK_TIME := 25.0
 const COLORS: Array[Color] = [Color(0.75, 0.75, 0.78), Color(0.15, 0.15, 0.17), Color(0.6, 0.1, 0.1),
@@ -28,6 +43,19 @@ var is_lost := false
 var _from := -1
 var _arc := -1
 var _aim := Vector3.ZERO
+# Every driver has habits of their own: how fast they like to go, how
+# close they follow, how long they wait behind something that has stopped
+# and whether a gun makes them stop or put their foot down.
+var _pace := 1.0
+var _gap := LOOK_AHEAD
+var _patience := 4.0
+var _bolts := false
+var _waited := 0.0
+var _pass_left := 0.0
+var _pass_from := Vector3.ZERO
+var _pass_along := Vector3.ZERO
+var _pass_aside := Vector3.ZERO
+var _scared_left := 0.0
 
 
 ## A car on the road at `from`, heading along one of its arcs.
@@ -41,6 +69,10 @@ static func create_on(from: int) -> TrafficCar:
 	car.key_id = Heat.new_crime_id()
 	car.is_locked = false
 	car.is_started = true
+	car._pace = randf_range(0.8, 1.25)
+	car._gap = LOOK_AHEAD * randf_range(0.75, 1.3)
+	car._patience = randf_range(2.0, 6.0)
+	car._bolts = randf() < 0.5
 	car._from = from
 	car._arc = arcs[randi() % arcs.size()]
 	car._aim = StreetGraph.beside(from, car._arc, StreetGraph.lane(car._arc))
@@ -68,11 +100,38 @@ func _physics_process(delta: float) -> void:
 		to_aim = _aim - global_position
 		to_aim.y = 0.0
 	var turn_needed := wrapf(atan2(-to_aim.x, -to_aim.z) - rotation.y, -PI, PI)
-	var wanted_speed := CORNER_SPEED if absf(turn_needed) > 0.4 else CRUISE_SPEED
-	if is_lost or _blocked():
+	_scared_left = maxf(_scared_left - delta, 0.0)
+	_pass_left = maxf(_pass_left - delta, 0.0)
+	var threatened := _threatened()
+	if threatened and _bolts:
+		_scared_left = SCARED_TIME
+	# Slower down a lane than along an avenue, and each at their own pace.
+	var cruise := clampf(STREET_SPEED + StreetGraph.arc_half_width(_arc) * SPEED_PER_WIDTH, CRUISE_SPEED * 0.7, CRUISE_SPEED * 1.6)
+	cruise *= _pace * (SCARED_PACE if _scared_left > 0.0 else 1.0)
+	var wanted_speed := minf(CORNER_SPEED * _pace, cruise) if absf(turn_needed) > 0.4 else cruise
+	var blocked := _blocked(PASS_GAP if _pass_left > 0.0 else _gap)
+	# Stuck behind something that is not moving: after a while, pull out
+	# and go round it. A frightened driver does not wait at all.
+	_waited = _waited + delta if blocked and speed < 1.0 else 0.0
+	if _waited > (0.3 if _scared_left > 0.0 else _patience) and _pass_left <= 0.0:
+		_pass_left = PASS_TIME
+		_waited = 0.0
+		_pass_from = global_position
+		_pass_along = -global_basis.z
+		_pass_aside = _pass_along.rotated(Vector3.UP, _pass_side() * PI / 2)
+	if _pass_left > 0.0:
+		# Out to one side of where they were stuck, along past it, and
+		# then back to their own road.
+		wanted_speed = minf(wanted_speed, CORNER_SPEED)
+		var gone := (global_position - _pass_from).dot(_pass_along)
+		var beside := _pass_from + _pass_along * (gone + 5.0) + _pass_aside * PASS_ASIDE - global_position
+		turn_needed = wrapf(atan2(-beside.x, -beside.z) - rotation.y, -PI, PI)
+		if gone > PASS_LENGTH:
+			_pass_left = 0.0
+	if is_lost or blocked or (threatened and not _bolts and _scared_left <= 0.0):
 		wanted_speed = 0.0
 	speed = move_toward(speed, wanted_speed, (BRAKING if wanted_speed < speed else ACCELERATION) * delta)
-	rotation.y += clampf(turn_needed * 2.5, -1.0, 1.0) * TURN_RATE * clampf(speed / 5.0, 0.0, 1.0) * delta
+	rotation.y += clampf(turn_needed * 2.5, -1.0, 1.0) * TURN_RATE * clampf(speed / (2.0 if _pass_left > 0.0 else 5.0), 0.0, 1.0) * delta
 	var forward := -global_basis.z
 	var before := global_position
 	_drive(forward * speed, delta)
@@ -105,11 +164,35 @@ func _next_arc() -> void:
 	_aim = StreetGraph.beside(_from, _arc, StreetGraph.lane(_arc))
 
 
-## True if a person or another car is just ahead.
-func _blocked() -> bool:
+## True if a person or another car is within `gap` ahead.
+func _blocked(gap: float) -> bool:
 	var from := global_position + Vector3.UP * 0.8 - global_basis.z * (SIZE.z / 2)
-	var query := PhysicsRayQueryParameters3D.create(from, from - global_basis.z * LOOK_AHEAD, 2 | 4 | LAYER, [get_rid()])
+	var query := PhysicsRayQueryParameters3D.create(from, from - global_basis.z * gap, 2 | 4 | LAYER, [get_rid()])
 	return not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
+## Which way to pull out to pass: toward the middle of the road, +1 for
+## left and -1 for right.
+func _pass_side() -> float:
+	var to_middle := StreetGraph.point(StreetGraph.arc_end(_arc)) - global_position
+	var turn := wrapf(atan2(-to_middle.x, -to_middle.z) - rotation.y, -PI, PI)
+	return -1.0 if turn < -0.02 else 1.0
+
+
+## True while the player on foot is pointing a gun at this car from close
+## by. Some drivers stop with their hands up; others put their foot down.
+func _threatened() -> bool:
+	var player := get_tree().get_first_node_in_group(&"player") as Player
+	if player == null or player.vehicle != null or not player.is_aiming:
+		return false
+	var to_car := global_position - player.global_position
+	return to_car.length() < THREAT_DISTANCE and player.facing.dot(to_car.normalized()) > 0.94
+
+
+## Gunfire close by: every driver in earshot gets out of there.
+func hear_noise(noise_position: Vector3, radius: float) -> void:
+	if has_driver and radius >= GUNFIRE_NOISE and global_position.distance_to(noise_position) < radius:
+		_scared_left = SCARED_TIME
 
 
 func _refresh_door() -> void:
