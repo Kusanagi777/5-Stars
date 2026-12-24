@@ -222,8 +222,10 @@ void fragment() {
 	vec3 turf = texture(grass, world.xz / 5.0).rgb * texture(grass, world.xz / 37.0).rgb * 3.5;
 	vec3 stone = texture(rock, world.xz / 6.0).rgb * texture(rock, world.xz / 41.0).rgb * 4.0;
 	vec3 ground = COLOR.rgb * mix(turf, stone, smoothstep(0.08, 0.3, steep));
-	vec3 street = asphalt * texture(tarmac, world.xz / 4.0).rgb * 2.0;
-	ALBEDO = mix(ground, street, road);
+	// Under and beside a road the land is worn earth. The road itself is
+	// its own surface laid on top, so nothing here pretends to be tarmac.
+	vec3 verge = vec3(0.3, 0.28, 0.24) * texture(tarmac, world.xz / 4.0).rgb * 2.0;
+	ALBEDO = mix(ground, verge, road * 0.85);
 	ROUGHNESS = 1.0;
 }
 """

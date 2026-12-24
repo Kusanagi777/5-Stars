@@ -337,7 +337,9 @@ func _update_witnesses() -> void:
 	_notice.visible = notice != ""
 	_notice.text = notice
 	_place(_notice, Vector2(get_viewport().get_visible_rect().size.x / 2, 60), Vector2(0.5, 0))
-	_detection.visible = meter > 0.0
+	# Jacob asked for the bar that shows a witness noticing a crime to go.
+	# The written notices above still say when someone has seen it.
+	_detection.visible = false
 	_detection.value = meter
 	# Under a notice the meter moves down a line so the two do not overlap.
 	_detection.position.y = 112.0 if notice != "" else 70.0

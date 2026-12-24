@@ -160,7 +160,9 @@ func die(crime: StringName, crime_id: int) -> void:
 	var body := Body.create(body_color, crime, crime_id, randi_range(cash_min, cash_max), model_kind)
 	body.car_key = car_key
 	get_parent().add_child(body)
-	body.global_position = global_position
+	body.global_transform = global_transform
+	# Thrown the way whatever killed them was going, or crumpling on the spot.
+	body.go_limp(get_meta(&"impact", velocity * 0.5))
 	queue_free()
 
 

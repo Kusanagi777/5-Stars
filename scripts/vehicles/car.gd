@@ -30,7 +30,25 @@ const HANDBRAKE_BRAKING := 8.0
 const GROUND_PROBE_UP := 1.5
 const GROUND_PROBE_DOWN := 2.5
 const GROUND_SNAP := 0.7
+## At speed the car only stays down if the ground is within this of the
+## wheels, so it leaves a sharp crest; `JUMP_SPEED` is where that is reached.
+const CREST_SNAP := 0.04
+const JUMP_SPEED := 17.0
+## Landings slower than this are not felt; faster than `HARD_LANDING` hurts.
+const LANDING_FELT := 2.5
+const HARD_LANDING := 9.0
+const SPRING := 120.0
+const DAMPING := 11.0
+## Share of its speed a car keeps after hitting a person, and how much of
+## the blow another car takes.
+const HIT_PERSON_KEEPS := 0.8
+const SHUNT := 0.6
+## A person hit this hard is thrown; `THROW_LIFT` is how far up they go.
+const THROW_SPEED := 0.8
+const THROW_LIFT := 0.3
 ## How far the body leans in corners and squats under power, in radians.
+## How much of the steering still turns the car in mid-air.
+const AIR_STEERING := 0.15
 const MAX_ROLL := 0.07
 const MAX_PITCH := 0.045
 ## Below this speed the driver can get out.
@@ -87,6 +105,8 @@ var _chassis: Node3D
 var _collision: CollisionShape3D
 var _fall := 0.0
 var _ground_normal := Vector3.UP
+var _bounce := 0.0
+var _bounce_speed := 0.0
 
 
 static func create(color: Color, id: int) -> Car:
@@ -167,7 +187,10 @@ func _physics_process(delta: float) -> void:
 			return
 
 	var speed_at_start := speed
-	if is_handbraking:
+	if not is_grounded:
+		# Nothing to push against in the air: the car carries on as it was.
+		steer *= AIR_STEERING
+	elif is_handbraking:
 		speed = move_toward(speed, 0.0, HANDBRAKE_BRAKING * delta)
 	elif throttle == 0.0:
 		speed = move_toward(speed, 0.0, COASTING * delta)
@@ -219,6 +242,9 @@ func _lean(cornering: float, pulling: float, delta: float) -> void:
 	var slope_pitch := atan2(ground.z, ground.y)
 	var roll := clampf(-cornering * 0.004, -MAX_ROLL, MAX_ROLL) + slope_roll
 	var pitch := clampf(pulling * 0.004, -MAX_PITCH, MAX_PITCH) + slope_pitch
+	if not is_grounded:
+		# In the air the nose follows the way the car is flying.
+		pitch = clampf(atan2(_fall, maxf(absf(speed), 4.0)) * 0.6, -0.35, 0.35)
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, roll, weight)
 	_chassis.rotation.x = lerpf(_chassis.rotation.x, pitch, weight)
 	_collision.rotation.z = lerpf(_collision.rotation.z, slope_roll, weight)
@@ -228,26 +254,52 @@ func _lean(cornering: float, pulling: float, delta: float) -> void:
 ## Moves the car over the ground: along the slope it is on, falling when
 ## there is nothing under the wheels, and settling onto whatever it lands on.
 func _drive(horizontal: Vector3, delta: float) -> void:
-	var climb := 0.0
 	if is_grounded:
-		# Follow the slope, so the body never digs into a hillside.
-		climb = -(_ground_normal.x * horizontal.x + _ground_normal.z * horizontal.z) / _ground_normal.y
-		_fall = 0.0
+		# Follow the slope, so the body never digs into a hillside. The
+		# car keeps this rise or fall if the ground then drops away.
+		_fall = -(_ground_normal.x * horizontal.x + _ground_normal.z * horizontal.z) / _ground_normal.y
 	else:
 		_fall += get_gravity().y * delta
-	velocity = horizontal + Vector3.UP * (climb + _fall)
+	velocity = horizontal + Vector3.UP * _fall
 	move_and_slide()
 	var from := global_position + Vector3.UP * GROUND_PROBE_UP
 	var query := PhysicsRayQueryParameters3D.create(from, global_position + Vector3.DOWN * GROUND_PROBE_DOWN, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	var reach := GROUND_SNAP if is_grounded else 0.05
+	# A slow car hugs the ground over any bump. A fast one only follows
+	# ground that falls away gently: over a sharp crest it takes off.
+	var pace := clampf(horizontal.length() / JUMP_SPEED, 0.0, 1.0)
+	var reach := lerpf(GROUND_SNAP, CREST_SNAP, pace) if is_grounded else 0.05
 	if not hit.is_empty() and hit.normal.y > 0.3 and global_position.y - hit.position.y < reach:
+		if not is_grounded:
+			_land(_fall)
 		global_position.y = hit.position.y
 		_ground_normal = hit.normal
 		is_grounded = true
 	else:
 		is_grounded = false
 		_ground_normal = _ground_normal.lerp(Vector3.UP, minf(2.0 * delta, 1.0)).normalized()
+	_spring(delta)
+
+
+## Coming down after a jump: the body sinks on its springs, and a hard
+## landing knocks some speed off and shakes whoever is driving.
+func _land(falling: float) -> void:
+	if falling > -LANDING_FELT:
+		return
+	_bounce_speed = maxf(falling * 0.12, -1.6)
+	if falling < -HARD_LANDING:
+		speed *= 0.85
+		Sfx.play_at(&"crash", global_position)
+	if driver != null:
+		driver.kick_camera(clampf(-falling * 0.012, 0.02, 0.12))
+
+
+## The body riding on its springs: pushed down by a landing or a knock, it
+## comes back up and settles.
+func _spring(delta: float) -> void:
+	_bounce_speed += (-SPRING * _bounce - DAMPING * _bounce_speed) * delta
+	_bounce = clampf(_bounce + _bounce_speed * delta, -0.22, 0.12)
+	_chassis.position.y = _bounce
 
 
 ## Where the car drop is, if the car is standing on one.
@@ -335,10 +387,37 @@ func _on_door_used(player: Player) -> void:
 	_refresh_door()
 
 
-## Running someone down hurts them as much as the car was moving.
+## Running into someone or something. A person is hurt as much as the car
+## was moving and thrown the way it was going; the car loses speed and
+## rocks on its springs. Another car is shunted along.
 func _hit(victim: Object, impact_speed: float) -> void:
-	if driver == null or _hit_wait > 0.0 or impact_speed < HARM_SPEED:
+	if _hit_wait > 0.0 or impact_speed < HARM_SPEED:
 		return
-	if victim is Civilian or victim is Officer:
+	var heading := -global_basis.z * signf(speed if speed != 0.0 else 1.0)
+	if victim is Car and victim != self:
 		_hit_wait = 0.5
-		driver.combat.resolve_hit(victim, impact_speed * DAMAGE_PER_SPEED)
+		var other := victim as Car
+		var blow := heading * impact_speed * SHUNT
+		other.speed += blow.dot(-other.global_basis.z)
+		other.slip += blow.dot(other.global_basis.x)
+		_bounce_speed = -0.8
+		if driver != null:
+			driver.kick_camera(clampf(impact_speed * 0.006, 0.02, 0.1))
+		return
+	if driver == null or not (victim is Civilian or victim is Officer):
+		return
+	_hit_wait = 0.5
+	var person := victim as Node3D
+	# Thrown forward and up, and a little to whichever side they were on.
+	var aside := global_basis.x * signf((person.global_position - global_position).dot(global_basis.x)) * 0.25
+	var throw := (heading + aside).normalized() * impact_speed * THROW_SPEED + Vector3.UP * impact_speed * THROW_LIFT
+	person.set_meta(&"impact", throw)
+	driver.combat.resolve_hit(victim, impact_speed * DAMAGE_PER_SPEED)
+	if is_instance_valid(person) and not person.is_queued_for_deletion():
+		# Still standing: knocked aside.
+		person.remove_meta(&"impact")
+		person.call(&"shove", throw * 0.5)
+	speed *= HIT_PERSON_KEEPS
+	_bounce_speed = -1.0
+	driver.kick_camera(clampf(impact_speed * 0.008, 0.03, 0.12))
+	Sfx.play_at(&"punch", global_position)

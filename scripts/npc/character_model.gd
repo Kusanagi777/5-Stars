@@ -72,6 +72,7 @@ var idle := &"Idle"
 var walk := &"Walk"
 
 var _tree: AnimationTree
+var _skeleton: Skeleton3D
 var _pose_clip: AnimationNodeAnimation
 var _upper_clip: AnimationNodeAnimation
 var _body_clip: AnimationNodeAnimation
@@ -106,6 +107,7 @@ static func create(kind: StringName, tint := Color.WHITE) -> CharacterModel:
 	scene.rotation.y = PI
 	model.add_child(scene)
 	var skeleton: Skeleton3D = scene.find_children("*", "Skeleton3D", true, false)[0]
+	model._skeleton = skeleton
 
 	var skins: Array = look["skins"]
 	var skin: Texture2D = load(FOLDER + skins[pick % skins.size()] + ".png")
@@ -382,6 +384,23 @@ func reach() -> void:
 
 ## Falls to the ground and lies still, as a body does. With `instant`
 ## the figure is already lying there.
+## Lets the body fall as a ragdoll, moving at `velocity`. Returns the body
+## at the hips, to follow where the person ends up.
+func go_limp(velocity: Vector3) -> PhysicalBone3D:
+	_down = true
+	# Stand as they stood a moment ago, then let go.
+	_tree.advance(0.0)
+	_tree.active = false
+	return Ragdoll.start(_skeleton, velocity)
+
+
+## Ends the ragdoll and lays the body out flat where it is put.
+func stiffen() -> void:
+	Ragdoll.stop(_skeleton)
+	_tree.active = true
+	lie_down(true)
+
+
 func lie_down(instant := false) -> void:
 	_down = true
 	_tree.set(&"parameters/upper/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)

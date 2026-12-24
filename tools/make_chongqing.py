@@ -87,7 +87,7 @@ TUBE_COVER = 6.5        # a tunnel with less land than this over it is an open c
 SHORTEST_TUBE = 3       # road points
 CLASSES = list(WIDTHS)
 LINK_WIDTH = 6.5
-GROUND_PULL = 0.05      # how hard a ground road is held to the land; lower is smoother
+GROUND_PULL = 0.02      # how hard a ground road is held to the land; lower is smoother
 CLEARANCE = 6.5         # metres a bridge keeps above a road it crosses
 WATER_CLEARANCE = 9.0
 CAUSEWAY = 2.5          # ground roads stay this far above the water
@@ -334,9 +334,12 @@ def solve_heights(net: Network, land: Land) -> np.ndarray:
         rows += nodes[:-1]
         columns += nodes[1:]
     rows_a, columns_a = np.array(rows), np.array(columns)
-    ones = np.ones(len(rows_a))
-    adjacency = sparse.coo_matrix((ones, (rows_a, columns_a)), shape=(count, count))
-    adjacency = ((adjacency + adjacency.T) > 0).astype(np.float64).tocsr()
+    # Each link pulls its two ends level in proportion to how short it is,
+    # so a road's slope changes evenly along it however its points are spaced.
+    reach = np.linalg.norm(net.xz_array[rows_a] - net.xz_array[columns_a], axis=1)
+    stiffness = ROAD_STEP / np.maximum(reach, 1.0)
+    adjacency = sparse.coo_matrix((stiffness, (rows_a, columns_a)), shape=(count, count)).tocsr()
+    adjacency = adjacency.maximum(adjacency.T).tocsr()
     laplacian = sparse.diags(np.asarray(adjacency.sum(axis=1)).ravel()) - adjacency
 
     crossings, unders = find_crossings(net)
