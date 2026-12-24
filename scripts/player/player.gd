@@ -304,6 +304,17 @@ func _update_cover(direction: Vector3, delta: float) -> Vector3:
 	return slide
 
 
+## The way the figure is facing, flat along the ground.
+var facing: Vector3:
+	get:
+		return -_visual.global_basis.z
+
+
+## Turns the figure to face along `direction` at once.
+func face(direction: Vector3) -> void:
+	_visual.rotation.y = atan2(-direction.x, -direction.z)
+
+
 ## Throws the view up a little, as a shot does. It settles by itself.
 func kick_camera(amount: float) -> void:
 	_recoil += amount
@@ -696,7 +707,6 @@ func _update_crouch(delta: float) -> void:
 	var capsule := _collision.shape as CapsuleShape3D
 	capsule.height = _height
 	_collision.position.y = _height / 2.0
-	_visual.scale.y = _height / STAND_HEIGHT
 	_pivot.position.y = _height - EYE_OFFSET
 
 

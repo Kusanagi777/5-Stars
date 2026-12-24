@@ -52,6 +52,19 @@ const FIGHT_REPORT_DELAY := 2.0
 ## The key id of this person's car, or 0. Whoever searches or carries them
 ## off gets the key.
 const STAGGER_TIME := 0.4
+## Metres a second gained or lost each second.
+const ACCELERATION := 14.0
+const KNOCK_DECAY := 10.0
+## Chatting: how near two people must pass, how likely they are to stop,
+## how long they talk, and how long before either will stop again.
+const CHAT_DISTANCE := 2.2
+const CHAT_CHANCE := 0.4
+const CHAT_TIME := 7.0
+const CHAT_REST := 45.0
+const CHAT_CHECK_TIME := 0.5
+var _knock := Vector3.ZERO
+var _chat_left := 0.0
+var _chat_wait := 0.0
 var _stagger_left := 0.0
 var car_key := 0
 var waypoints := PackedVector3Array()
@@ -195,8 +208,10 @@ func _physics_process(delta: float) -> void:
 				is_calling = false
 				_enter(State.ROUTINE)
 
-	velocity.x = move.x
-	velocity.z = move.z
+	# People build up speed and slow down rather than snapping between them.
+	var ground := Vector2(velocity.x, velocity.z).move_toward(Vector2(move.x, move.z), ACCELERATION * delta)
+	velocity.x = ground.x
+	velocity.z = ground.y
 	if not is_on_floor():
 		velocity += get_gravity() * delta
 
@@ -214,11 +229,55 @@ func _physics_process(delta: float) -> void:
 	# Being hit stops anyone in their tracks for a moment.
 	_stagger_left = maxf(_stagger_left - delta, 0.0)
 	if _stagger_left > 0.0:
-		velocity.x = 0.0
-		velocity.z = 0.0
+		# A blow knocks them back a step.
+		_knock = _knock.move_toward(Vector3.ZERO, KNOCK_DECAY * delta)
+		velocity.x = _knock.x
+		velocity.z = _knock.z
 	move_and_slide()
-	_model.move(Vector2(velocity.x, velocity.z).length(), delta)
+	_update_chat(delta)
+	# Someone who freezes cowers; someone on the phone or chatting talks.
+	var cowering := state != State.ROUTINE and _reaction() == Temperament.FREEZER and not is_calling
+	_model.idle = &"Idle_Talking" if is_calling or _chat_left > 0.0 else &"Idle"
+	_model.move(Vector2(velocity.x, velocity.z).length(), delta, false, cowering)
 	_update_indicator()
+
+
+## Pushed by a blow. Takes effect while staggered.
+func shove(push: Vector3) -> void:
+	_knock = push
+
+
+## Now and then two people who meet on the pavement stop for a word.
+func _update_chat(delta: float) -> void:
+	_chat_left = maxf(_chat_left - delta, 0.0)
+	_chat_wait = maxf(_chat_wait - delta, 0.0)
+	if state != State.ROUTINE:
+		_chat_left = 0.0
+		return
+	if _chat_wait > 0.0 or _wait_left > 0.0 or not flees:
+		return
+	_chat_wait = CHAT_CHECK_TIME
+	for other: Civilian in get_tree().get_nodes_in_group(&"civilians"):
+		if other == self or other.state != State.ROUTINE or not other.flees or other._chat_wait > CHAT_CHECK_TIME:
+			continue
+		if other._wait_left > 0.0 or global_position.distance_to(other.global_position) > CHAT_DISTANCE:
+			continue
+		if randf() < CHAT_CHANCE:
+			_start_chat(other)
+			other._start_chat(self)
+		else:
+			# Not this time: walk on by.
+			_chat_wait = CHAT_REST
+			other._chat_wait = CHAT_REST
+		return
+
+
+func _start_chat(other: Civilian) -> void:
+	var to_other := other.global_position - global_position
+	_wait_left = CHAT_TIME
+	_wait_yaw = atan2(-to_other.x, -to_other.z)
+	_chat_left = CHAT_TIME
+	_chat_wait = CHAT_TIME + CHAT_REST
 
 
 func _add_witnessed(crime: StringName, crime_id: int, where: Vector3) -> void:

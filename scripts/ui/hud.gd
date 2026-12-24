@@ -24,18 +24,35 @@ const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look  
 
 ## True once the last thing the player touched was a controller.
 const HIT_MARKER_TIME := 0.25
+## Seconds the screen stays dark after being caught or shot down.
+const VERDICT_TIME := 2.2
 const WHEEL_RADIUS := 170.0
 var using_controller := false
 
 var _busted_time := 0.0
 var _hit_left := 0.0
 var _hit_marker: Label
+var _verdict: ColorRect
+var _verdict_label: Label
+var _verdict_left := 0.0
 var _wheel: Control
 var _wheel_labels: Array[Label] = []
 var _busted_text := ""
 
 
 func _ready() -> void:
+	# The control hints sit along the bottom, small and out of the way of
+	# the stars, and wrap rather than run off the screen.
+	_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_controls.offset_left = 260.0
+	_controls.offset_right = -260.0
+	_controls.offset_top = -72.0
+	_controls.offset_bottom = -8.0
+	_controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_controls.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_controls.add_theme_font_size_override(&"font_size", 12)
+	_controls.modulate.a = 0.75
 	# A cross that flashes over the crosshair when an attack lands.
 	_hit_marker = Label.new()
 	_hit_marker.text = "x"
@@ -124,6 +141,12 @@ func _on_hit_landed(killed: bool, headshot: bool) -> void:
 
 func _process(delta: float) -> void:
 	_busted_time = maxf(_busted_time - delta, 0.0)
+	if _verdict != null:
+		_verdict_left = maxf(_verdict_left - delta, 0.0)
+		_verdict.visible = _verdict_left > 0.0
+		# Solid at first, fading out over the last second.
+		_verdict.color = Color(0, 0, 0, clampf(_verdict_left, 0.0, 1.0))
+		_verdict_label.modulate.a = clampf(_verdict_left, 0.0, 1.0)
 	_update_witnesses()
 	_update_prompt()
 
@@ -249,6 +272,22 @@ func _on_busted(cash_lost: int, loot_lost: int, killed: bool) -> void:
 	var headline := "SHOT DOWN!" if killed else "BUSTED!"
 	_busted_text = "%s You lost $%d in cash and $%d of loot." % [headline, cash_lost, loot_lost]
 	_busted_time = 5.0
+	# The screen cuts to black with the verdict, then clears.
+	if _verdict == null:
+		_verdict = ColorRect.new()
+		_verdict.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_verdict.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_verdict)
+		_verdict_label = Label.new()
+		_verdict_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_verdict_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_verdict_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_verdict_label.add_theme_font_size_override(&"font_size", 96)
+		_verdict.add_child(_verdict_label)
+	_verdict_label.text = headline.trim_suffix("!")
+	_verdict_label.add_theme_color_override(&"font_color", Color(0.8, 0.1, 0.1) if killed else Color(0.2, 0.45, 0.95))
+	_verdict_left = VERDICT_TIME
+	Sfx.play(&"door_break" if killed else &"lock", -4.0)
 
 
 func _update_prompt() -> void:
