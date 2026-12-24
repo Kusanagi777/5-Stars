@@ -126,9 +126,9 @@ func _run() -> void:
 		car.speed = 0.0
 		car.is_started = true
 		car._on_door_used(_player)
-		Input.action_press("move_forward")
+		Input.action_press("accelerate")
 		await _physics_frames(240)
-		Input.action_release("move_forward")
+		Input.action_release("accelerate")
 		top_speeds.append(car.speed)
 		car.speed = 0.0
 		_player.leave_vehicle()

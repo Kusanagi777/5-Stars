@@ -19,8 +19,14 @@ response climbs through five stars.
 | Interact | Hold E | Hold X |
 | Loadout | Tab | Y |
 | Attack | Left click | Right trigger |
-| Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers cycle |
+| Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers or D-pad left and right cycle |
 | Drop what you carry | G | D-pad down |
+| Drive: accelerate | W | Right trigger |
+| Drive: brake and reverse | S | Left trigger |
+| Drive: steer | A and D | Left stick |
+| Drive: handbrake | Space | A |
+| Drive: aim a side arm | Right click | Left bumper |
+| Drive: fire | Left click | Right bumper |
 | Free the mouse | Esc (click to capture it again) | |
 
 On-screen prompts follow whichever device you touched last. In the shop, the
@@ -93,7 +99,7 @@ A city block dressed in free low-poly models, with animated characters and sound
   the cars: search their body or carry them off. Without the key the car
   then has to be hot-wired, which takes six seconds, or under three with a
   wiring kit. Being seen at any of it is vehicle theft, reported once per
-  car. Drive with W and S, steer with A and D (left stick on a controller),
+  car. Drive with W and S and steer with A and D, or with the triggers and the left stick,
   and press interact when stopped to get out. Stop on the purple CAR DROP
   bay outside the warehouse and press interact to sell the car for $900, or
   $630 with a smashed window. Hitting people at speed hurts or kills them.
@@ -151,6 +157,17 @@ Each district's main block is laid out by hand in `scripts/world/city_block.gd`;
 ## Upgrades
 
 The dealer also sells seven lasting upgrades, each with three levels costing $500, $1,200 and $2,500: Running (sprint speed), Toughness (health), Quick hands (job times), Low profile (how fast witnesses notice you), Strong back (loot carried), Driving (car speed) and Steady aim (hip-fire spread and reload time). They are saved with the game and listed on the loadout screen. The numbers are in `scripts/core/upgrades.gd`.
+
+## Driving
+
+A driven car pulls hard off the line and eases off toward its top speed, the
+steering calms down at highway speed, and the body leans in corners. The car
+carries its momentum: in a hard corner it slides a little before the tyres
+pull it back into line. Holding the handbrake lets the back end go, so the
+nose swings round faster while the car keeps sliding the way it was going.
+The camera view widens with speed. A side arm can be aimed and fired from the
+driver's seat; fists and heavy weapons cannot. The numbers are at the top of
+`scripts/vehicles/car.gd`.
 
 ## People and police
 

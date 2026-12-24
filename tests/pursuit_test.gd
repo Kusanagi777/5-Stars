@@ -100,9 +100,9 @@ func _run() -> void:
 	stolen.is_started = true
 	_player.set_physics_process(true)
 	stolen._on_door_used(_player)
-	Input.action_press("move_forward")
+	Input.action_press("accelerate")
 	await _physics_frames(240)
-	Input.action_release("move_forward")
+	Input.action_release("accelerate")
 	var past := (stolen.global_position - block_centre).dot(along)
 	_check(_player.vehicle == stolen and past < 0.0,
 		"a car driven at the roadblock does not get through (%.1f m short)" % -past)

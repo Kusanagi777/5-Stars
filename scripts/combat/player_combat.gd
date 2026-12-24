@@ -17,6 +17,10 @@ var drawn := &""
 var is_armed: bool:
 	get:
 		return drawn != &""
+## Only a side arm can be fired from the driver's seat.
+var can_fire_from_car: bool:
+	get:
+		return drawn != &"" and drawn in Loadout.side_arms
 var weapon_name: String:
 	get:
 		return _stats()["name"]
@@ -57,6 +61,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		draw(Loadout.heavy_hip)
 	elif event.is_action_pressed("holster"):
 		draw(&"")
+	elif _player.vehicle != null and event is InputEventJoypadButton and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+		pass  # At the wheel the bumpers aim and fire.
 	elif event.is_action_pressed("weapon_next"):
 		cycle(1)
 	elif event.is_action_pressed("weapon_previous"):
@@ -77,7 +83,7 @@ func _physics_process(delta: float) -> void:
 	var stray_click := (
 		Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	)
-	if Input.is_action_pressed("fire") and not stray_click:
+	if Input.is_action_pressed("drive_fire" if _player.vehicle != null else "fire") and not stray_click:
 		attack()
 
 
@@ -110,7 +116,9 @@ func cycle(step: int) -> void:
 
 ## Attacks with the drawn weapon if it is ready. Returns true if it fired.
 func attack() -> bool:
-	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null or _player.vehicle != null:
+	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null:
+		return false
+	if _player.vehicle != null and not can_fire_from_car:
 		return false
 	if is_reloading:
 		return false
@@ -134,17 +142,20 @@ func attack() -> bool:
 	if not _player.is_aiming:
 		direction = _stray(direction, stats.get("spread", 0.0) * Upgrades.less(&"steady_aim"))
 	var space := _player.get_world_3d().direct_space_state
+	var ignored: Array[RID] = [_player.get_rid()]
+	if _player.vehicle != null:
+		ignored.append(_player.vehicle.get_rid())  # Shots leave through the window.
 	var behind := _camera.global_position.distance_to(_pivot.global_position)
 	# Look well past the weapon's reach, so that with nothing under the
 	# crosshair the attack still goes straight ahead.
 	var sight_end := origin + direction * (behind + SIGHT_RANGE)
 	var sight := space.intersect_ray(PhysicsRayQueryParameters3D.create(
-		origin + direction * behind, sight_end, HIT_MASK, [_player.get_rid()]))
+		origin + direction * behind, sight_end, HIT_MASK, ignored))
 	var target: Vector3 = sight.get("position", sight_end)
 
 	var from := _player.get_aim_point()
 	var to := from + from.direction_to(target) * weapon_range
-	var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK, [_player.get_rid()])
+	var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK, ignored)
 	var hit := space.intersect_ray(query)
 	var victim := hit.get("collider") as Node
 	if is_armed:

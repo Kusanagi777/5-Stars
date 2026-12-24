@@ -41,6 +41,9 @@ const REACH_HEIGHT := 1.3
 const REACH_SLACK := 0.35
 ## How much further back the camera sits when driving.
 const DRIVING_CAMERA_DISTANCE := 1.7
+const DRIVING_AIM_DISTANCE := 0.75
+## Degrees the view widens by at full speed.
+const DRIVING_SPEED_FOV := 12.0
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.1
 const EYE_OFFSET := 0.3
@@ -64,10 +67,9 @@ var visibility: float:
 ## stray, and the player turns to face where the camera looks.
 var is_aiming: bool:
 	get:
-		return (
-			Input.is_action_pressed("aim") and combat.is_armed
-			and vehicle == null and carried == null and not is_stunned
-		)
+		if vehicle != null:
+			return Input.is_action_pressed("drive_aim") and combat.can_fire_from_car and not is_stunned
+		return Input.is_action_pressed("aim") and combat.is_armed and carried == null and not is_stunned
 ## The body slung over the player's shoulder, or null.
 var carried: Body
 ## The car the player is driving, or null.
@@ -346,6 +348,12 @@ func _update_camera(delta: float) -> void:
 	if vehicle != null:
 		distance *= DRIVING_CAMERA_DISTANCE
 		offset = 0.0
+		if is_aiming:
+			distance *= DRIVING_AIM_DISTANCE
+			fov = AIM_FOV
+		else:
+			# The view widens with speed.
+			fov += DRIVING_SPEED_FOV * clampf(absf(vehicle.speed) / Car.HIGHWAY_SPEED, 0.0, 1.0)
 	elif is_aiming:
 		distance = AIM_DISTANCE
 		offset = AIM_SHOULDER_OFFSET
