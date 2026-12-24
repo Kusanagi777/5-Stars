@@ -133,7 +133,20 @@ A city block dressed in free low-poly models, with animated characters and sound
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Next up is the backlog in the design doc: districts, bigger interiors, more vehicles and upgrades.
+Next up is the backlog in the design doc: bigger interiors, verticality, more vehicles, smarter AI and upgrades.
+
+## Districts
+
+The city is four blocks on a grid of streets, each a district with its own look and rules. The name of the one you are in shows under your cash.
+
+| District | What is there | Police and people | Heat from a reported crime |
+| --- | --- | --- | --- |
+| City Centre | Store, hideout, pawn shop, dealer, two houses | Two patrols, four pedestrians | Normal |
+| Maple Row | Five houses, three of them alarmed | One patrol, three pedestrians | 25% more |
+| Industrial Estate | Warehouses, alleys and dumpsters | No patrol, one pedestrian | 15% less |
+| The Slums | Two houses with no alarms, tenements | No patrol, four pedestrians | 30% less |
+
+Police cars find their way along the streets (`scripts/world/roads.gd`), and roadblocks go up on the streets nearest the player. District data is in `scripts/world/districts.gd`.
 
 ## Art and sound
 
@@ -156,5 +169,6 @@ Everything in `assets/` is CC0 (public domain); see `assets/CREDITS.md`. The cha
   `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm),
   `res://tests/driving_test.gd` (car theft, keys, driving, selling cars),
   `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks),
-  `res://tests/save_test.gd` (saving, loading, new game) and
-  `res://tests/security_test.gd` (cameras, security box, guard)
+  `res://tests/save_test.gd` (saving, loading, new game),
+  `res://tests/security_test.gd` (cameras, security box, guard) and
+  `res://tests/districts_test.gd` (the four districts, street routes)

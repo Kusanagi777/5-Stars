@@ -30,7 +30,7 @@ func _run() -> void:
 	await _physics_frames(10)
 
 	_check(heat.stars == 1, "the player starts at one star in public")
-	_check(get_nodes_in_group("civilians").size() == 9, "four pedestrians, a clerk, two residents and two car owners are spawned")
+	_check(get_nodes_in_group("civilians").size() == 27, "twelve pedestrians, a clerk, nine residents and five car owners are spawned")
 
 	# --- Heat rules, driven directly. ---
 	heat.report_crime(&"store_robbery", 9001)

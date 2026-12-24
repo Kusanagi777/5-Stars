@@ -1,6 +1,6 @@
 class_name PoliceCar
 extends Car
-## A police car. It drives round the ring road to the player's last known
+## A police car. It drives along the street grid to the player's last known
 ## position, chases and rams a car the player is driving, and when it gets
 ## close to a player who is on foot or has been stopped, its crew of two
 ## gets out to make the arrest. A police car can also be parked across the
@@ -12,14 +12,10 @@ const CORNER_SPEED := 7.0
 const DEPLOY_DISTANCE := 8.0
 ## How far the crew can see the player from inside the car.
 const SIGHT_RANGE := 45.0
-## Distance the car looks ahead along the ring road when following it.
+## Distance the car looks ahead along the roads when following them.
 const LOOKAHEAD := 9.0
 const RAM_SLOWDOWN := 0.5
 const CREW := 2
-## Half the side of the square the ring road's centre line makes.
-const RING_HALF := 35.0
-const RING_SIDE := RING_HALF * 2
-const RING_LENGTH := RING_SIDE * 4
 const COLOR_BODY := Color(0.9, 0.9, 0.92)
 
 var dispatch: PoliceDispatch
@@ -64,36 +60,6 @@ func _process(delta: float) -> void:
 		_siren.stop()
 
 
-## The point on the ring road's centre line `along` metres round it, going
-## east along the south side first.
-static func ring_point(along: float) -> Vector3:
-	var s := fposmod(along, RING_LENGTH)
-	var t := fmod(s, RING_SIDE) - RING_HALF
-	match int(s / RING_SIDE):
-		0: return Vector3(t, 0, RING_HALF)
-		1: return Vector3(RING_HALF, 0, -t)
-		2: return Vector3(-t, 0, -RING_HALF)
-		_: return Vector3(-RING_HALF, 0, t)
-
-
-## How far round the ring road the nearest point to `point` is.
-static func ring_position(point: Vector3) -> float:
-	var x := clampf(point.x, -RING_HALF, RING_HALF)
-	var z := clampf(point.z, -RING_HALF, RING_HALF)
-	var to_south := absf(point.z - RING_HALF)
-	var to_east := absf(point.x - RING_HALF)
-	var to_north := absf(point.z + RING_HALF)
-	var to_west := absf(point.x + RING_HALF)
-	var nearest := minf(minf(to_south, to_north), minf(to_east, to_west))
-	if nearest == to_south:
-		return x + RING_HALF
-	if nearest == to_east:
-		return RING_SIDE + RING_HALF - z
-	if nearest == to_north:
-		return RING_SIDE * 2 + RING_HALF - x
-	return RING_SIDE * 3 + z + RING_HALF
-
-
 func _physics_process(delta: float) -> void:
 	if is_roadblock:
 		return
@@ -118,16 +84,14 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# Drive straight at the target when it is close or in plain view down
-	# the road; otherwise follow the ring road round to it.
+	# the road; otherwise follow the streets round to it.
 	var aim := target
 	if distance > DEPLOY_DISTANCE * 1.5 and not _clear_run_to(target):
-		var here := ring_position(global_position)
-		var gap := wrapf(ring_position(target) - here, -RING_LENGTH / 2, RING_LENGTH / 2)
-		if absf(gap) < 4.0:
+		if Roads.distance(global_position, target) < 4.0:
 			# As near as the road goes: the crew continues on foot.
 			_deploy_crew()
 			return
-		aim = ring_point(here + signf(gap) * minf(absf(gap), LOOKAHEAD))
+		aim = Roads.ahead(global_position, target, LOOKAHEAD)
 
 	_drive_toward(aim, delta)
 

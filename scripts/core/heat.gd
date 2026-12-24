@@ -108,7 +108,9 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 		return false
 	_reported_ids[crime_id] = true
 	_quiet_time = 0.0
-	_set_heat(heat + CRIME_HEAT.get(crime, 0.0) * witness_heat_multiplier)
+	# Some districts shrug at a crime that would have another on the phone.
+	var district_heat: float = Districts.at(position)["heat"]
+	_set_heat(heat + CRIME_HEAT.get(crime, 0.0) * witness_heat_multiplier * district_heat)
 	crime_reported.emit(crime, position)
 	return true
 

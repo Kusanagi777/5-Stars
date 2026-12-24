@@ -102,7 +102,11 @@ func _run() -> void:
 	loadout.equip(&"shotgun")
 	player.global_position = officer.global_position - officer.global_basis.z * 5.0
 	await _physics_frames(120)
-	_check(is_equal_approx(heat.heat, 5.0), "an officer who sees a heavy weapon adds 5 heat (heat %.1f)" % heat.heat)
+	# The beat runs along the edge of Maple Row, where reports count for more.
+	var districts: Script = load("res://scripts/world/districts.gd")
+	var expected: float = 5.0 * districts.at(player.global_position)["heat"]
+	_check(is_equal_approx(heat.heat, expected),
+		"an officer who sees a heavy weapon adds 5 heat, scaled by the district (heat %.1f)" % heat.heat)
 
 	# --- The shop screen. ---
 	var hatch: Area3D = get_first_node_in_group("dealer_hatch")

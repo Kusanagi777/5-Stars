@@ -31,13 +31,13 @@ func _run() -> void:
 		extra.free()
 	_player = _main.get_node("Player")
 	var cars := get_nodes_in_group("cars")
-	_check(cars.size() == 4, "four cars are parked around the block")
+	_check(cars.size() == 11, "eleven cars are parked around the city")
 	var owners := 0
 	for civilian in get_nodes_in_group("civilians"):
 		if civilian.car_key != 0:
 			owners += 1
 		civilian.free()
-	_check(owners == 2, "two of the owners are standing by their cars")
+	_check(owners == 5, "five of the owners are standing by their cars")
 	for officer in get_nodes_in_group("officers"):
 		officer.free()
 	var dispatch: Node = get_first_node_in_group("police_dispatch")
