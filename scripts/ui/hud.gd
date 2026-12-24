@@ -20,10 +20,10 @@ var _car_tag: Label
 @onready var _crosshair: ColorRect = $Crosshair
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   F cover   Hold X weapon wheel   G drop"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   F cover   Hold X weapon wheel   G drop"
 const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   E get out"
 const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   D-pad left/right change weapon   X get out"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   RB cover   Hold LB weapon wheel   D-pad left/right change weapon"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   RB cover   Hold LB weapon wheel   D-pad left/right change weapon"
 
 ## True once the last thing the player touched was a controller.
 const HIT_MARKER_TIME := 0.25

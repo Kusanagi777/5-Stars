@@ -100,6 +100,24 @@ const SAFE_FALL_SPEED := 13.0
 ## Health lost for each metre a second over the safe speed.
 const FALL_DAMAGE := 8.0
 const CROUCH_HEIGHT := 1.1
+## Climbing whatever is in the way. Things between these heights can be
+## climbed: lower is a step, and the taller limit needs a jump at it.
+const CLIMB_MIN := 0.45
+const CLIMB_WALKING := 1.7
+const CLIMB_JUMPING := 2.5
+## How near the thing must be, and what counts as climbable: walls, crates
+## and furniture, and cars.
+const CLIMB_REACH := 0.9
+const CLIMB_MASK := 1 | 16
+## Seconds of pushing into a barrier before the player climbs it.
+const CLIMB_PUSH_TIME := 1.0
+## A barrier no taller and no deeper than this is vaulted at a run.
+const VAULT_HEIGHT := 1.25
+const VAULT_DEPTH := 1.3
+const VAULT_TIME := 0.45
+## Seconds a climb takes: a base, and more for each metre of height.
+const CLIMB_TIME := 0.35
+const CLIMB_TIME_PER_METRE := 0.3
 const EYE_OFFSET := 0.3
 const CROUCH_LERP_SPEED := 10.0
 
@@ -183,6 +201,17 @@ var _hold_time := 0.0
 var _interact_latched := false
 
 var _height := STAND_HEIGHT
+## True while the player is hauling themselves onto or over something.
+var is_mantling: bool:
+	get:
+		return _mantle_time > 0.0
+var _mantle_time := 0.0
+var _mantle_left := 0.0
+var _mantle_from := Vector3.ZERO
+var _mantle_to := Vector3.ZERO
+var _mantle_peak := 0.0
+var _mantle_exit := Vector3.ZERO
+var _push_time := 0.0
 
 @onready var _collision: CollisionShape3D = $CollisionShape3D
 @onready var _visual: Node3D = $Visual
@@ -363,6 +392,7 @@ func take_damage(amount: float) -> void:
 
 ## Back on their feet at full health, after being caught or shot down.
 func revive() -> void:
+	_mantle_time = 0.0
 	health = max_health
 	_stun_left = 0.0
 	velocity = Vector3.ZERO
@@ -381,6 +411,9 @@ func _physics_process(delta: float) -> void:
 		_steps.stop()
 		return
 	_update_carrying()
+	if is_mantling:
+		_update_mantle(delta)
+		return
 	_update_crouch(delta)
 	if not is_stunned:
 		_update_interaction(delta)
@@ -388,6 +421,9 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity += get_gravity() * delta
 	elif Input.is_action_just_pressed("jump") and not is_crouching and not is_stunned and carried == null:
+		# A jump beside something climbable is a climb onto it.
+		if _try_climb(facing, CLIMB_JUMPING, false):
+			return
 		velocity.y = jump_velocity
 		Sfx.play(&"jump", -8.0)
 		model.jump()
@@ -459,6 +495,8 @@ func _physics_process(delta: float) -> void:
 	model.rotation.z = _lean
 
 	is_climbing = _update_climbing(direction, delta)
+	if not is_climbing and _update_contextual_climb(direction, delta):
+		return
 	var fall_speed := -velocity.y
 	var was_on_floor := is_on_floor()
 	move_and_slide()
@@ -505,6 +543,145 @@ func _update_climbing(direction: Vector3, delta: float) -> bool:
 	var into := ladder.into_wall
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(-into.x, -into.z), turn_speed * delta)
 	return true
+
+
+## Climbing by context. Jumping into something catches its top; running
+## at a low barrier vaults it; pushing into anything climbable for a
+## second climbs it, over to the far side if it is thin. Returns true if a
+## climb has begun.
+func _update_contextual_climb(direction: Vector3, delta: float) -> bool:
+	if carried != null or is_stunned or in_cover or is_crouching or is_aiming:
+		_push_time = 0.0
+		return false
+	var pushing := not direction.is_zero_approx()
+	var toward := direction.normalized() if pushing else facing
+	if not is_on_floor():
+		# In the air and rising or just past the top: grab what is in front.
+		_push_time = 0.0
+		return velocity.y > -3.0 and _air_time < 0.7 and _try_climb(toward, CLIMB_JUMPING, false)
+	if not pushing:
+		_push_time = 0.0
+		return false
+	var ledge := _find_ledge(toward, CLIMB_WALKING)
+	if ledge.is_empty():
+		_push_time = 0.0
+		return false
+	if is_sprinting and ledge.has("far") and ledge.height <= VAULT_HEIGHT:
+		_start_mantle(ledge.far, ledge.top + 0.3, VAULT_TIME, toward * Vector2(velocity.x, velocity.z).length())
+		model.jump()
+		return true
+	_push_time += delta
+	if _push_time < CLIMB_PUSH_TIME:
+		return false
+	return _try_climb(toward, CLIMB_WALKING, true)
+
+
+## Starts a climb onto whatever is in front, if anything is. With `over`,
+## a thin barrier is crossed to the ground beyond it.
+func _try_climb(toward: Vector3, limit: float, over: bool) -> bool:
+	if carried != null or in_cover:
+		return false
+	var ledge := _find_ledge(toward, limit)
+	if ledge.is_empty():
+		return false
+	var time: float = CLIMB_TIME + ledge.height * CLIMB_TIME_PER_METRE
+	if over and ledge.has("far"):
+		_start_mantle(ledge.far, ledge.top + 0.25, time + 0.2, Vector3.ZERO)
+	else:
+		_start_mantle(ledge.on, ledge.top + 0.05, time, Vector3.ZERO)
+	model.reach()
+	return true
+
+
+## Looks for something climbable just ahead. Returns nothing, or its
+## `height` above the player's feet, the height of its `top`, the spot
+## `on` top to stand at and, if it is a thin barrier with ground beyond,
+## the spot on the `far` side.
+func _find_ledge(toward: Vector3, limit: float) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var feet := global_position
+	var front := {}
+	for height: float in [0.3, 0.8, 1.3]:
+		var from := feet + Vector3.UP * height
+		var query := PhysicsRayQueryParameters3D.create(from, from + toward * CLIMB_REACH, CLIMB_MASK, [get_rid()])
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() and absf((hit["normal"] as Vector3).y) < 0.3 and toward.dot(hit["normal"]) < -0.6:
+			front = hit
+			break
+	if front.is_empty():
+		return {}
+	var face: Vector3 = front["position"]
+	var into := -(front["normal"] as Vector3)
+	into.y = 0.0
+	into = into.normalized()
+	# Down onto it from above, a little way in from its face.
+	var over := Vector3(face.x, feet.y + limit + 0.1, face.z) + into * 0.12
+	var down := PhysicsRayQueryParameters3D.create(over, Vector3(over.x, feet.y + 0.1, over.z), CLIMB_MASK, [get_rid()])
+	var top := space.intersect_ray(down)
+	if top.is_empty() or (top["normal"] as Vector3).y < 0.7:
+		return {}
+	var top_y: float = (top["position"] as Vector3).y
+	var height := top_y - feet.y
+	# Starting inside it means the thing is taller than can be reached.
+	if height < CLIMB_MIN or height > limit or top_y > over.y - 0.05:
+		return {}
+	var on: Vector3 = top["position"]
+	# Room to stand on it, and nothing over the edge on the way up.
+	var head := PhysicsRayQueryParameters3D.create(on + Vector3.UP * 0.1, on + Vector3.UP * STAND_HEIGHT, CLIMB_MASK, [get_rid()])
+	var lift := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * 1.5, Vector3(feet.x, top_y + STAND_HEIGHT, feet.z), CLIMB_MASK, [get_rid()])
+	if not space.intersect_ray(head).is_empty() or not space.intersect_ray(lift).is_empty():
+		return {}
+	var ledge := {"height": height, "top": top_y, "on": on}
+	# Thin enough to go over? Look for lower ground just past it.
+	var past := Vector3(face.x, top_y + 0.5, face.z) + into * (VAULT_DEPTH + 0.5)
+	var across := PhysicsRayQueryParameters3D.create(Vector3(face.x, top_y + 0.5, face.z) - into * 0.2, past, CLIMB_MASK, [get_rid()])
+	if space.intersect_ray(across).is_empty():
+		var drop := PhysicsRayQueryParameters3D.create(past, past + Vector3.DOWN * (height + 2.0), CLIMB_MASK, [get_rid()])
+		var ground := space.intersect_ray(drop)
+		if not ground.is_empty() and (ground["position"] as Vector3).y < top_y - CLIMB_MIN * 0.8 and (ground["normal"] as Vector3).y > 0.7:
+			ledge["far"] = ground["position"]
+	if not ledge.has("far"):
+		# Deep enough to stand on: a good step in from the edge.
+		ledge["on"] = on + into * 0.3
+	return ledge
+
+
+func _start_mantle(to: Vector3, peak: float, time: float, exit: Vector3) -> void:
+	_mantle_from = global_position
+	_mantle_to = to + Vector3.UP * 0.02
+	_mantle_peak = maxf(peak, maxf(_mantle_from.y, _mantle_to.y))
+	_mantle_time = time
+	_mantle_left = time
+	_mantle_exit = exit
+	_push_time = 0.0
+	_sprint_latched = _sprint_latched and exit != Vector3.ZERO
+	velocity = Vector3.ZERO
+	var along := to - global_position
+	if Vector2(along.x, along.z).length() > 0.05:
+		_visual.rotation.y = atan2(-along.x, -along.z)
+	Sfx.play(&"jump", -8.0)
+
+
+## Carries the player along the climb: up to its high point first, then
+## across and down onto the landing spot.
+func _update_mantle(delta: float) -> void:
+	_mantle_left -= delta
+	var t := clampf(1.0 - _mantle_left / _mantle_time, 0.0, 1.0)
+	var flat := _mantle_from.lerp(_mantle_to, smoothstep(0.25, 1.0, t))
+	# Height: rise to the peak over the first part, settle over the last.
+	var rise := smoothstep(0.0, 0.6, t)
+	var settle := smoothstep(0.6, 1.0, t)
+	flat.y = lerpf(lerpf(_mantle_from.y, _mantle_peak, rise), _mantle_to.y, settle)
+	global_position = flat
+	is_climbing = true
+	_air_time = 0.0
+	if _mantle_left <= 0.0:
+		_mantle_time = 0.0
+		is_climbing = false
+		velocity = _mantle_exit
+	model.move(0.0, delta, false, false, false, false, true)
+	if _steps.playing:
+		_steps.stop()
 
 
 ## Keeps the animation and the footsteps in step with how the player moves.
