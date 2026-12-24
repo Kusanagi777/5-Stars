@@ -12,6 +12,11 @@ extends Node3D
 ## Buildings builds the empty shell of each room with the building. This
 ## only adds what goes inside, and only while the player is close, so the
 ## city's seven thousand rooms cost nothing until someone walks up to one.
+##
+## What goes inside is furniture (KayKit models where there is one, plain
+## boxes for the rest), the people who belong there, and, where the shell
+## has a second storey, the stair up to it and whatever the occupant keeps
+## above: shopkeepers live over the shop, firms keep a back office.
 
 const SIGN_RANGE := 70.0
 const FURNISH_RANGE := 45.0
@@ -38,6 +43,41 @@ const LIGHTS := {
 }
 ## What an occupant's cash is worth by how well off they are.
 const WEALTH_VALUE := [0.5, 1.0, 1.8, 3.0]
+
+const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
+const FURNITURE := "res://assets/furniture/%s.gltf"
+## The furniture models are drawn chunky; this brings them to life size.
+const MODEL_SCALE := Vector3(0.7, 0.7, 0.7)
+const STOOL_SCALE := Vector3(0.55, 0.85, 0.55)
+## Which way to turn a model so its front faces into the room from a wall.
+const FROM_FRONT := 0.0
+const FROM_BACK := PI
+const FROM_LEFT := PI / 2
+const FROM_RIGHT := -PI / 2
+## In a room with a stair, the furniture keeps this far clear of the stair
+## wall, by laying the room out as if it were that much narrower.
+const STAIR_CLEAR := 1.3
+const STAIR_STEPS := 16
+## A room at least this wide is split, with a partition this far to the
+## right of the middle of the door.
+const SPLIT_FROM := 9.2
+const SPLIT_AT := 2.0
+const PARTITION := 0.12
+## The doorway in a partition, from and to, measured from the front wall.
+const PARTITION_DOOR := Vector2(0.9, 2.1)
+const UPSTAIRS_WIDEST := 7.5
+const BLACK_SEAT := Color(0.1, 0.1, 0.12)
+const RUGS := ["rug_rectangle_A", "rug_rectangle_B", "rug_rectangle_stripes_A", "rug_rectangle_stripes_B", "rug_oval_A", "rug_oval_B"]
+const PICTURES := ["pictureframe_large_A", "pictureframe_large_B", "pictureframe_medium", "pictureframe_small_A"]
+const HOMELY := [FLAT, TEAHOUSE, PAWN_SHOP, OFFICE, TOWER_LOBBY, CLINIC, BANK]
+const STAFF_COLORS := {
+	CORNER_SHOP: Color(0.75, 0.3, 0.25), PHARMACY: Color(0.9, 0.9, 0.92), NOODLE_SHOP: Color(0.92, 0.9, 0.85),
+	TEAHOUSE: Color(0.3, 0.4, 0.3), MAHJONG_PARLOUR: Color(0.45, 0.4, 0.5), PAWN_SHOP: Color(0.3, 0.3, 0.35),
+	NET_CAFE: Color(0.2, 0.2, 0.25), WORKSHOP: Color(0.25, 0.3, 0.45), OFFICE: Color(0.8, 0.82, 0.88),
+	TOWER_LOBBY: Color(0.2, 0.22, 0.3), WAREHOUSE: Color(0.85, 0.55, 0.15), CLINIC: Color(0.95, 0.95, 0.97),
+	BANK: Color(0.15, 0.18, 0.3),
+}
+const PLAIN_CLOTHES := [Color(0.5, 0.45, 0.4), Color(0.35, 0.45, 0.55), Color(0.6, 0.35, 0.35), Color(0.4, 0.5, 0.4), Color(0.55, 0.5, 0.6)]
 
 const WOOD := Color(0.4, 0.28, 0.18)
 const DARK_WOOD := Color(0.24, 0.17, 0.12)
@@ -135,15 +175,33 @@ func _furnish(front: Dictionary) -> Node3D:
 	room.global_transform = Transform3D(Basis(front.along, Vector3.UP, inward), front.door + inward * Buildings.ROOM_INSET)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(front.id)
-	var plan := {"room": room, "half": front.width / 2 - 0.1, "depth": front.depth - 0.1, "rng": rng, "id": front.id,
-		"worth": WEALTH_VALUE[front.wealth], "wealth": front.wealth, "shop": front.occupant in SHOPS}
+	var upstairs: bool = front.storeys == 2
+	var wall_left: float = -front.width / 2
+	var wall_right: float = front.width / 2
+	var left := wall_left + (STAIR_CLEAR if upstairs else 0.0)
+	# A wide room is two rooms: the one the door opens on, and a side room
+	# through a partition.
+	var split: bool = front.width >= SPLIT_FROM
+	var right := SPLIT_AT if split else wall_right
+	# People stand in the world's own space, so the way they face does not
+	# pick up the turn of the room.
+	var people := Node3D.new()
+	people.name = "People"
+	people.top_level = true
+	room.add_child(people)
+	people.global_transform = Transform3D.IDENTITY
+	var plan := {"room": room, "root": room, "people": people, "half": 0.0, "depth": front.depth - 0.1,
+		"rng": rng, "id": front.id, "floor": "", "out": front.out, "occupant": front.occupant, "worth": WEALTH_VALUE[front.wealth],
+		"wealth": front.wealth, "shop": front.occupant in SHOPS}
+	var paint := Buildings.INTERIOR_WALLS[front.look % Buildings.INTERIOR_WALLS.size()]
 
+	_section(plan, front, "Ground", left, right, 0.0)
 	match front.occupant:
 		FLAT: _flat(plan)
 		CORNER_SHOP: _shop(plan, [RED, GOLD, Color(0.2, 0.5, 0.7), WHITE], "empty the till", 120)
 		PHARMACY: _shop(plan, [WHITE, Color(0.6, 0.85, 0.8), Color(0.9, 0.9, 0.95)], "empty the till", 160)
-		NOODLE_SHOP: _eatery(plan, WOOD, 4, "empty the cash drawer", 90)
-		TEAHOUSE: _eatery(plan, DARK_WOOD, 3, "empty the cash box", 110)
+		NOODLE_SHOP: _eatery(plan, "plastic", 4, "empty the cash drawer", 90)
+		TEAHOUSE: _eatery(plan, "chair_A_wood", 3, "empty the cash box", 110)
 		MAHJONG_PARLOUR: _mahjong(plan)
 		PAWN_SHOP: _pawn_shop(plan)
 		NET_CAFE: _net_cafe(plan)
@@ -154,16 +212,93 @@ func _furnish(front: Dictionary) -> Node3D:
 		CLINIC: _clinic(plan)
 		BANK: _bank(plan)
 	_scene(plan)
+	if front.occupant in HOMELY:
+		_pictures(plan)
 	if not front.tidy:
 		_mess(plan)
 
+	if split:
+		_partition(room, SPLIT_AT, front.depth, 0.0, paint, true)
+		_section(plan, front, "Side", SPLIT_AT + PARTITION, wall_right, 0.0)
+		plan.floor = "Side/"
+		match front.occupant:
+			FLAT: _kitchen(plan)
+			OFFICE, TOWER_LOBBY, CLINIC, BANK: _meeting_room(plan)
+			_: _store_room(plan)
+
+	if upstairs:
+		_stairs(room, front.width)
+		# Upstairs is one room of a liveable size; past that is next door's.
+		var end := minf(wall_right, left + UPSTAIRS_WIDEST)
+		if end < wall_right:
+			_partition(room, end, front.depth, Buildings.ROOM_HEIGHT, paint, false)
+		_section(plan, front, "Upstairs", left, end, Buildings.ROOM_HEIGHT)
+		plan.floor = "Up/"
+		plan.shop = false
+		match front.occupant:
+			FLAT: _bedrooms(plan)
+			OFFICE, TOWER_LOBBY, CLINIC, BANK: _back_office(plan)
+			WAREHOUSE, NET_CAFE, PAWN_SHOP: _stock_room(plan)
+			_: _home_above(plan)
+		if not front.tidy:
+			_mess(plan)
+	return room
+
+
+## Points the plan at one part of the room, between `left` and `right`
+## along the front wall and `up` above the ground floor, and lights it.
+## Whatever is placed next goes there, measured from the middle of it.
+func _section(plan: Dictionary, front: Dictionary, section_name: String, left: float, right: float, up: float) -> void:
+	var section := Node3D.new()
+	section.name = section_name
+	section.position = Vector3((left + right) / 2, up, 0)
+	plan.root.add_child(section)
+	plan.room = section
+	plan.half = (right - left) / 2 - 0.1
 	var light := OmniLight3D.new()
 	light.light_color = LIGHTS.get(front.occupant, Color(1.0, 0.95, 0.85))
-	light.light_energy = 2.6
-	light.omni_range = maxf(front.width, front.depth) * 0.9
-	light.position = Vector3(0, Buildings.ROOM_HEIGHT - 0.4, front.depth / 2)
-	room.add_child(light)
-	return room
+	light.light_energy = 3.2
+	light.omni_range = maxf(right - left, front.depth) * 1.1
+	light.omni_attenuation = 0.6
+	light.position = Vector3(0, Buildings.ROOM_HEIGHT - 0.5, front.depth / 2)
+	section.add_child(light)
+
+
+## A wall across the room from front to back at `x`, with a doorway near
+## the front if asked for.
+func _partition(room: Node3D, x: float, depth: float, up: float, paint: Color, doorway: bool) -> void:
+	var middle := x + PARTITION / 2
+	var height := Buildings.ROOM_HEIGHT
+	var start := 0.0
+	if doorway:
+		Greybox.box(room, "Partition", Vector3(middle, up + height / 2, PARTITION_DOOR.x / 2), Vector3(PARTITION, height, PARTITION_DOOR.x), paint)
+		Greybox.box(room, "Lintel", Vector3(middle, up + (height + Buildings.DOOR_HEIGHT) / 2, (PARTITION_DOOR.x + PARTITION_DOOR.y) / 2),
+			Vector3(PARTITION, height - Buildings.DOOR_HEIGHT, PARTITION_DOOR.y - PARTITION_DOOR.x), paint, false)
+		start = PARTITION_DOOR.y
+	Greybox.box(room, "Partition", Vector3(middle, up + height / 2, (start + depth) / 2), Vector3(PARTITION, height, depth - start), paint)
+
+
+## The stair up the left wall, to the hole Buildings left in the floor
+## above: a smooth ramp to walk on, with steps drawn over it and a rail
+## round the hole upstairs.
+func _stairs(room: Node3D, width: float) -> void:
+	var run := Buildings.STAIR_END - Buildings.STAIR_START
+	var rise := Buildings.ROOM_HEIGHT
+	var x := -width / 2 + Buildings.STAIR_WIDTH / 2
+	var slope := atan2(rise, run)
+	var ramp := Greybox.box(room, "Stair", Vector3.ZERO, Vector3(Buildings.STAIR_WIDTH, 0.2, Vector2(run, rise).length()), DARK_WOOD)
+	ramp.rotation.x = -slope
+	# Sunk by half its thickness, so its top meets both floors exactly.
+	ramp.position = Vector3(x, rise / 2, Buildings.STAIR_START + run / 2) - Vector3(0, cos(slope), -sin(slope)) * 0.1
+	for index in STAIR_STEPS:
+		var tread := run / STAIR_STEPS
+		var height := rise / STAIR_STEPS
+		Greybox.box(room, "Step", Vector3(x, height * (index + 0.5), Buildings.STAIR_START + tread * (index + 0.5)),
+			Vector3(Buildings.STAIR_WIDTH, height, tread), WOOD if index % 2 == 0 else WOOD.darkened(0.12), false)
+	var rail_x := -width / 2 + Buildings.STAIR_WIDTH + 0.04
+	var well := Buildings.STAIR_END - Buildings.STAIRWELL_START
+	Greybox.box(room, "Rail", Vector3(rail_x, rise + 0.5, Buildings.STAIRWELL_START + well / 2), Vector3(0.08, 1.0, well), DARK_WOOD)
+	Greybox.box(room, "RailEnd", Vector3(x, rise + 0.5, Buildings.STAIRWELL_START - 0.04), Vector3(Buildings.STAIR_WIDTH, 1.0, 0.08), DARK_WOOD)
 
 
 # --- Rooms by occupant. ---
@@ -171,16 +306,35 @@ func _furnish(front: Dictionary) -> Node3D:
 func _flat(plan: Dictionary) -> void:
 	var half: float = plan.half
 	var depth: float = plan.depth
-	_box(plan, "Bed", Vector3(-half + 1.0, 0.25, depth - 1.1), Vector3(1.9, 0.5, 2.1), FABRIC)
-	_box(plan, "Pillow", Vector3(-half + 1.0, 0.56, depth - 0.4), Vector3(1.2, 0.14, 0.45), WHITE, false)
+	var rich: bool = plan.wealth >= 2
+	var bed_width := 2.17 if rich else 1.12
+	_model(plan, "bed_double_A" if rich else "bed_single_B", Vector3(-half + bed_width / 2 + 0.05, 0, depth - 1.1), FROM_BACK)
 	_box(plan, "Wardrobe", Vector3(half - 0.35, 1.0, depth - 1.0), Vector3(0.6, 2.0, 1.6), DARK_WOOD)
-	_box(plan, "Sofa", Vector3(half - 0.5, 0.35, 1.8), Vector3(0.9, 0.7, 2.0), FABRIC.darkened(0.2))
-	_box(plan, "TvStand", Vector3(-half + 0.3, 0.3, 1.8), Vector3(0.45, 0.6, 1.4), WOOD)
-	_box(plan, "Tv", Vector3(-half + 0.3, 0.95, 1.8), Vector3(0.08, 0.6, 1.0), Color(0.05, 0.05, 0.06), false)
-	_table(plan, Vector3(0.6, 0, depth * 0.55), 2, WOOD)
+	var bedside := -half + bed_width + 0.5
+	if bedside < half - 1.1:
+		_model(plan, "cabinet_small", Vector3(bedside, 0, depth - 0.4), FROM_BACK)
+		_model(plan, "lamp_table", Vector3(bedside, 0.7, depth - 0.4), 0.0, MODEL_SCALE * 0.6, false)
+		if rich:
+			_loot(plan, "Jewellery", "take the jewellery box", Vector3(bedside, 0.78, depth - 0.65), GOLD, 1.5, 320, true)
+	_model(plan, "couch_pillows" if rich else "couch", Vector3(half - 0.6, 0, 2.3), FROM_RIGHT)
+	_model(plan, _pick(plan, RUGS), Vector3(half - 1.9, 0, 2.3), FROM_RIGHT, MODEL_SCALE, false)
+	_model(plan, "table_low", Vector3(half - 1.8, 0, 2.3), FROM_RIGHT, MODEL_SCALE * 0.8)
+	_model(plan, "cabinet_medium", Vector3(-half + 0.4, 0, 2.3), FROM_LEFT)
+	_box(plan, "Tv", Vector3(-half + 0.4, 1.05, 2.3), Vector3(0.08, 0.6, 1.0), Color(0.05, 0.05, 0.06), false)
+	_model(plan, "lamp_standing", Vector3(-half + 0.35, 0, 0.45), 0.0, MODEL_SCALE, false)
+	_prop(plan, Props.kettle(), Vector3(half - 1.8, 0.29, 2.6))
+	_prop(plan, Props.tea_cup(), Vector3(half - 1.8, 0.29, 2.1))
+	if plan.rng.randf() < 0.5:
+		_prop(plan, Props.boombox(), Vector3(-half + 0.4, 0.7, 3.0), FROM_LEFT)
+	if not rich:
+		_prop(plan, Props.water_can(), Vector3(-half + 0.3, 0, 1.2))
+	else:
+		_prop(plan, Props.plant(1.2), Vector3(half - 0.35, 0, 0.9))
+	if depth >= 8.0:
+		_table(plan, Vector3(0.2, 0, depth * 0.55), 2, "chair_A_wood")
 	_loot(plan, "Savings", "take the savings tin", Vector3(half - 0.35, 2.08, depth - 1.0), CASH, 2.0, 140, false)
-	if plan.wealth >= 2:
-		_loot(plan, "Jewellery", "take the jewellery box", Vector3(-half + 1.9, 0.62, depth - 0.5), GOLD, 1.5, 320, true)
+	if plan.rng.randf() < 0.5:
+		_person(plan, "Resident", [Vector3(-0.2, 0, minf(depth - 2.6, 4.0)), Vector3(0.0, 0, 1.2)], 7.0, _pick(plan, PLAIN_CLOTHES), true)
 
 
 func _shop(plan: Dictionary, stock: Array, prompt: String, till: int) -> void:
@@ -194,24 +348,36 @@ func _shop(plan: Dictionary, stock: Array, prompt: String, till: int) -> void:
 	if half > 2.6:
 		_shelf(plan, Vector3(0, 0, depth * 0.45), stock, false)
 	_box(plan, "Counter", Vector3(0, 0.5, depth - 1.3), Vector3(minf(half * 1.4, 3.6), 1.0, 0.6), WOOD)
+	_prop(plan, Props.plastic_chair(Props.CREAM), Vector3(-0.6, 0, depth - 0.45), FROM_BACK)
 	_loot(plan, "Till", prompt, Vector3(0.4, 1.1, depth - 1.3), STEEL, 3.0, till, false)
+	_person(plan, "Keeper", [Vector3(0.3, 0, depth - 0.6)], 5.0, STAFF_COLORS[plan.occupant], false)
 
 
-func _eatery(plan: Dictionary, wood: Color, tables: int, prompt: String, till: int) -> void:
+func _eatery(plan: Dictionary, seat: String, tables: int, prompt: String, till: int) -> void:
 	var half: float = plan.half
 	var depth: float = plan.depth
 	var placed := 0
-	var z := 1.6
-	while z < depth - 2.6 and placed < tables * 2:
+	var z := 1.7
+	while z < depth - 2.7 and placed < tables * 2:
 		for side: float in [-1.0, 1.0]:
-			_table(plan, Vector3(side * (half - 1.1), 0, z), 4, wood)
+			_table(plan, Vector3(side * (half - 1.15), 0, z), 4, seat)
 			placed += 1
-		z += 2.2
-	_box(plan, "Kitchen", Vector3(0, 0.5, depth - 1.5), Vector3(half * 2 - 0.4, 1.0, 0.6), STEEL)
-	_box(plan, "Stove", Vector3(-half + 0.8, 0.5, depth - 0.45), Vector3(1.2, 1.0, 0.7), Color(0.2, 0.2, 0.22))
-	_box(plan, "Pot", Vector3(-half + 0.8, 1.12, depth - 0.45), Vector3(0.5, 0.25, 0.5), STEEL.darkened(0.3), false)
+		z += 2.3
+	_box(plan, "Kitchen", Vector3(0, 0.5, depth - 1.6), Vector3(half * 2 - 0.4, 1.0, 0.6), STEEL)
+	_box(plan, "Stove", Vector3(-half + 0.8, 0.5, depth - 0.4), Vector3(1.2, 1.0, 0.6), Color(0.2, 0.2, 0.22))
+	_box(plan, "Pot", Vector3(-half + 0.8, 1.12, depth - 0.4), Vector3(0.5, 0.25, 0.5), STEEL.darkened(0.3), false)
 	_box(plan, "Menu", Vector3(0, 2.3, depth - 0.02), Vector3(half * 1.2, 0.6, 0.04), RED, false)
-	_loot(plan, "Till", prompt, Vector3(half - 0.8, 1.1, depth - 1.5), STEEL, 3.0, till, false)
+	_prop(plan, Props.kettle(), Vector3(0.3, 1.0, depth - 1.6))
+	if seat == "plastic":
+		_prop(plan, Props.grill(), Vector3(half - 0.6, 0, depth - 0.45))
+		_prop(plan, Props.water_can(), Vector3(half - 1.5, 0, depth - 0.3))
+	else:
+		_prop(plan, Props.chess_set(), Vector3(half - 1.15, 0.75, 1.7))
+		_prop(plan, Props.tea_cup(), Vector3(-half + 1.15, 0.75, 1.9))
+		_prop(plan, Props.plant(1.1), Vector3(-half + 0.3, 0, 0.4))
+	_loot(plan, "Till", prompt, Vector3(half - 0.8, 1.1, depth - 1.6), STEEL, 3.0, till, false)
+	_person(plan, "Cook", [Vector3(0.6, 0, depth - 0.75)], 5.0, STAFF_COLORS[plan.occupant], false)
+	_person(plan, "Customer", [Vector3(0, 0, depth - 2.6), Vector3(0, 0, 1.3)], 9.0, _pick(plan, PLAIN_CLOTHES), true)
 
 
 func _mahjong(plan: Dictionary) -> void:
@@ -219,15 +385,21 @@ func _mahjong(plan: Dictionary) -> void:
 	var depth: float = plan.depth
 	var z := 1.9
 	var number := 0
+	var wide := half > 2.4
 	while z < depth - 1.4:
-		for side: float in ([-1.0, 1.0] if half > 2.4 else [0.0]):
+		for side: float in ([-1.0, 1.0] if wide else [0.0]):
 			var at := Vector3(side * (half - 1.3), 0, z)
-			_table(plan, at, 4, GREEN_FELT)
+			_table(plan, at, 4, "chair_B_wood", GREEN_FELT)
 			if number % 2 == 0:
 				_loot(plan, "Pot%d" % number, "sweep up the stakes", at + Vector3(0, 0.82, 0), CASH, 1.0, 60, false)
 			number += 1
 		z += 2.4
 	_box(plan, "TeaUrn", Vector3(half - 0.4, 0.5, 0.6), Vector3(0.5, 1.0, 0.5), STEEL)
+	if wide:
+		# Onlookers in the aisle, as at any game worth watching.
+		_person(plan, "Onlooker", [Vector3(0, 0, 1.9)], 5.0, STAFF_COLORS[plan.occupant], true)
+		if depth > 6.0:
+			_person(plan, "Onlooker", [Vector3(0.1, 0, 4.3), Vector3(-0.1, 0, 3.2)], 12.0, _pick(plan, PLAIN_CLOTHES), true)
 
 
 func _pawn_shop(plan: Dictionary) -> void:
@@ -235,12 +407,14 @@ func _pawn_shop(plan: Dictionary) -> void:
 	var depth: float = plan.depth
 	for side: float in [-1.0, 1.0]:
 		_box(plan, "Case", Vector3(side * (half - 0.4), 0.5, depth * 0.4), Vector3(0.7, 1.0, depth * 0.45), Color(0.3, 0.35, 0.4))
+		_model(plan, "shelf_B_large_decorated", Vector3(side * (half - 0.02), 1.7, depth * 0.4), FROM_LEFT if side < 0 else FROM_RIGHT, MODEL_SCALE, false)
 	_loot(plan, "Watches", "clear out the watch case", Vector3(-half + 0.4, 1.08, depth * 0.4), GOLD, 4.0, 450, true)
 	_loot(plan, "Phones", "clear out the phone case", Vector3(half - 0.4, 1.08, depth * 0.4), SCREEN, 4.0, 300, true)
 	_box(plan, "Counter", Vector3(0, 0.55, depth - 1.6), Vector3(half * 2 - 0.2, 1.1, 0.5), DARK_WOOD)
 	_box(plan, "Grille", Vector3(0, 1.9, depth - 1.6), Vector3(half * 2 - 0.2, 1.4, 0.06), STEEL.darkened(0.4), false)
 	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
 	_loot(plan, "SafeCash", "crack the safe", Vector3(half - 0.5, 1.05, depth - 0.5), GOLD, 9.0, 1200, false)
+	_person(plan, "Broker", [Vector3(-0.3, 0, depth - 0.7)], 5.0, STAFF_COLORS[plan.occupant], false)
 
 
 func _net_cafe(plan: Dictionary) -> void:
@@ -252,11 +426,13 @@ func _net_cafe(plan: Dictionary) -> void:
 			var x := side * (half - 0.45)
 			_box(plan, "Desk", Vector3(x, 0.38, z), Vector3(0.7, 0.76, 1.1), Color(0.15, 0.15, 0.17))
 			_box(plan, "Monitor", Vector3(x + side * 0.15, 1.0, z), Vector3(0.06, 0.4, 0.65), SCREEN, false)
-			_box(plan, "Chair", Vector3(x - side * 0.75, 0.3, z), Vector3(0.5, 0.6, 0.5), Color(0.1, 0.1, 0.12))
+			_prop(plan, Props.office_chair(BLACK_SEAT), Vector3(x - side * 0.8, 0, z), FROM_LEFT if side > 0 else FROM_RIGHT)
 		z += 1.5
-	_box(plan, "Counter", Vector3(0, 0.5, 0.9 if half < 2.5 else depth - 0.5), Vector3(1.4, 1.0, 0.5), Color(0.15, 0.15, 0.17))
-	_loot(plan, "Takings", "empty the takings jar", Vector3(0.3, 1.08, 0.9 if half < 2.5 else depth - 0.5), CASH, 2.5, 100, false)
+	var counter_z := 0.9 if half < 2.5 else depth - 0.5
+	_box(plan, "Counter", Vector3(0, 0.5, counter_z), Vector3(1.4, 1.0, 0.5), Color(0.15, 0.15, 0.17))
+	_loot(plan, "Takings", "empty the takings jar", Vector3(0.3, 1.08, counter_z), CASH, 2.5, 100, false)
 	_loot(plan, "Laptop", "take a gaming laptop", Vector3(-half + 0.45, 0.84, depth - 1.0), Color(0.1, 0.1, 0.1), 2.0, 280, true)
+	_person(plan, "Attendant", [Vector3(0, 0, depth * 0.5), Vector3(0, 0, 1.8)], 10.0, STAFF_COLORS[plan.occupant], false)
 
 
 func _workshop(plan: Dictionary) -> void:
@@ -264,11 +440,16 @@ func _workshop(plan: Dictionary) -> void:
 	var depth: float = plan.depth
 	_box(plan, "Bench", Vector3(-half + 0.45, 0.45, depth / 2), Vector3(0.8, 0.9, depth - 2.0), WOOD)
 	_box(plan, "Vice", Vector3(-half + 0.45, 1.0, depth / 2 - 0.8), Vector3(0.25, 0.2, 0.3), STEEL, false)
-	_box(plan, "Scooter", Vector3(0.4, 0.45, depth * 0.55), Vector3(0.5, 0.9, 1.6), RED)
+	_box(plan, "Scooter", Vector3(0.6, 0.45, depth * 0.55), Vector3(0.5, 0.9, 1.6), RED)
 	_crates(plan, Vector3(half - 0.6, 0, depth - 0.7), 3)
 	_box(plan, "ToolBoard", Vector3(0, 1.6, depth - 0.03), Vector3(half * 1.3, 1.0, 0.05), DARK_WOOD, false)
+	_prop(plan, Props.plastic_chair(Props.CREAM), Vector3(half - 0.5, 0, 1.6), FROM_RIGHT)
+	_prop(plan, Props.boombox(Color(0.2, 0.2, 0.22)), Vector3(-half + 0.45, 0.9, depth / 2 - 1.6), FROM_LEFT)
+	for index in 2:
+		_prop(plan, Props.water_can(), Vector3(half - 0.4, 0, 2.6 + index * 0.4), 0.3 * index)
 	_loot(plan, "Tools", "take the power tools", Vector3(-half + 0.45, 1.02, depth / 2 + 0.6), Color(0.9, 0.6, 0.1), 2.5, 220, true)
 	_loot(plan, "CashTin", "take the cash tin", Vector3(-half + 0.45, 1.0, 1.4), CASH, 2.0, 80, false)
+	_person(plan, "Mechanic", [Vector3(-half + 1.35, 0, depth / 2), Vector3(-half + 1.35, 0, 2.0)], 8.0, STAFF_COLORS[plan.occupant], false)
 
 
 func _office(plan: Dictionary) -> void:
@@ -279,27 +460,35 @@ func _office(plan: Dictionary) -> void:
 	while z < depth - 1.2:
 		for side: float in [-1.0, 1.0]:
 			var x := side * (half - 0.9)
-			_box(plan, "Desk", Vector3(x, 0.38, z), Vector3(1.5, 0.76, 0.75), WOOD)
-			_box(plan, "Chair", Vector3(x, 0.3, z + 0.75), Vector3(0.5, 0.6, 0.5), Color(0.1, 0.1, 0.12))
+			_model(plan, "table_small", Vector3(x, 0, z), 0.0, Vector3(1.5, 0.76, 0.75))
+			_prop(plan, Props.office_chair(), Vector3(x, 0, z + 0.8), FROM_BACK)
 			if number % 3 == 0:
 				_loot(plan, "Laptop%d" % number, "take the laptop", Vector3(x, 0.84, z), Color(0.6, 0.6, 0.62), 2.0, 350, true)
+			elif number % 3 == 1:
+				_model(plan, "book_set", Vector3(x + 0.4, 0.94, z), 0.0, MODEL_SCALE, false)
 			number += 1
 		z += 2.3
-	_box(plan, "Cabinet", Vector3(0, 0.7, depth - 0.3), Vector3(1.8, 1.4, 0.5), STEEL)
-	_loot(plan, "PettyCash", "take the petty cash", Vector3(0.5, 1.48, depth - 0.3), CASH, 2.0, 200, false)
+	_model(plan, "cabinet_medium_decorated", Vector3(0, 0, depth - 0.4), FROM_BACK)
+	_loot(plan, "PettyCash", "take the petty cash", Vector3(0.9, 0.2, depth - 0.4), CASH, 2.0, 200, false)
+	_prop(plan, Props.plant(1.3), Vector3(half - 0.4, 0, depth - 0.4))
+	_person(plan, "Clerk", [Vector3(0, 0, 2.0), Vector3(0, 0, depth - 1.4)], 9.0, STAFF_COLORS[plan.occupant], true)
 
 
 func _lobby(plan: Dictionary) -> void:
 	var half: float = plan.half
 	var depth: float = plan.depth
 	_box(plan, "Reception", Vector3(half - 1.3, 0.55, depth * 0.45), Vector3(0.6, 1.1, 2.4), DARK_WOOD if plan.wealth >= 2 else WOOD)
-	_box(plan, "Sofa", Vector3(-half + 0.5, 0.35, depth * 0.35), Vector3(0.9, 0.7, 2.2), FABRIC)
-	_box(plan, "Plant", Vector3(-half + 0.4, 0.6, 0.5), Vector3(0.4, 1.2, 0.4), Color(0.2, 0.45, 0.25))
+	_model(plan, "couch", Vector3(-half + 0.6, 0, depth * 0.35), FROM_LEFT)
+	_prop(plan, Props.plant(1.4), Vector3(-half + 0.4, 0, 0.5))
+	if plan.wealth >= 2:
+		_model(plan, _pick(plan, RUGS), Vector3(0, 0, depth * 0.35), FROM_LEFT, MODEL_SCALE * 1.2, false)
+		_model(plan, "lamp_standing", Vector3(-half + 0.4, 0, depth * 0.35 + 1.5), 0.0, MODEL_SCALE, false)
 	_box(plan, "Mailboxes", Vector3(-half + 0.12, 1.3, depth - 1.6), Vector3(0.2, 1.0, 2.0), STEEL, false)
 	for side: float in [-0.9, 0.9]:
 		_box(plan, "LiftDoor", Vector3(side, 1.1, depth - 0.03), Vector3(1.2, 2.2, 0.05), STEEL.darkened(0.15), false)
 	_loot(plan, "Parcels", "take the parcels", Vector3(half - 1.3, 1.25, depth * 0.45 + 0.7), CARDBOARD, 2.0, 160, true)
 	_loot(plan, "KeyCard", "pocket the desk float", Vector3(half - 1.3, 1.16, depth * 0.45 - 0.6), CASH, 1.5, 90, false)
+	_person(plan, "Concierge", [Vector3(half - 0.45, 0, depth * 0.45)], 5.0, STAFF_COLORS[plan.occupant], false)
 
 
 func _warehouse(plan: Dictionary) -> void:
@@ -310,10 +499,11 @@ func _warehouse(plan: Dictionary) -> void:
 		for side: float in [-1.0, 1.0]:
 			_crates(plan, Vector3(side * (half - 0.7), 0, z), 2 + plan.rng.randi() % 3)
 		z += 2.0
-	_box(plan, "Desk", Vector3(0.9, 0.38, 0.8), Vector3(1.2, 0.76, 0.6), STEEL)
+	_model(plan, "table_small", Vector3(0.9, 0, 0.8), 0.0, Vector3(1.2, 0.76, 0.6))
 	_loot(plan, "Manifest", "take the cash box", Vector3(0.9, 0.84, 0.8), CASH, 2.0, 150, false)
 	_loot(plan, "Goods", "take a crate of electronics", Vector3(0, 0.35, depth - 0.8), CARDBOARD.lightened(0.15), 4.0, 500, true)
 	_box(plan, "GoodsCrate", Vector3(0, 0.0, depth - 0.8), Vector3(0.9, 0.3, 0.9), CARDBOARD.darkened(0.2))
+	_person(plan, "Storeman", [Vector3(0, 0, depth - 2.0), Vector3(0, 0, 2.0)], 12.0, STAFF_COLORS[plan.occupant], true)
 
 
 func _clinic(plan: Dictionary) -> void:
@@ -321,12 +511,14 @@ func _clinic(plan: Dictionary) -> void:
 	var depth: float = plan.depth
 	_box(plan, "Reception", Vector3(half - 1.0, 0.5, 1.8), Vector3(1.6, 1.0, 0.6), WHITE)
 	for index in 3:
-		_box(plan, "Seat%d" % index, Vector3(-half + 0.4, 0.25, 1.2 + index * 0.7), Vector3(0.5, 0.5, 0.55), Color(0.3, 0.55, 0.6))
+		_model(plan, "chair_A", Vector3(-half + 0.4, 0, 1.2 + index * 0.7), FROM_LEFT, MODEL_SCALE, false)
 	_box(plan, "Screen", Vector3(0, 1.0, depth * 0.55), Vector3(half * 1.2, 2.0, 0.06), Color(0.75, 0.85, 0.85))
-	_box(plan, "ExamBed", Vector3(-half + 1.0, 0.4, depth - 1.0), Vector3(1.9, 0.8, 0.8), WHITE)
+	_model(plan, "bed_single_A", Vector3(-half + 0.65, 0, depth - 1.1), FROM_BACK)
 	_box(plan, "Cabinet", Vector3(half - 0.35, 0.9, depth - 0.8), Vector3(0.5, 1.8, 1.2), WHITE.darkened(0.1))
 	_loot(plan, "Medicine", "empty the medicine cabinet", Vector3(half - 0.75, 1.2, depth - 0.8), Color(0.9, 0.5, 0.2), 4.0, 380, true)
 	_loot(plan, "Till", "take the day's fees", Vector3(half - 1.0, 1.08, 1.8), CASH, 2.5, 130, false)
+	_person(plan, "Doctor", [Vector3(half - 1.0, 0, 2.6)], 5.0, STAFF_COLORS[plan.occupant], false)
+	_person(plan, "Patient", [Vector3(-half + 1.2, 0, 1.9)], 5.0, _pick(plan, PLAIN_CLOTHES), true)
 
 
 func _bank(plan: Dictionary) -> void:
@@ -336,10 +528,127 @@ func _bank(plan: Dictionary) -> void:
 	_box(plan, "Glass", Vector3(0, 1.9, depth * 0.55), Vector3(half * 2 - 0.2, 1.4, 0.05), Color(0.6, 0.8, 0.85, 0.35), false)
 	for side: float in [-1.0, 1.0]:
 		_box(plan, "Rope", Vector3(side * 1.2, 0.5, depth * 0.3), Vector3(0.08, 1.0, 1.6), GOLD)
+	if half > 3.0:
+		_model(plan, "armchair", Vector3(-half + 0.6, 0, depth * 0.3), FROM_LEFT)
+		_model(plan, "cactus_medium_A", Vector3(half - 0.45, 0, depth * 0.3), 0.0, MODEL_SCALE * 1.4, false)
 	_box(plan, "Vault", Vector3(0, 1.1, depth - 0.3), Vector3(1.8, 2.2, 0.5), STEEL.darkened(0.3))
 	_box(plan, "VaultWheel", Vector3(0, 1.2, depth - 0.6), Vector3(0.6, 0.6, 0.1), GOLD, false)
 	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 600, false)
 	_loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, 14.0, 4000, false)
+	_person(plan, "Teller", [Vector3(half * 0.4, 0, depth * 0.55 + 0.9)], 5.0, STAFF_COLORS[plan.occupant], false)
+	_person(plan, "Customer", [Vector3(0, 0, depth * 0.55 - 1.0), Vector3(0, 0, 1.2)], 10.0, _pick(plan, PLAIN_CLOTHES), true)
+
+
+# --- Upstairs. Everything stands along the right and back walls, so the
+# --- way from the top of the stair into the room stays clear.
+
+## Over a shop: where the people who run it live.
+func _home_above(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	_model(plan, "bed_double_B", Vector3(half - 1.15, 0, depth - 1.1), FROM_BACK)
+	_model(plan, "cabinet_small_decorated", Vector3(half - 2.75, 0, depth - 0.4), FROM_BACK)
+	_model(plan, "armchair_pillows", Vector3(half - 0.6, 0, 2.6), FROM_RIGHT)
+	_model(plan, _pick(plan, RUGS), Vector3(half - 1.9, 0, 2.6), FROM_RIGHT, MODEL_SCALE, false)
+	_model(plan, "cabinet_medium_decorated", Vector3(half - 1.0, 0, 0.4), FROM_FRONT)
+	_model(plan, "lamp_standing", Vector3(half - 0.35, 0, 1.4), 0.0, MODEL_SCALE, false)
+	_model(plan, _pick(plan, PICTURES), Vector3(half * 0.3, 1.7, depth - 0.03), FROM_BACK, MODEL_SCALE, false)
+	# The shop's real money is kept up here, not in the till.
+	_loot(plan, "Savings", "take the family savings", Vector3(half - 2.75, 0.82, depth - 0.6), CASH, 3.0, 420, false)
+	if plan.wealth >= 1:
+		_loot(plan, "Heirloom", "take the jade bracelet", Vector3(half - 1.0, 0.82, 0.4), Color(0.3, 0.7, 0.5), 2.0, 380, true)
+
+
+## Over a flat: the bedrooms.
+func _bedrooms(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	_model(plan, "bed_double_A", Vector3(half - 1.15, 0, depth - 1.1), FROM_BACK)
+	_model(plan, "bed_single_A", Vector3(half - 1.1, 0, 0.65), FROM_RIGHT)
+	_model(plan, "cabinet_small", Vector3(half - 2.75, 0, depth - 0.4), FROM_BACK)
+	_box(plan, "Wardrobe", Vector3(half - 0.35, 1.0, depth * 0.5), Vector3(0.6, 2.0, 1.4), DARK_WOOD)
+	_model(plan, _pick(plan, RUGS), Vector3(half - 2.0, 0, depth * 0.5), FROM_RIGHT, MODEL_SCALE, false)
+	_model(plan, "pictureframe_standing_A", Vector3(half - 2.75, 0.7, depth - 0.4), FROM_BACK, MODEL_SCALE, false)
+	_loot(plan, "Watch", "take the watch", Vector3(half - 2.55, 0.74, depth - 0.6), GOLD, 1.5, 260, true)
+	_loot(plan, "Envelope", "take the envelope of cash", Vector3(half - 0.35, 2.08, depth * 0.5), CASH, 2.0, 180, false)
+
+
+## Over an office, a clinic or a bank: where the boss sits and the books
+## and the safe are kept.
+func _back_office(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	_model(plan, "table_small", Vector3(half - 1.6, 0, depth - 1.7), 0.0, Vector3(1.8, 0.76, 0.85))
+	_prop(plan, Props.office_chair(BLACK_SEAT), Vector3(half - 1.6, 0, depth - 0.8), FROM_BACK)
+	_model(plan, "chair_B", Vector3(half - 1.6, 0, depth - 2.7), FROM_FRONT, MODEL_SCALE, false)
+	_model(plan, "cabinet_medium_decorated", Vector3(half - 0.4, 0, 2.2), FROM_RIGHT)
+	_model(plan, "couch", Vector3(half - 1.4, 0, 0.6), FROM_FRONT)
+	_model(plan, _pick(plan, PICTURES), Vector3(half - 1.6, 1.8, depth - 0.03), FROM_BACK, MODEL_SCALE, false)
+	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
+	_loot(plan, "SafeCash", "crack the office safe", Vector3(half - 0.5, 1.05, depth - 0.5), GOLD, 8.0, 900, false)
+	_loot(plan, "Laptop", "take the boss's laptop", Vector3(half - 1.6, 0.84, depth - 1.7), Color(0.6, 0.6, 0.62), 2.0, 400, true)
+
+
+## Over a warehouse, a pawn shop or a net cafe: the stock nobody is meant
+## to see.
+func _stock_room(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	var z := 0.8
+	while z < depth - 0.6:
+		_crates(plan, Vector3(half - 0.7, 0, z), 2 + plan.rng.randi() % 3)
+		z += 1.6
+	_crates(plan, Vector3(half - 2.2, 0, depth - 0.7), 2)
+	_model(plan, "table_small", Vector3(half - 2.3, 0, 1.0), 0.0, Vector3(1.2, 0.76, 0.7))
+	_loot(plan, "Ledger", "take the cash from the ledger", Vector3(half - 2.3, 0.84, 1.0), CASH, 2.0, 220, false)
+	_loot(plan, "Stock", "take the boxed phones", Vector3(half - 2.2, 0.2, depth - 1.7), CARDBOARD.lightened(0.15), 4.0, 650, true)
+
+
+# --- Side rooms, through the partition of a wide room. The doorway is at
+# --- the front of the left wall, so that corner stays clear.
+
+## Behind a shop: the stock, and where the staff sit down.
+func _store_room(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	var z := 0.8
+	while z < depth - 0.6:
+		_crates(plan, Vector3(half - 0.6, 0, z), 1 + plan.rng.randi() % 3)
+		z += 1.5
+	_crates(plan, Vector3(-half + 0.6, 0, depth - 0.7), 2)
+	_prop(plan, Props.plastic_chair(Props.CREAM), Vector3(-half + 0.5, 0, 3.2), FROM_LEFT)
+	_prop(plan, Props.water_can(), Vector3(-half + 0.4, 0, 4.0))
+	_prop(plan, Props.boombox(), Vector3(-half + 0.6, 0, depth - 1.6), FROM_LEFT)
+	_loot(plan, "Stock", "take a box of stock", Vector3(half - 1.4, 0.1, depth - 0.6), CARDBOARD.lightened(0.15), 3.0, 240, true)
+
+
+## Beside a flat's main room: the kitchen.
+func _kitchen(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	_box(plan, "Worktop", Vector3(half - 0.3, 0.45, depth / 2 + 0.4), Vector3(0.6, 0.9, depth - 1.6), WHITE.darkened(0.1))
+	_box(plan, "Hob", Vector3(half - 0.3, 0.92, depth / 2), Vector3(0.5, 0.04, 0.7), Color(0.12, 0.12, 0.13), false)
+	_box(plan, "Fridge", Vector3(half - 0.35, 0.9, 0.5), Vector3(0.65, 1.8, 0.7), WHITE)
+	_prop(plan, Props.kettle(), Vector3(half - 0.3, 0.9, depth / 2 + 1.0))
+	_prop(plan, Props.tea_cup(), Vector3(half - 0.3, 0.9, depth / 2 + 1.5))
+	_table(plan, Vector3(-half + 1.0, 0, depth - 1.3), 2, "chair_stool_wood")
+	_prop(plan, Props.water_can(), Vector3(-half + 0.3, 0, depth - 0.3))
+	_loot(plan, "Housekeeping", "take the housekeeping money", Vector3(half - 0.35, 1.84, 0.5), CASH, 1.5, 70, false)
+
+
+## Beside an office or a waiting room: where the meetings happen.
+func _meeting_room(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	var z := depth / 2 + 0.5
+	_model(plan, "table_medium_long", Vector3(0, 0, z), FROM_LEFT, Vector3(0.8, 0.74, 0.5))
+	for side: float in [-1.0, 1.0]:
+		for along: float in [-0.7, 0.7]:
+			_prop(plan, Props.office_chair(), Vector3(side * 0.85, 0, z + along), FROM_LEFT if side > 0 else FROM_RIGHT)
+	_prop(plan, Props.plant(1.3), Vector3(half - 0.35, 0, 0.4))
+	_model(plan, _pick(plan, PICTURES), Vector3(0, 1.7, depth - 0.03), FROM_BACK, MODEL_SCALE, false)
+	_prop(plan, Props.tea_cup(), Vector3(0, 0.75, z - 0.4))
+	_loot(plan, "Projector", "take the projector", Vector3(0, 0.8, z + 0.5), Color(0.85, 0.85, 0.88), 2.0, 260, true)
 
 
 # --- One small scene per room that says something about who is here. ---
@@ -377,18 +686,90 @@ func _mess(plan: Dictionary) -> void:
 		litter.rotation.y = rng.randf() * TAU
 
 
-# --- Furniture. ---
+# --- Furniture and people. ---
 
 func _box(plan: Dictionary, box_name: String, centre: Vector3, size: Vector3, color: Color, solid := true) -> Node3D:
 	return Greybox.box(plan.room, box_name, centre, size, color, solid)
 
 
-func _table(plan: Dictionary, at: Vector3, stools: int, top: Color) -> void:
-	_box(plan, "Table", at + Vector3(0, 0.72, 0), Vector3(0.9, 0.06, 0.9), top)
-	_box(plan, "TableLeg", at + Vector3(0, 0.35, 0), Vector3(0.12, 0.7, 0.12), DARK_WOOD)
-	var seats := [Vector3(0.75, 0, 0), Vector3(-0.75, 0, 0), Vector3(0, 0, 0.75), Vector3(0, 0, -0.75)]
-	for index in stools:
-		_box(plan, "Stool", at + seats[index] + Vector3(0, 0.22, 0), Vector3(0.32, 0.44, 0.32), WOOD.lightened(0.1))
+func _pick(plan: Dictionary, from: Array) -> Variant:
+	return from[plan.rng.randi() % from.size()]
+
+
+## A furniture model standing at `at`, turned by `yaw` (see FROM_BACK and
+## the rest). Solid ones are in the way; chairs, rugs and ornaments are not.
+func _model(plan: Dictionary, model: String, at: Vector3, yaw := 0.0, size := MODEL_SCALE, solid := true) -> Node3D:
+	var path := FURNITURE % model
+	var made: Node3D = (load(path) as PackedScene).instantiate()
+	made.scale = size
+	var holder := made
+	if solid:
+		var bounds := Models.bounds(path)
+		var shape := BoxShape3D.new()
+		shape.size = bounds.size * size
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		collision.position = bounds.get_center() * size
+		holder = StaticBody3D.new()
+		holder.add_child(collision)
+		holder.add_child(made)
+	holder.name = model
+	holder.position = at
+	holder.rotation.y = yaw
+	plan.room.add_child(holder, true)
+	return holder
+
+
+## One of the hand-built Props, standing at `at`.
+func _prop(plan: Dictionary, prop: Node3D, at: Vector3, yaw := 0.0) -> void:
+	prop.position = at
+	prop.rotation.y = yaw
+	plan.room.add_child(prop, true)
+
+
+## A table with seats drawn up to it, and a cloth on it if given a colour.
+func _table(plan: Dictionary, at: Vector3, seats: int, seat := "chair_stool_wood", cloth := Color.TRANSPARENT) -> void:
+	_model(plan, "table_small", at, 0.0, Vector3(0.9, 0.74, 0.9))
+	if cloth.a > 0.0:
+		_box(plan, "Cloth", at + Vector3(0, 0.75, 0), Vector3(0.82, 0.02, 0.82), cloth, false)
+	var around := [Vector3(-0.78, 0, 0), Vector3(0, 0, -0.78), Vector3(0.78, 0, 0), Vector3(0, 0, 0.78)]
+	var stool := seat.begins_with("chair_stool")
+	for index in seats:
+		var offset: Vector3 = around[index]
+		var turn := atan2(-offset.x, -offset.z)
+		if seat == "plastic":
+			_prop(plan, Props.plastic_chair(Props.RED if plan.id.z % 2 == 0 else Props.CREAM), at + offset, turn)
+		else:
+			_model(plan, seat, at + offset, turn, STOOL_SCALE if stool else MODEL_SCALE, false)
+
+
+## Pictures on the front wall, either side of the door.
+func _pictures(plan: Dictionary) -> void:
+	var half: float = plan.half
+	if half < 2.2:
+		return
+	for side: float in [-1.0, 1.0]:
+		if plan.rng.randf() < 0.7:
+			_model(plan, _pick(plan, PICTURES), Vector3(side * (half + 0.8) / 2, 1.7, 0.03), FROM_FRONT, MODEL_SCALE, false)
+
+
+## Someone who belongs in the room. They walk between `spots`, given in
+## the room's own space, pausing `wait` seconds at each; with one spot
+## they stay put. Staff stand their ground, and so see everything.
+func _person(plan: Dictionary, person_name: String, spots: Array, wait: float, clothes: Color, flees: bool) -> void:
+	var person: Civilian = CIVILIAN_SCENE.instantiate()
+	person.name = person_name
+	person.flees = flees
+	person.wait_time = wait
+	person.body_color = clothes
+	var room: Node3D = plan.room
+	plan.people.add_child(person, true)
+	person.global_position = room.to_global(spots[0] + Vector3(0, 0.05, 0))
+	# Staff face the door; everyone else whichever way they happen to.
+	var out: Vector3 = plan.out
+	person.rotation.y = plan.rng.randf() * TAU if flees else atan2(-out.x, -out.z)
+	for spot: Vector3 in spots:
+		person.waypoints.append(room.to_global(spot))
 
 
 func _shelf(plan: Dictionary, at: Vector3, stock: Array, against_wall: bool) -> void:
@@ -414,7 +795,7 @@ func _crates(plan: Dictionary, at: Vector3, count: int) -> void:
 ## Something worth taking. Cash goes straight in the pocket; goods take bag
 ## space and have to be fenced.
 func _loot(plan: Dictionary, item_name: String, prompt: String, at: Vector3, color: Color, hold: float, value: int, goods: bool) -> void:
-	var key := "%s/%s" % [plan.id, item_name]
+	var key := "%s/%s%s" % [plan.id, plan.floor, item_name]
 	if _taken.has(key):
 		return
 	var item := _box(plan, item_name, at, Vector3(0.3, 0.16, 0.24), color, false)

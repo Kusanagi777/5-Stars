@@ -272,6 +272,9 @@ func _build_tree(scene: Node3D) -> void:
 	_tree.add_animation_library(&"", _library)
 	_tree.tree_root = root
 	_tree.active = true
+	# Start in the standing pose; without this, someone who never moves
+	# never asks for an animation and holds the model's rest pose.
+	_tree.set(&"parameters/legs/transition_request", String(_legs))
 
 
 func _filter_upper_body(node: AnimationNode) -> void:

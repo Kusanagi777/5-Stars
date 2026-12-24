@@ -8,6 +8,7 @@
 | `weapons/` | Gun models | Asimov Weapon Pack, supplied by Jacob | Not stated in the pack. Check before publishing. |
 | `sounds/*.wav` | Punch, coins, weapon handling, muffled shot, keys, lock, door break | "400 Sounds Pack" and "96 Extra SFX", supplied by Jacob | Not stated in the packs. Check before publishing. |
 | `city/` | Cars, street lamps, benches and bins | KayKit City Builder Bits 1.0 by Kay Lousberg, https://github.com/KayKit-Game-Assets/KayKit-City-Builder-Bits-1.0 | CC0 1.0 |
+| `furniture/` | Beds, sofas, tables, chairs, cabinets, shelves, lamps, rugs, pictures | KayKit Furniture Bits 1.0 by Kay Lousberg, https://github.com/KayKit-Game-Assets/KayKit-Furniture-Bits-1.0 | CC0 1.0 |
 | `sounds/*.ogg` | Gunshots, footsteps, hurt, jump, click | Kenney Starter Kit FPS, https://github.com/KenneyNL/Starter-Kit-FPS | CC0 1.0 |
 | `sounds/*.ogg` | Engine, crash | Kenney Starter Kit Racing, https://github.com/KenneyNL/Starter-Kit-Racing | CC0 1.0 |
 | `sounds/*.ogg` | Smash | Kenney Starter Kit 3D Platformer, https://github.com/KenneyNL/Starter-Kit-3D-Platformer | CC0 1.0 |
