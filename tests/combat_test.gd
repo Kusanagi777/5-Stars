@@ -37,7 +37,8 @@ func _run() -> void:
 	dispatch.process_mode = Node.PROCESS_MODE_DISABLED
 	for officer in get_nodes_in_group("officers"):
 		officer.global_position = Vector3(0, 0.1, -40)
-	# Aim level, looking north.
+	# Aim down the sights throughout, so no shot strays, level and north.
+	Input.action_press("aim")
 	_player.get_node("CameraPivot/SpringArm3D").rotation.x = 0.0
 	await _physics_frames(10)
 
@@ -171,6 +172,55 @@ func _run() -> void:
 		if other.state == 0:
 			patrolling += 1
 	_check(patrolling == 2, "a killed patrol officer is replaced (%d on patrol)" % patrolling)
+
+	# --- Magazines and reloading. ---
+	combat.draw(&"pistol")
+	combat.reload()
+	await _physics_frames(80)
+	_check(combat.rounds == 12 and combat.magazine_size == 12, "a pistol holds twelve rounds")
+	for shot in 12:
+		combat.attack()
+		await _physics_frames(24)
+	_check(combat.rounds == 0, "twelve shots empty the magazine")
+	_check(not combat.attack() and combat.is_reloading, "firing on empty starts a reload instead")
+	await _physics_frames(40)
+	_check(not combat.attack(), "nothing fires during a reload")
+	await _physics_frames(40)
+	_check(combat.rounds == 12 and not combat.is_reloading, "the reload refills the magazine")
+	combat.attack()
+	Input.action_press("reload")
+	await _physics_frames(2)
+	Input.action_release("reload")
+	_check(combat.is_reloading, "the reload button tops up a part-used magazine")
+	await _physics_frames(80)
+
+	# --- Aiming. ---
+	var camera: Camera3D = _player.get_node("CameraPivot/SpringArm3D/Camera3D")
+	_check(_player.is_aiming and camera.fov < 55.0, "holding aim with a gun drawn zooms in")
+	Input.action_release("aim")
+	await _physics_frames(40)
+	_check(not _player.is_aiming and camera.fov > 65.0 and camera.h_offset > 0.4,
+		"letting go returns to the over-the-shoulder view")
+	combat.draw(&"")
+	Input.action_press("aim")
+	await _physics_frames(2)
+	_check(not _player.is_aiming, "there is nothing to aim without a gun")
+	Input.action_release("aim")
+
+	# --- Police reload too. ---
+	var shooter: CharacterBody3D = get_nodes_in_group("officers")[0]
+	shooter.gun_damage = 0.0
+	shooter.rounds = shooter.magazine_size
+	shooter._reload_left = 0.0
+	for shot in shooter.magazine_size:
+		shooter._gun_wait = 0.0
+		shooter._update_gun(true, 5.0)
+	_check(shooter.is_reloading, "an officer who empties their magazine has to reload")
+	shooter._gun_wait = 0.0
+	shooter._update_gun(true, 5.0)
+	_check(shooter.rounds == 0, "an officer cannot fire while reloading")
+	await _physics_frames(150)
+	_check(shooter.rounds == shooter.magazine_size and not shooter.is_reloading, "after a pause they are loaded again")
 
 	print("Combat test: %s" % ("PASSED" if _failures == 0 else "%d FAILED" % _failures))
 	quit(_failures)

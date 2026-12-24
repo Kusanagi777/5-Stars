@@ -11,10 +11,11 @@ extends CanvasLayer
 @onready var _scanner: Label = $Scanner
 @onready var _health: ProgressBar = $Health
 @onready var _weapon: Label = $Weapon
+@onready var _crosshair: ColorRect = $Crosshair
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   1-4 draw weapon   Q holster   G drop"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   RT attack   LB/RB change weapon"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   G drop"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   LB/RB change weapon"
 
 ## True once the last thing the player touched was a controller.
 var using_controller := false
@@ -78,7 +79,17 @@ func _update_witnesses() -> void:
 	_update_scanner(player)
 	if player != null:
 		_health.value = player.health
-		_weapon.text = player.combat.weapon_name
+		var combat := player.combat
+		_weapon.text = combat.weapon_name
+		if combat.is_reloading:
+			_weapon.text += "   Reloading..."
+		elif combat.magazine_size > 0:
+			_weapon.text += "   %d / %d" % [combat.rounds, combat.magazine_size]
+		# The crosshair tightens to a point when aiming.
+		var size := 4.0 if player.is_aiming or not combat.is_armed else 12.0
+		_crosshair.size = Vector2(size, size)
+		_crosshair.position = get_viewport().get_visible_rect().size / 2 - _crosshair.size / 2
+		_crosshair.color.a = 1.0 if player.is_aiming or not combat.is_armed else 0.45
 		if player.vehicle != null:
 			_weapon.text = "Driving   %d km/h" % roundi(absf(player.vehicle.speed) * 3.6)
 		elif player.carried != null:
