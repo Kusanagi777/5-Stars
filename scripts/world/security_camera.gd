@@ -163,3 +163,14 @@ func _sweep(delta: float) -> void:
 func _show(color: Color, cone_visible: bool) -> void:
 	_light.material_override = Greybox.material(color)
 	_cone.visible = cone_visible
+	if not cone_visible:
+		return
+	# The cone stops at the first wall, so it does not show through to the
+	# street outside.
+	var from := perception.global_position
+	var forward := -perception.global_basis.z
+	var hit := get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(from, from + forward * VIEW_RANGE, 1))
+	var reach := from.distance_to(hit["position"]) / VIEW_RANGE if not hit.is_empty() else 1.0
+	_cone.scale = Vector3.ONE * reach
+	_cone.position.z = -VIEW_RANGE / 2 * reach

@@ -42,11 +42,12 @@ const GUNS := {
 const GUN_FOLDER := "res://assets/weapons/"
 const LOOPS: Array[StringName] = [
 	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Pistol_Idle", &"Pistol_Aim_Neutral",
-	&"Jump", &"Interact",
+	&"Jump", &"Interact", &"Idle_Talking", &"Walk_Formal",
 ]
 ## What the legs can be doing. One of these is always playing.
 const LEGS: Array[StringName] = [
 	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Jump", &"Death01",
+	&"Idle_Talking", &"Walk_Formal",
 ]
 ## How a gun sits in the right hand.
 const GUN_ROTATION := Vector3(0.0, PI / 2, 0.0)
@@ -64,6 +65,11 @@ const FALL_SPEED := 1.4
 const SPRINT_PACE := 7.5
 ## Walking pace the walk animation was made for, in metres a second.
 const WALK_PACE := 1.5
+
+## What this figure does standing still and at a walk. The owner can
+## swap these, for someone talking or an officer's measured walk.
+var idle := &"Idle"
+var walk := &"Walk"
 
 var _tree: AnimationTree
 var _pose_clip: AnimationNodeAnimation
@@ -283,7 +289,7 @@ func move(
 ) -> void:
 	if _down:
 		return
-	var wanted := &"Idle"
+	var wanted := idle
 	var pace := 1.0
 	if airborne:
 		wanted = &"Jump"
@@ -296,7 +302,7 @@ func move(
 		wanted = &"Jog_Fwd"
 		pace = clampf(speed / JOG_PACE, 0.8, 1.5)
 	elif speed > WALK_SPEED:
-		wanted = &"Walk"
+		wanted = walk
 		pace = clampf(speed / WALK_PACE, 0.7, 1.6)
 	_stand(wanted)
 	_tree.set(&"parameters/pace/scale", pace)

@@ -74,6 +74,9 @@ const SEARCH_SECTORS := 6
 const STAGGER_TIME := 0.4
 ## How much of an officer's aim is left against someone behind cover.
 const COVER_HIT_CHANCE := 0.15
+const ACCELERATION := 18.0
+const KNOCK_DECAY := 10.0
+var _knock := Vector3.ZERO
 var _stagger_left := 0.0
 var dispatch: PoliceDispatch
 ## Set by dispatch. Decides this officer's side in a chase and their slice
@@ -138,6 +141,7 @@ func _ready() -> void:
 	health = max_health
 	rounds = magazine_size
 	_model = CharacterModel.create(&"police", CharacterModel.outfit(UNIFORM_COLOR))
+	_model.walk = &"Walk_Formal"  # The measured pace of someone on the beat.
 	add_child(_model)
 
 
@@ -177,6 +181,11 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 
 
 ## Returns true if this killed them. The attacker then calls `die`.
+## Pushed by a blow. Takes effect while staggered.
+func shove(push: Vector3) -> void:
+	_knock = push
+
+
 func take_damage(amount: float) -> bool:
 	health -= amount
 	_model.flinch()
@@ -271,16 +280,20 @@ func _physics_process(delta: float) -> void:
 	# Being hit stops an officer in their tracks for a moment.
 	_stagger_left = maxf(_stagger_left - delta, 0.0)
 	if _stagger_left > 0.0:
-		move = Vector3.ZERO
-	velocity.x = move.x
-	velocity.z = move.z
+		_knock = _knock.move_toward(Vector3.ZERO, KNOCK_DECAY * delta)
+		move = _knock
+	# Officers build up speed and slow down rather than snapping between them.
+	var ground := Vector2(velocity.x, velocity.z).move_toward(Vector2(move.x, move.z), ACCELERATION * delta)
+	velocity.x = ground.x
+	velocity.z = ground.y
 	if not is_on_floor():
 		velocity += get_gravity() * delta
 	if not move.is_zero_approx():
 		rotation.y = lerp_angle(rotation.y, atan2(-move.x, -move.z), 10.0 * delta)
 	move_and_slide()
 	_model.hold_gun(is_shooting or is_reloading, &"rifle" if is_armed_response else &"pistol")
-	_model.move(Vector2(velocity.x, velocity.z).length(), delta, is_shooting, false, false, is_shooting)
+	_model.move(Vector2(velocity.x, velocity.z).length(), delta, is_shooting, false, false, is_shooting,
+		arrest_progress > 0.0)
 	_update_indicator()
 
 

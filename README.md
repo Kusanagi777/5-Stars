@@ -213,6 +213,14 @@ Tuned with Grand Theft Auto as the reference: a character with weight, and guns 
 - **Reactions.** Anyone who is hit staggers and stops moving and shooting for 0.4 seconds. A shot above shoulder height is a headshot and does two and a half times the damage. Shots throw a puff of blood from people and dust from everything else.
 - **Chase camera.** At the wheel, a view left alone for a second settles low behind the car.
 
+## People and police
+
+- **Movement.** Bystanders and officers build up speed and slow down instead of snapping between them. Officers on the beat walk at a measured pace.
+- **Idle life.** Two pedestrians who pass within a couple of metres sometimes stop and talk for seven seconds. Someone phoning the police gestures as they talk. Someone who freezes cowers.
+- **Punches.** A punch turns the player to the nearest person within 2.3 metres in front, steps in, and knocks them back.
+- **Arrests.** An officer making an arrest reaches for the player. Being caught or shot down cuts to black with the verdict for two seconds.
+- **Look.** Shaded streets are lit by the sky instead of going black. Store camera cones stop at walls. Crouching no longer squashes the figure. The camera keeps further off walls. Control hints sit small along the bottom. Bystanders' alert marks no longer show through walls.
+
 ## Art and sound
 
 Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Buildings are covered in wall panels from the Downtown City MegaKit, merged into one mesh per building. Characters are Universal Base Characters playing the Universal Animation Library (`scripts/npc/character_model.gd`); the bodies come undressed, so a shader paints shirts, trousers and shoes on through a mask. Guns come from the Asimov Weapon Pack. Sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the houses, which have interiors, get the same panels over their hollow shells with a gap left for the doorway (`Models.dress_shell`). Roads, crossings, manholes, planters and bollards are Downtown kit pieces, and the pavements use its concrete texture. Cars, street lamps, benches and bins are still the earlier KayKit models.

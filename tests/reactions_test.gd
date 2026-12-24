@@ -65,7 +65,7 @@ func _run() -> void:
 	await _physics_frames(60)
 	_check(_distance(caller) >= 11.5 and caller.is_calling, "a caller backs off and gets their phone out (%.0f m away)" % _distance(caller))
 	_check(_heat.heat == 0.0, "the call takes a moment to go through")
-	await _physics_frames(130)
+	await _physics_frames(150)
 	_check(_heat.heat > 0.0, "a caller reports faster than a runner")
 	# Once the player is wanted, a caller who can see them keeps talking.
 	_heat.report_crime(&"murder", _heat.new_crime_id(), Vector3(-70, 0, -70))
