@@ -23,13 +23,28 @@ const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left st
 const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   LB/RB or D-pad left/right change weapon"
 
 ## True once the last thing the player touched was a controller.
+const HIT_MARKER_TIME := 0.25
 var using_controller := false
 
 var _busted_time := 0.0
+var _hit_left := 0.0
+var _hit_marker: Label
 var _busted_text := ""
 
 
 func _ready() -> void:
+	# A cross that flashes over the crosshair when an attack lands.
+	_hit_marker = Label.new()
+	_hit_marker.text = "x"
+	_hit_marker.add_theme_font_size_override(&"font_size", 30)
+	_hit_marker.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_hit_marker.add_theme_constant_override(&"outline_size", 4)
+	_hit_marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hit_marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hit_marker.size = Vector2(40, 40)
+	_hit_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hit_marker.visible = false
+	add_child(_hit_marker)
 	Heat.stars_changed.connect(func(stars: int) -> void: _stars.stars = stars)
 	Wallet.changed.connect(_update_money)
 	Loadout.changed.connect(_update_money)
@@ -55,6 +70,12 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey or event is InputEventMouseButton:
 		using_controller = false
 	_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
+
+
+## White for a hit, red for one that finished them.
+func _on_hit_landed(killed: bool) -> void:
+	_hit_left = HIT_MARKER_TIME
+	_hit_marker.add_theme_color_override(&"font_color", Color(1.0, 0.25, 0.2) if killed else Color.WHITE)
 
 
 func _process(delta: float) -> void:
@@ -112,6 +133,12 @@ func _update_witnesses() -> void:
 		_crosshair.position = get_viewport().get_visible_rect().size / 2 - _crosshair.size / 2
 		_crosshair.color.a = 1.0 if player.is_aiming or not combat.is_armed else 0.45
 		_crosshair.visible = player.vehicle == null or combat.can_fire_from_car
+		if not combat.hit_landed.is_connected(_on_hit_landed):
+			combat.hit_landed.connect(_on_hit_landed)
+		_hit_left = maxf(_hit_left - get_process_delta_time(), 0.0)
+		_hit_marker.visible = _hit_left > 0.0
+		_hit_marker.modulate.a = _hit_left / HIT_MARKER_TIME
+		_hit_marker.position = get_viewport().get_visible_rect().size / 2 - _hit_marker.size / 2
 		if player.vehicle != null:
 			_controls.text = CONTROLLER_DRIVING_HINT if using_controller else KEYBOARD_DRIVING_HINT
 		else:
