@@ -16,6 +16,7 @@ const MIN_BUILDING_SCALE := 3.2
 const MAX_BUILDING_SCALE := 5.0
 
 static var _bounds: Dictionary[String, AABB] = {}
+static var _tinted: Dictionary[String, BaseMaterial3D] = {}
 
 
 ## A new copy of a city model.
@@ -58,7 +59,9 @@ static func fitted(path: String, size: Vector3, yaw := 0.0) -> Node3D:
 
 ## Fills a box-shaped building with a row of building models facing `side`.
 ## `body` is the box, centred on its own origin; its plain mesh is hidden.
-static func dress_building(body: Node3D, size: Vector3, side: String, seed_value: int) -> void:
+static func dress_building(
+	body: Node3D, size: Vector3, side: String, seed_value: int, tint := Color.WHITE
+) -> void:
 	for mesh: MeshInstance3D in body.find_children("*", "MeshInstance3D", false, false):
 		mesh.visible = false
 	var choices := LOW_BUILDINGS
@@ -83,4 +86,21 @@ static func dress_building(body: Node3D, size: Vector3, side: String, seed_value
 			var tile_size := Vector3(tile.z, tile.y, tile.x) if sideways else tile
 			var part := fitted(CITY % model, tile_size, yaw)
 			part.position += Vector3(back, 0, along) if sideways else Vector3(along, 0, back)
+			if tint != Color.WHITE:
+				_tint(part, tint)
 			body.add_child(part)
+
+
+## Colours every surface of a model, sharing one material per colour.
+static func _tint(model: Node3D, color: Color) -> void:
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		for surface in mesh.mesh.get_surface_count():
+			var base := mesh.mesh.surface_get_material(surface) as BaseMaterial3D
+			if base == null:
+				continue
+			var key := "%d:%s" % [base.get_instance_id(), color.to_html()]
+			if not _tinted.has(key):
+				var material: BaseMaterial3D = base.duplicate()
+				material.albedo_color = color
+				_tinted[key] = material
+			mesh.set_surface_override_material(surface, _tinted[key])

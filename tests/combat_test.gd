@@ -177,7 +177,7 @@ func _run() -> void:
 	for other in get_nodes_in_group("officers"):
 		if other.state == 0:
 			patrolling += 1
-	_check(patrolling == 2, "a killed patrol officer is replaced (%d on patrol)" % patrolling)
+	_check(patrolling == 3, "a killed patrol officer is replaced (%d on patrol)" % patrolling)
 
 	# --- Magazines and reloading. ---
 	combat.draw(&"pistol")

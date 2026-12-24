@@ -22,6 +22,10 @@ const CASH_PENALTY := 0.2
 ## Seconds between checks that replace officers who have been killed.
 const TOP_UP_INTERVAL := 10.0
 
+## Police do not arrive, or block the road, closer to the player than this.
+const ARRIVAL_MIN_DISTANCE := 60.0
+const ROADBLOCK_MIN_DISTANCE := 30.0
+
 var patrol_routes: Array[PackedVector3Array] = []
 var spawn_points := PackedVector3Array()
 ## Where the player is put back after being caught.
@@ -147,29 +151,34 @@ func _send_cars() -> void:
 		var car := PoliceCar.create_police(self)
 		var spawn := _farthest_spawn_point()
 		car.position = Vector3(spawn.x, 0, spawn.z)
-		# Start facing along the road toward the next corner.
-		var along := PoliceCar.ring_position(car.position)
-		var ahead := PoliceCar.ring_point(along + 10.0 + i * 12.0)
-		car.position = PoliceCar.ring_point(along + i * 12.0)
-		car.rotation.y = atan2(-(ahead.x - car.position.x), -(ahead.z - car.position.z))
+		# Start on the road toward the scene, each car a little ahead of
+		# the last, facing the way it will drive.
+		car.position = Roads.ahead(spawn, last_known_position, i * 12.0)
+		var ahead := Roads.ahead(spawn, last_known_position, i * 12.0 + 10.0)
+		if not ahead.is_equal_approx(car.position):
+			car.rotation.y = atan2(-(ahead.x - car.position.x), -(ahead.z - car.position.z))
 		add_child(car, true)
 
 
-## Blocks the ring road with parked police cars and armed officers, on the
-## sides of the block the player is not on.
+## Blocks the streets round the player with parked police cars and armed
+## officers: the nearest stretches of road other than the one they are on.
 func _set_up_roadblocks() -> void:
 	var wanted := ROADBLOCKS_BY_STARS[Heat.stars]
 	if _roadblocks.size() >= wanted:
 		return
-	var player_side := int(PoliceCar.ring_position(last_known_position) / PoliceCar.RING_SIDE)
-	# The far side first, then the one after the player's.
-	for side: int in [(player_side + 2) % 4, (player_side + 1) % 4]:
+	var stretches := Roads.stretches()
+	var order: Array = range(stretches.size())
+	order.sort_custom(func(a: int, b: int) -> bool:
+		var to_a: float = stretches[a]["centre"].distance_squared_to(last_known_position)
+		var to_b: float = stretches[b]["centre"].distance_squared_to(last_known_position)
+		return to_a < to_b if not is_equal_approx(to_a, to_b) else a < b)
+	for index: int in order:
 		if _roadblocks.size() >= wanted:
 			return
-		if _roadblocks.has(side):
+		var centre: Vector3 = stretches[index]["centre"]
+		if _roadblocks.has(index) or centre.distance_to(last_known_position) < ROADBLOCK_MIN_DISTANCE:
 			continue
-		var centre := PoliceCar.ring_point(side * PoliceCar.RING_SIDE + PoliceCar.RING_HALF)
-		var along := PoliceCar.ring_point(side * PoliceCar.RING_SIDE + PoliceCar.RING_HALF + 1.0) - centre
+		var along: Vector3 = stretches[index]["along"]
 		var across := Vector3(along.z, 0, -along.x)
 		var parts: Array[Node] = []
 		for offset: float in [-2.3, 2.3]:
@@ -180,7 +189,7 @@ func _set_up_roadblocks() -> void:
 			car.rotation.y = atan2(-across.x, -across.z)
 			add_child(car, true)
 			parts.append(car)
-		_roadblocks[side] = parts
+		_roadblocks[index] = parts
 		for offset: float in [-3.0, 3.0]:
 			spawn_reinforcement(centre + across * offset + along * 2.5)
 
@@ -221,11 +230,17 @@ func _nearest_spawn_point(to: Vector3) -> Vector3:
 	return best
 
 
-## Reinforcements arrive from the corner farthest from where the player was
-## last known to be, so they do not appear on top of them.
+## Reinforcements arrive at the nearest junction that is not on top of
+## where the player was last known to be.
 func _farthest_spawn_point() -> Vector3:
 	var best := spawn_points[0]
+	var best_distance := INF
+	var farthest := spawn_points[0]
 	for point in spawn_points:
-		if point.distance_squared_to(last_known_position) > best.distance_squared_to(last_known_position):
+		var distance := point.distance_to(last_known_position)
+		if distance >= ARRIVAL_MIN_DISTANCE and distance < best_distance:
 			best = point
-	return best
+			best_distance = distance
+		if distance > farthest.distance_to(last_known_position):
+			farthest = point
+	return best if best_distance < INF else farthest

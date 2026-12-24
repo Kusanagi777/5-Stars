@@ -54,12 +54,18 @@ func _run() -> void:
 	_check(not is_instance_valid(car) or get_nodes_in_group("police_cars").size() == 1,
 		"the empty car is cleared away and replaced")
 
-	# --- The ring road helpers agree with each other. ---
-	var script: Script = load("res://scripts/police/police_car.gd")
-	var consistent := true
-	for along: float in [5.0, 80.0, 150.0, 222.0, 275.0]:
-		consistent = consistent and is_equal_approx(script.ring_position(script.ring_point(along)), along)
-	_check(consistent, "ring road positions round-trip")
+	# --- The street grid finds its way between districts. ---
+	var roads: Script = load("res://scripts/world/roads.gd")
+	var way: PackedVector3Array = roads.route(Vector3(0, 0, 33), Vector3(104, 0, 70))
+	var on_roads := true
+	for index in range(1, way.size()):
+		# Every leg runs along one road: straight north-south or east-west.
+		var leg := way[index] - way[index - 1]
+		on_roads = on_roads and (is_zero_approx(leg.x) or is_zero_approx(leg.z))
+	_check(on_roads and way[way.size() - 1].distance_to(Vector3(105, 0, 70)) < 0.1,
+		"a route across the city keeps to the roads (%d points)" % way.size())
+	_check(is_equal_approx(roads.distance(Vector3(0, 0, 35), Vector3(105, 0, 70)), 140.0),
+		"and is as long as the streets it follows")
 
 	# --- Four stars: armed response and a roadblock. ---
 	heat.report_crime(&"murder_officer", 9002, scene)
@@ -79,21 +85,25 @@ func _run() -> void:
 			blocking.append(police_car)
 	_check(blocking.size() == 2, "a roadblock of two cars goes up")
 	var block_centre: Vector3 = (blocking[0].global_position + blocking[1].global_position) / 2
-	_check(absf(block_centre.z + 35.0) < 1.0 and absf(block_centre.x) < 1.0,
-		"it is on the far side of the block from the player's last position")
+	var from_player := block_centre.distance_to(scene)
+	_check(from_player > 30.0 and from_player < 80.0,
+		"it is on a nearby street, not the one the player is on (%.0f m away)" % from_player)
 
 	# --- A roadblock stops a car. ---
+	var across: Vector3 = (blocking[1].global_position - blocking[0].global_position).normalized()
+	var along := Vector3(across.z, 0, -across.x)
 	var stolen: CharacterBody3D = get_nodes_in_group("cars")[0]
-	stolen.global_position = block_centre + Vector3(-20, 0, 0)
-	stolen.rotation.y = -PI / 2  # Facing east, at the roadblock.
+	stolen.global_position = block_centre - along * 20.0
+	stolen.rotation.y = atan2(-along.x, -along.z)  # Facing the roadblock.
 	stolen.is_started = true
 	_player.set_physics_process(true)
 	stolen._on_door_used(_player)
 	Input.action_press("move_forward")
 	await _physics_frames(240)
 	Input.action_release("move_forward")
-	_check(_player.vehicle == stolen and stolen.global_position.x < block_centre.x,
-		"a car driven at the roadblock does not get through (x %.1f)" % stolen.global_position.x)
+	var past := (stolen.global_position - block_centre).dot(along)
+	_check(_player.vehicle == stolen and past < 0.0,
+		"a car driven at the roadblock does not get through (%.1f m short)" % -past)
 	_player.leave_vehicle()
 
 	# --- Armed response shoots an unarmed player. ---

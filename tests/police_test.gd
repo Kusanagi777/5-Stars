@@ -34,7 +34,7 @@ func _run() -> void:
 
 	# --- One star: two officers walking their beats. ---
 	var officers := get_nodes_in_group("officers")
-	_check(officers.size() == 2, "two patrol officers at one star")
+	_check(officers.size() == 3, "three patrol officers at one star")
 	var beat_start: Vector3 = officers[0].global_position
 	await _physics_frames(300)
 	var walked: float = officers[0].global_position.distance_to(beat_start)
@@ -61,7 +61,7 @@ func _run() -> void:
 		standing_down = standing_down and (officer.state == PATROL or officer.state == LEAVE)
 	_check(standing_down, "officers stand down after an arrest")
 	await _physics_frames(1500)
-	_check(get_nodes_in_group("officers").size() == 2, "reinforcements leave the map afterwards")
+	_check(get_nodes_in_group("officers").size() == 3, "reinforcements leave the map afterwards")
 
 	# --- Two stars, out of sight: the police search, then give up. ---
 	player.set_physics_process(false)
@@ -83,7 +83,7 @@ func _run() -> void:
 	for officer in get_nodes_in_group("officers"):
 		if officer.state == PATROL:
 			patrolling += 1
-	_check(patrolling == 2, "patrol officers return to their beats")
+	_check(patrolling == 3, "patrol officers return to their beats")
 
 	# --- Three stars: six officers, and tasers. ---
 	heat.reset()

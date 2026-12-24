@@ -9,6 +9,9 @@ extends CanvasLayer
 @onready var _prompt: Label = $Prompt
 @onready var _progress: ProgressBar = $Progress
 @onready var _scanner: Label = $Scanner
+## The name of the district the player is standing in.
+var district := ""
+var _district: Label
 @onready var _health: ProgressBar = $Health
 @onready var _weapon: Label = $Weapon
 @onready var _crosshair: ColorRect = $Crosshair
@@ -33,6 +36,14 @@ func _ready() -> void:
 	if dispatch != null:
 		dispatch.busted.connect(_on_busted)
 	_update_money()
+	# The name of the district the player is in, under the cash.
+	_district = Label.new()
+	_district.name = "District"
+	_district.position = Vector2(16, 104)
+	_district.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_district.add_theme_constant_override(&"outline_size", 6)
+	_district.modulate = Color(1, 1, 1, 0.8)
+	add_child(_district)
 
 
 func _input(event: InputEvent) -> void:
@@ -83,6 +94,8 @@ func _update_witnesses() -> void:
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	_update_scanner(player)
 	if player != null:
+		district = Districts.at(player.global_position)["name"]
+		_district.text = district
 		_health.value = player.health
 		var combat := player.combat
 		_weapon.text = combat.weapon_name
