@@ -67,6 +67,9 @@ const CAPTIVE_PAYOUT := 1500
 ## Seconds between checks that replace pedestrians who have been killed.
 const PEDESTRIAN_REPLACE_TIME := 30.0
 
+## The outline of every building here on the ground, for the map to draw.
+var footprints: Array[Rect2] = []
+
 var _hideout_spawn := Vector3.ZERO
 var _parked: Array[Car] = []
 var _car_owners: Array[Civilian] = []
@@ -180,6 +183,7 @@ const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south
 
 
 func _ready() -> void:
+	add_to_group(&"city_block")
 	_build_sky()
 	_build_ground()
 	_build_buildings()
@@ -373,6 +377,7 @@ func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void
 	var height: float = building["height"]
 	var local_centre := rect.get_center()
 	var centre := local_centre + origin
+	footprints.append(Rect2(rect.position + origin, rect.size))
 	var body: Node3D
 	if building.get("group") == "store":
 		body = _build_store(centre, Vector3(rect.size.x, height, rect.size.y), building["color"])

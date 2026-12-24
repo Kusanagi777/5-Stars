@@ -21,6 +21,7 @@ Heat="*res://scripts/core/heat.gd"
 Wallet="*res://scripts/core/wallet.gd"
 Loadout="*res://scripts/core/loadout.gd"
 Upgrades="*res://scripts/core/upgrades.gd"
+CityMap="*res://scripts/core/city_map.gd"
 SaveGame="*res://scripts/core/save_game.gd"
 Sfx="*res://scripts/core/sfx.gd"
 
@@ -292,6 +293,35 @@ loadout={
 "resource_name": "",
 "device": 0,
 "button_index": 3,
+"pressure": 0.0,
+"pressed": false,
+"script": null
+)]
+}
+map={
+"deadzone": 0.25,
+"events": [Object(InputEventKey,
+"resource_local_to_scene": false,
+"resource_name": "",
+"device": 16,
+"window_id": 0,
+"alt_pressed": false,
+"shift_pressed": false,
+"ctrl_pressed": false,
+"meta_pressed": false,
+"pressed": false,
+"keycode": 0,
+"physical_keycode": 77,
+"key_label": 0,
+"unicode": 0,
+"location": 0,
+"echo": false,
+"script": null
+), Object(InputEventJoypadButton,
+"resource_local_to_scene": false,
+"resource_name": "",
+"device": 0,
+"button_index": 4,
 "pressure": 0.0,
 "pressed": false,
 "script": null

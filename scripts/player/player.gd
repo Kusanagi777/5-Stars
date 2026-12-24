@@ -714,6 +714,10 @@ func enter_vehicle(car: Car) -> void:
 
 
 ## Swings the camera round with the car as it turns.
+func camera_yaw() -> float:
+	return _pivot.global_rotation.y
+
+
 func turn_camera(yaw: float) -> void:
 	_pivot.rotation.y += yaw
 

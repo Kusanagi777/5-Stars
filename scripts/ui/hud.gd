@@ -20,16 +20,22 @@ var _car_tag: Label
 @onready var _crosshair: ColorRect = $Crosshair
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   F cover   Hold X weapon wheel   G drop"
-const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   E get out"
-const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   D-pad left/right change weapon   X get out"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   RB cover   Hold LB weapon wheel   D-pad left/right change weapon"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   F cover   Hold X weapon wheel   G drop"
+const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   M map   E get out"
+const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   D-pad left/right change weapon   View map   X get out"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   RB cover   Hold LB weapon wheel   D-pad left/right change weapon"
 
 ## True once the last thing the player touched was a controller.
 const HIT_MARKER_TIME := 0.25
 ## Seconds the screen stays dark after being caught or shot down.
 const VERDICT_TIME := 2.2
 const WHEEL_RADIUS := 170.0
+## The minimap: its size on screen, and pixels to a metre on foot and at
+## speed in a car, when it draws back to show more road ahead.
+const MINIMAP_SIZE := Vector2(256, 164)
+const MINIMAP_ZOOM := 1.05
+const MINIMAP_ZOOM_FAST := 0.45
+const MINIMAP_FAST := 25.0
 var using_controller := false
 
 var _busted_time := 0.0
@@ -43,6 +49,7 @@ var _wheel_labels: Array[Label] = []
 var _busted_text := ""
 var _weapon_icon: TextureRect
 var _health_icon: TextureRect
+var _minimap: MapView
 var _plate := UiTheme.plate()
 var _plate_with_icon := UiTheme.plate(52.0)
 
@@ -105,6 +112,44 @@ func _ready() -> void:
 	_outfit_tag = _description_tag()
 	_car_tag = _description_tag()
 	_dress()
+	_add_minimap()
+	add_to_group(&"hud")
+
+
+## The minimap sits over the health bar, turned so that the way the player
+## is looking is up. The pin of the tracked marker goes over the world.
+func _add_minimap() -> void:
+	var pin := MarkerPin.new()
+	add_child(pin)
+	move_child(pin, 0)
+	var frame := Panel.new()
+	var edge := StyleBoxFlat.new()
+	edge.bg_color = MapView.COLOR_FOG
+	edge.border_color = Color(0.03, 0.03, 0.04, 0.9)
+	edge.set_border_width_all(3)
+	frame.add_theme_stylebox_override(&"panel", edge)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	frame.offset_left = 16.0
+	frame.offset_right = 16.0 + MINIMAP_SIZE.x
+	frame.offset_bottom = -50.0
+	frame.offset_top = -50.0 - MINIMAP_SIZE.y
+	add_child(frame)
+	_minimap = MapView.new()
+	_minimap.is_minimap = true
+	_minimap.zoom = MINIMAP_ZOOM
+	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_minimap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
+	frame.add_child(_minimap)
+
+
+func _update_minimap(player: Player, delta: float) -> void:
+	_minimap.centre = CityMap.flat(player.global_position)
+	_minimap.turn = player.camera_yaw()
+	var pace := absf(player.vehicle.speed) / MINIMAP_FAST if player.vehicle != null else 0.0
+	var wanted := lerpf(MINIMAP_ZOOM, MINIMAP_ZOOM_FAST, clampf(pace, 0.0, 1.0))
+	_minimap.zoom = lerpf(_minimap.zoom, wanted, minf(delta * 2.0, 1.0))
+
 
 
 ## Gives the display its look: the font, dark plates behind the text that
@@ -303,6 +348,7 @@ func _update_witnesses() -> void:
 	_update_scanner(player)
 	_update_description(dispatch)
 	if player != null:
+		_update_minimap(player, get_process_delta_time())
 		district = Districts.at(player.global_position)["name"]
 		_district.text = district
 		_health.max_value = player.max_health
