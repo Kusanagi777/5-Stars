@@ -21,6 +21,12 @@ const ROOM_INSET := 0.25
 const UPSTAIRS_MIN_WIDTH := 5.5
 const UPSTAIRS_MIN_DEPTH := 6.5
 const SLAB := 0.12
+## The ramp up to a doorway: this much wider than the door each side, and
+## this many metres long for each metre it has to climb, within limits.
+const RAMP_WIDER := 0.3
+const RAMP_RUN := 3.5
+const RAMP_SHORTEST := 1.2
+const RAMP_LONGEST := 2.6
 const STAIR_WIDTH := 1.1
 const STAIR_START := 1.4
 const STAIR_END := 5.8
@@ -37,6 +43,13 @@ const WALLS: Array[Color] = [
 ]
 const GLASS_TOWERS: Array[Color] = [Color(0.3, 0.37, 0.43), Color(0.26, 0.3, 0.34)]
 const GLASS_TOWER_FROM := 90.0
+## Surface textures from Jacob's packs, shrunk and greyed by tools so they
+## only add detail. Vertex alpha picks which the shader uses.
+const TEXTURES: Array[StringName] = [&"wall_brick", &"wall_brick_red", &"wall_plaster", &"wall_concrete", &"wall_tiles",
+	&"wall_stone", &"roof", &"floor_wood", &"floor_tiles", &"floor_stone", &"floor_carpet"]
+const KIND_ROOF := 0.2
+const KIND_ROOM_WALL := 0.4
+const KIND_FLOOR := 0.6
 const COLOR_ROOF := Color(0.3, 0.3, 0.31)
 const INTERIOR_WALLS: Array[Color] = [
 	Color(0.78, 0.76, 0.7), Color(0.7, 0.74, 0.7), Color(0.8, 0.72, 0.62), Color(0.66, 0.7, 0.76), Color(0.74, 0.68, 0.66),
@@ -112,19 +125,63 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform vec3 hole_centre;
 uniform float hole_radius;
+uniform sampler2D wall_brick : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_brick_red : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_plaster : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_concrete : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_tiles : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wall_stone : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D roof : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D floor_wood : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D floor_tiles : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D floor_stone : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D floor_carpet : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 world;
-void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+varying vec3 facing;
+varying flat float pick;
+void vertex() {
+	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	facing = abs(normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz));
+	// The same for every corner of a building, so each keeps one material.
+	pick = fract(dot(COLOR.rgb, vec3(37.0, 57.0, 91.0)));
+}
 void fragment() {
 	if (distance(world.xz, hole_centre.xz) < hole_radius) { discard; }
+	// Alpha says what the surface is: 1 outside wall, 0.2 roof, 0.4 room
+	// wall, 0.6 room floor, anything else plain. The textures are mid grey
+	// on average, so they add detail without changing the colours.
+	float kind = COLOR.a;
+	float outside = step(0.9, kind);
+	vec3 detail = vec3(0.5);
+	if (kind > 0.9) {
+		vec2 uv = UV / 2.4;
+		if (pick < 0.2) { detail = texture(wall_brick, uv).rgb; }
+		else if (pick < 0.32) { detail = texture(wall_brick_red, uv).rgb; }
+		else if (pick < 0.52) { detail = texture(wall_plaster, uv / 1.5).rgb; }
+		else if (pick < 0.7) { detail = texture(wall_concrete, uv / 1.5).rgb; }
+		else if (pick < 0.88) { detail = texture(wall_tiles, uv).rgb; }
+		else { detail = texture(wall_stone, uv).rgb; }
+	} else if (kind > 0.5) {
+		vec2 uv = world.xz / 2.2;
+		if (pick < 0.35) { detail = texture(floor_wood, uv).rgb; }
+		else if (pick < 0.65) { detail = texture(floor_tiles, uv).rgb; }
+		else if (pick < 0.9) { detail = texture(floor_stone, uv).rgb; }
+		else { detail = texture(floor_carpet, uv / 1.4).rgb; }
+	} else if (kind > 0.3) {
+		vec2 uv = facing.x > facing.z ? world.zy : world.xy;
+		detail = mix(vec3(0.5), texture(wall_concrete, uv / 2.5).rgb, 0.5);
+	} else if (kind > 0.1) {
+		detail = texture(roof, world.xz / 4.0).rgb;
+	}
 	vec2 cell = fract(UV / vec2(3.2, 3.2));
-	float glass = step(0.18, cell.x) * step(cell.x, 0.82) * step(0.3, cell.y) * step(cell.y, 0.8);
-	float shopfront = step(UV.y, 3.2);
+	float glass = step(0.18, cell.x) * step(cell.x, 0.82) * step(0.3, cell.y) * step(cell.y, 0.8) * outside;
+	float shopfront = step(UV.y, 3.2) * outside;
 	vec2 pane = floor(UV / vec2(3.2, 3.2));
 	float lit = step(0.82, fract(sin(dot(pane, vec2(12.9898, 78.233))) * 43758.5453));
 	vec3 window = mix(vec3(0.1, 0.13, 0.17), vec3(0.75, 0.68, 0.45), lit * 0.6);
-	vec3 wall = mix(COLOR.rgb, COLOR.rgb * 0.55, shopfront);
-	ALBEDO = mix(wall, window, glass * COLOR.a);
-	ROUGHNESS = mix(0.95, 0.25, glass * COLOR.a);
+	vec3 wall = mix(COLOR.rgb, COLOR.rgb * 0.55, shopfront) * detail * 2.0;
+	ALBEDO = mix(wall, window, glass);
+	ROUGHNESS = mix(0.95, 0.25, glass);
 }
 """
 	if _bytes.size() < 8:
@@ -142,6 +199,8 @@ static func material(hole_radius: float) -> ShaderMaterial:
 	var made := ShaderMaterial.new()
 	made.shader = _shader
 	made.set_shader_parameter(&"hole_radius", hole_radius)
+	for texture in TEXTURES:
+		made.set_shader_parameter(texture, load("res://assets/textures/%s.png" % texture))
 	return made
 
 
@@ -199,6 +258,7 @@ static func _mesh(key: Vector2i, near: bool, fronts: Array[Dictionary]) -> Array
 					storeys = 2
 				if enterable:
 					_room(vertices, normals, colors, uvs, centre, step, -out, room.x, room.y, look, storeys)
+					_ramp(vertices, normals, colors, uvs, centre, step, out)
 				else:
 					# A shut door, set a little into the wall.
 					_wall(vertices, normals, colors, uvs, from - out * 0.12, step, out, left, right, sill, sill + DOOR_HEIGHT, Color(COLOR_DOOR, 0.0), along)
@@ -208,7 +268,7 @@ static func _mesh(key: Vector2i, near: bool, fronts: Array[Dictionary]) -> Array
 			else:
 				_wall(vertices, normals, colors, uvs, from, step, out, 0.0, length, 0.0, height, wall, along)
 			along += length
-		var roof := Color(COLOR_ROOF, 0.0)
+		var roof := Color(COLOR_ROOF, KIND_ROOF)
 		var triangles := Geometry2D.triangulate_polygon(outline)
 		for index in triangles:
 			var point := outline[index]
@@ -246,8 +306,8 @@ static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, col
 ## them has a hole over where Interiors puts the stair.
 static func _room(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
 		centre: Vector3, step: Vector3, inward: Vector3, width: float, depth: float, look: int, storeys: int) -> void:
-	var paint := Color(INTERIOR_WALLS[look % INTERIOR_WALLS.size()], 0.0)
-	var floor_color := Color(INTERIOR_FLOORS[(look >> 2) % INTERIOR_FLOORS.size()], 0.0)
+	var paint := Color(INTERIOR_WALLS[look % INTERIOR_WALLS.size()], KIND_ROOM_WALL)
+	var floor_color := Color(INTERIOR_FLOORS[(look >> 2) % INTERIOR_FLOORS.size()], KIND_FLOOR)
 	var ceiling_color := Color(0.8, 0.8, 0.78, 0.0)
 	var front := centre + inward * ROOM_INSET - step * width / 2
 	var back := front + inward * depth
@@ -299,3 +359,36 @@ static func _slab(vertices: PackedVector3Array, normals: PackedVector3Array, col
 		normals.append(normal)
 		colors.append(color)
 		uvs.append(Vector2.ZERO)
+
+
+## A ramp from the street up to a doorway. A room's floor stands a little
+## above the ground outside, and nobody can step up that; the ramp runs
+## from the threshold out to wherever the ground is.
+static func _ramp(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		centre: Vector3, step: Vector3, out: Vector3) -> void:
+	var half := DOOR_WIDTH / 2 + RAMP_WIDER
+	var probe := centre + out * 1.2
+	var rise := absf(centre.y - Terrain.height_at(probe.x, probe.z))
+	var reach := clampf(rise * RAMP_RUN, RAMP_SHORTEST, RAMP_LONGEST)
+	var top_left := centre - step * half - out * 0.02
+	var top_right := centre + step * half - out * 0.02
+	var foot_left := top_left + out * reach
+	var foot_right := top_right + out * reach
+	# The foot is sunk a little, so it never stands proud of the ground.
+	foot_left.y = Terrain.height_at(foot_left.x, foot_left.z) - 0.04
+	foot_right.y = Terrain.height_at(foot_right.x, foot_right.z) - 0.04
+	var slope := (top_right - top_left).cross(foot_left - top_left).normalized()
+	if slope.y < 0.0:
+		slope = -slope
+	var color := Color(COLOR_FRAME, 0.0)
+	var under_left := Vector3(top_left.x, foot_left.y, top_left.z)
+	var under_right := Vector3(top_right.x, foot_right.y, top_right.z)
+	var faces := [
+		[top_left, top_right, foot_right, slope], [top_left, foot_right, foot_left, slope],
+		[top_left, foot_left, under_left, -step], [top_right, under_right, foot_right, step]]
+	for face: Array in faces:
+		for index in 3:
+			vertices.append(face[index])
+			normals.append(face[3])
+			colors.append(color)
+			uvs.append(Vector2.ZERO)

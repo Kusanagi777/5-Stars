@@ -40,3 +40,10 @@ The data is under the Open Database License (ODbL) 1.0. A database derived from 
 ## Buildings
 
 `chongqing/buildings.bin` and `tools/data/chongqing_buildings.json.gz` are building footprints from the Overture Maps 2026-12-16 release. About nine in ten come from the dataset at https://doi.org/10.5281/zenodo.8174931 and the rest from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0). The licence of the first dataset should be confirmed at its DOI before the game is distributed.
+
+## Surface textures and the sky shader
+
+From packs in Jacob's `Downloads\Assets` folder. None of the three archives carries a licence file, so their terms should be confirmed where they were downloaded before the game is distributed.
+
+- `textures/*.png`: fourteen textures from "Free Painterly Textures 1k", "Free Tiled Surface Textures" and "Free BrickTextures", shrunk to 512 px and greyed by `tools/make_textures.py`.
+- `shaders/sky.gdshader`: the sky shader from `SourceCode.zip`, unchanged. Its cloud textures are made from noise when the game starts.

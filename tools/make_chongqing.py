@@ -61,6 +61,14 @@ PAD_MIN, PAD_MAX, PAD_BLEND = -140.0, 225.0, 180.0
 PAD_HEIGHT = -0.05
 # The hand-built map's own ground. Real roads stop at its edge.
 SLAB_MIN, SLAB_MAX = -128.0, 212.0
+# A ring road round the hand-built centre, on the level pad. The centre's
+# own roads run out onto it, and every real street that used to stop short
+# at the centre's edge now ends on it.
+RING_MIN, RING_MAX = -134.0, 218.0
+RING_CLASS = "secondary"
+RING_CLEAR = 30.0
+RING_BESIDE = 16.0      # streets this close to the ring are held level with it
+RING_HEIGHT = 0.03      # just proud of the centre's own roads, which are at 0
 HEIGHT_OFFSET, HEIGHT_SCALE = 200.0, 64.0
 
 CHUNK_CELLS = 32
@@ -207,6 +215,8 @@ class Network:
         self.xz: list[tuple[float, float]] = []
         self.index: dict[tuple[float, float], int] = {}
         self.pieces: list[dict] = []    # class, width, bridge, level, nodes
+        self.ring_joins: set[tuple[float, float]] = set()
+        self.ring_nodes: set[int] = set()
         for way in ways:
             two_way, one_way = WIDTHS[way["class"]]
             width = one_way if way.get("oneway") else two_way
@@ -214,12 +224,25 @@ class Network:
                 width = LINK_WIDTH
             run: list[int] = []
             previous = None
+            # Streets on the ground join the ring where they cross it;
+            # bridges and tunnels pass over or under and simply stop.
+            joins = not way.get("bridge") and not way.get("tunnel")
+            was_inside = False
             for point in way["points"]:
-                inside = SLAB_MIN < point[0] < SLAB_MAX and SLAB_MIN < point[1] < SLAB_MAX
+                # A bridge or tunnel is cut off well short, so its stub does
+                # not hang over the ring or dip under it.
+                clear = 0.0 if joins else RING_CLEAR
+                inside = RING_MIN - clear < point[0] < RING_MAX + clear and RING_MIN - clear < point[1] < RING_MAX + clear
                 if inside:
+                    if previous is not None and joins:
+                        run.append(self._ring_node(previous, point))
                     self._close(run, way, width)
                     run, previous = [], None
+                    was_inside = point
                     continue
+                if was_inside and joins:
+                    run.append(self._ring_node(point, was_inside))
+                was_inside = False
                 if previous is not None:
                     steps = max(1, math.ceil(math.dist(previous, point) / ROAD_STEP))
                     for step in range(1, steps):
@@ -228,7 +251,51 @@ class Network:
                 run.append(self._node((point[0], point[1]), True))
                 previous = point
             self._close(run, way, width)
+        self._build_ring()
+        self.on_ring = np.zeros(len(self.xz), bool)
+        self.on_ring[list(self.ring_nodes)] = True
         self.xz_array = np.array(self.xz)
+
+    def _ring_node(self, outside: tuple[float, float], inside: tuple[float, float]) -> int:
+        """The node where a street from `outside` to `inside` meets the ring."""
+        best = 1.0
+        for axis in (0, 1):
+            step = inside[axis] - outside[axis]
+            for edge in (RING_MIN, RING_MAX):
+                if step != 0.0:
+                    t = (edge - outside[axis]) / step
+                    other = outside[1 - axis] + (inside[1 - axis] - outside[1 - axis]) * t
+                    if 0.0 <= t < best and RING_MIN - 1e-6 <= other <= RING_MAX + 1e-6:
+                        best = t
+        x = outside[0] + (inside[0] - outside[0]) * best
+        z = outside[1] + (inside[1] - outside[1]) * best
+        # Snapped onto the ring's own line, to the nearest half metre along it.
+        on_x = min((RING_MIN, RING_MAX), key=lambda edge: abs(x - edge))
+        on_z = min((RING_MIN, RING_MAX), key=lambda edge: abs(z - edge))
+        if abs(x - on_x) <= abs(z - on_z):
+            point = (on_x, min(max(round(z * 2) / 2, RING_MIN), RING_MAX))
+        else:
+            point = (min(max(round(x * 2) / 2, RING_MIN), RING_MAX), on_z)
+        self.ring_joins.add(point)
+        return self._node(point, True)
+
+    def _build_ring(self) -> None:
+        corners = [(RING_MIN, RING_MIN), (RING_MAX, RING_MIN), (RING_MAX, RING_MAX), (RING_MIN, RING_MAX)]
+        two_way, _ = WIDTHS[RING_CLASS]
+        for index, start in enumerate(corners):
+            end = corners[(index + 1) % 4]
+            axis = 0 if start[1] == end[1] else 1
+            marks = {start[axis], end[axis]}
+            marks.update(float(mark) for mark in np.arange(RING_MIN + ROAD_STEP, RING_MAX, ROAD_STEP))
+            marks.update(point[axis] for point in self.ring_joins if point[1 - axis] == start[1 - axis])
+            ordered = sorted(marks, reverse=start[axis] > end[axis])
+            run = []
+            for mark in ordered:
+                point = (mark, start[1]) if axis == 0 else (start[0], mark)
+                run.append(self._node(point, True))
+            self.pieces.append({"class": RING_CLASS, "width": two_way, "bridge": False, "tunnel": False, "foot": False,
+                "two_way": True, "level": 0, "nodes": run})
+            self.ring_nodes.update(run)
 
     def _node(self, point: tuple[float, float], shared: bool) -> int:
         if shared and point in self.index:
@@ -279,12 +346,19 @@ def solve_heights(net: Network, land: Land) -> np.ndarray:
     floor = np.where(in_air, np.where(over_water, land.water_level + WATER_CLEARANCE, ground + 0.5), -np.inf)
     pinned = np.full(count, np.nan)
     heights = target.copy()
+    x, z = net.xz_array[:, 0], net.xz_array[:, 1]
+    beyond = np.maximum(np.maximum(RING_MIN - x, x - RING_MAX), np.maximum(RING_MIN - z, z - RING_MAX))
+    level_with_ring = net.on_ring | (on_ground & (beyond < RING_BESIDE))
     for round_number in range(8):
         pull = np.where(on_ground, np.where(on_road, GROUND_PULL, FOOT_PULL), 0.0)
         goal = target.copy()
         held = ~np.isnan(pinned)
         pull[held] = 2000.0
         goal[held] = pinned[held]
+        # The ring stays dead level with the centre it runs round, and so
+        # does any street that runs close alongside it.
+        pull[level_with_ring] = 2000.0
+        goal[level_with_ring] = RING_HEIGHT
         heights = spsolve((laplacian + sparse.diags(pull + 1e-9)).tocsc(), pull * goal + 1e-9 * target)
         need = floor.copy()
         for upper, lower in crossings:

@@ -130,8 +130,13 @@ static func _load() -> void:
 	shader.code = """
 shader_type spatial;
 render_mode cull_disabled;
+uniform sampler2D tarmac : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D paving : filter_linear_mipmap_anisotropic, repeat_enable;
 void fragment() {
-	vec3 color = COLOR.rgb;
+	// Mid-grey textures over the road's own colour: slabs on pavements and
+	// paths (the paler surfaces), tarmac on the carriageway.
+	float pale = smoothstep(0.3, 0.42, dot(COLOR.rgb, vec3(0.333)));
+	vec3 color = COLOR.rgb * mix(texture(tarmac, UV / 4.0).rgb, texture(paving, UV / 2.0).rgb, pale) * 2.0;
 	float paint = COLOR.a;
 	float side = abs(UV.x);
 	if (paint > 0.4) {
@@ -154,6 +159,8 @@ void fragment() {
 """
 	_material = ShaderMaterial.new()
 	_material.shader = shader
+	_material.set_shader_parameter(&"tarmac", load("res://assets/textures/wall_concrete.png"))
+	_material.set_shader_parameter(&"paving", load("res://assets/textures/paving.png"))
 	if _bytes.size() < 8:
 		push_error("Streets: %s is missing; run tools/make_chongqing.py" % DATA)
 		_bytes = PackedByteArray([0])

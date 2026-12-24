@@ -240,6 +240,17 @@ The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. Thi
 - **Inside the rooms.** Furniture is KayKit Furniture Bits models (`assets/furniture/`) where there is one, hand-built props from `scripts/world/props.gd` (plastic chairs, swivel chairs, a boombox, water cans, a kettle, a chess set, a grill, plants) and plain boxes for the rest (shop shelving, counters, safes). The people who belong there are inside: a keeper behind every counter, cooks, brokers, mechanics, clerks, customers, and a resident in about half the flats. Staff stand their ground and see what you do; the rest run. Where the building is tall enough and the room at least 5.5 m by 6.5 m, the room has a second storey up a stair on its left wall: shopkeepers live over the shop (with the family savings), flats have bedrooms, firms a back office with a safe, traders a stock room. A room 9.2 m wide or more is split by a partition into the main room and a side room (store room, kitchen or meeting room).
 - **Not yet.** Railways and the monorail. Rooms are one storey of plain box furniture with nobody in them, and the game's fence, dealer, police and pedestrians are still only in the old centre. Police do not path outside the centre, and the rivers can be walked into. Tunnels are unlit. `tools/make_chongqing.py` rebuilds the land, roads and buildings; `tools/fetch_chongqing_buildings.py` downloads the footprints. `roads.bin` and `buildings.bin` are read as plain files, so an export preset must include `*.bin`.
 
+## Getting about, and starting again
+
+- Every open door has a short ramp from the ground up to its threshold, since the land rarely meets a doorstep exactly.
+- A level ring road runs round the old centre, a little outside its edge. All twenty of the centre's road ends run onto it, and the real streets that used to stop at the centre's edge join it, so a car can drive out into the city and back.
+- Being caught or shot down puts the city back to an ordinary day: heat is cleared, witnesses calm down, bodies are removed, the extra police leave, and alarms and cameras go quiet.
+
+## Textures and shaders
+
+- Building walls, roofs and room floors, the ground, the roads and the pavements carry textures from Jacob's packs. They are greyed first (`tools/make_textures.py`), so they add detail to the colours the game already chose. Each building keeps one wall material: brick, plaster, concrete, tiles or stone.
+- The sky is a painted one with drifting clouds (`assets/shaders/sky.gdshader`), and the rivers ripple.
+
 ## Art and sound
 
 Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Buildings are covered in wall panels from the Downtown City MegaKit, merged into one mesh per building. Characters are Universal Base Characters playing the Universal Animation Library (`scripts/npc/character_model.gd`); the bodies come undressed, so a shader paints shirts, trousers and shoes on through a mask. Guns come from the Asimov Weapon Pack. Sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the houses, which have interiors, get the same panels over their hollow shells with a gap left for the doorway (`Models.dress_shell`). Roads, crossings, manholes, planters and bollards are Downtown kit pieces, and the pavements use its concrete texture. Cars, street lamps, benches and bins are still the earlier KayKit models.
