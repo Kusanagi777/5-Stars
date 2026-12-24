@@ -16,6 +16,10 @@ const SIGHT_RANGE := 45.0
 ## Distance the car looks ahead along the roads when following them.
 const LOOKAHEAD := 9.0
 const RAM_SLOWDOWN := 0.5
+## Seconds between working out the way through the real streets again.
+const ROUTE_EVERY := 1.5
+## Out in the real city the crew gets out this close, once the road runs out.
+const STREET_DEPLOY_DISTANCE := 35.0
 const CREW := 2
 const COLOR_BODY := Color(0.9, 0.9, 0.92)
 
@@ -32,6 +36,8 @@ var _stuck_time := 0.0
 var _reverse_left := 0.0
 var _ram_wait := 0.0
 var _siren: AudioStreamPlayer3D
+var _route := PackedInt32Array()
+var _route_wait := 0.0
 
 
 static func create_police(owner_dispatch: PoliceDispatch) -> PoliceCar:
@@ -88,11 +94,18 @@ func _physics_process(delta: float) -> void:
 	# the road; otherwise follow the streets round to it.
 	var aim := target
 	if distance > DEPLOY_DISTANCE * 1.5 and not _clear_run_to(target):
-		if Roads.distance(global_position, target) < 4.0:
+		if not StreetGraph.in_centre(global_position) or not StreetGraph.in_centre(target):
+			aim = _street_aim(target, delta)
+			if _route.size() <= 1 and distance < STREET_DEPLOY_DISTANCE:
+				# As near as the streets go: the crew continues on foot.
+				_deploy_crew()
+				return
+		elif Roads.distance(global_position, target) < 4.0:
 			# As near as the road goes: the crew continues on foot.
 			_deploy_crew()
 			return
-		aim = Roads.ahead(global_position, target, LOOKAHEAD)
+		else:
+			aim = Roads.ahead(global_position, target, LOOKAHEAD)
 
 	_drive_toward(aim, delta)
 
@@ -110,7 +123,7 @@ func _drive_toward(aim: Vector3, delta: float) -> void:
 		_reverse_left -= delta
 		wanted_speed = -MAX_REVERSE
 		steer = -steer
-	elif absf(speed) < 0.5:
+	elif absf(speed) < 1.5:
 		_stuck_time += delta
 		if _stuck_time > 1.0:
 			_stuck_time = 0.0
@@ -122,14 +135,31 @@ func _drive_toward(aim: Vector3, delta: float) -> void:
 	rotation.y += steer * TURN_RATE * clampf(speed / 6.0, -1.0, 1.0) * delta
 
 	var forward := -global_basis.z
+	var before := global_position
 	_drive(forward * speed, delta)
-	speed = velocity.dot(forward)
+	# No faster than the car really went, so one pushing at a wall reads
+	# as stopped and backs away.
+	var covered := (global_position - before).length() / delta
+	speed = clampf(velocity.dot(forward), -covered - 1.0, covered + 1.0)
 	for index in get_slide_collision_count():
 		var other := get_slide_collision(index).get_collider() as Car
 		if other != null and other.driver != null and _ram_wait <= 0.0:
 			# Ramming knocks the speed out of the player's car.
 			_ram_wait = 1.0
 			other.speed *= RAM_SLOWDOWN
+
+
+## Where to steer to reach `target` by the real city's streets: a point a
+## little way along the route there, which is worked out again every so
+## often as the target moves.
+func _street_aim(target: Vector3, delta: float) -> Vector3:
+	_route_wait -= delta
+	if _route_wait <= 0.0:
+		_route_wait = ROUTE_EVERY
+		_route = StreetGraph.route(StreetGraph.nearest(global_position), StreetGraph.nearest(target))
+	while _route.size() > 1 and _flat_distance(StreetGraph.point(_route[0])) < LOOKAHEAD:
+		_route.remove_at(0)
+	return StreetGraph.point(_route[0]) if not _route.is_empty() else target
 
 
 ## The crew gets out and carries on as officers on foot.
@@ -153,7 +183,7 @@ func _sees(player: Player) -> bool:
 ## True if nothing solid lies between the car and `point` at bumper height.
 func _clear_run_to(point: Vector3) -> bool:
 	var from := global_position + Vector3.UP * 0.8
-	var to := Vector3(point.x, 0.8, point.z)
+	var to := point + Vector3.UP * 0.8
 	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 

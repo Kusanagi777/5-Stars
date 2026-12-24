@@ -184,6 +184,11 @@ func _send_cars() -> void:
 		# the last, facing the way it will drive.
 		car.position = Roads.ahead(spawn, last_known_position, i * 12.0)
 		var ahead := Roads.ahead(spawn, last_known_position, i * 12.0 + 10.0)
+		if not StreetGraph.in_centre(last_known_position):
+			# Out in the real city the car starts where it arrives,
+			# pointing at the scene, and finds its own way by the streets.
+			car.position = spawn
+			ahead = last_known_position
 		if not ahead.is_equal_approx(car.position):
 			car.rotation.y = atan2(-(ahead.x - car.position.x), -(ahead.z - car.position.z))
 		add_child(car, true)
@@ -193,7 +198,8 @@ func _send_cars() -> void:
 ## officers: the nearest stretches of road other than the one they are on.
 func _set_up_roadblocks() -> void:
 	var wanted := ROADBLOCKS_BY_STARS[Heat.stars]
-	if _roadblocks.size() >= wanted:
+	# Roadblocks go on the old centre's street grid only, for now.
+	if _roadblocks.size() >= wanted or not StreetGraph.in_centre(last_known_position):
 		return
 	var stretches := Roads.stretches()
 	var order: Array = range(stretches.size())
@@ -247,16 +253,43 @@ func _replace_losses() -> void:
 
 
 func _spawn_officer(at: Vector3) -> Officer:
+	var officer := make_officer(at)
+	add_child(officer, true)
+	return officer
+
+
+## An officer ready to be put in the world by whoever asked for one.
+func make_officer(at: Vector3) -> Officer:
 	var officer: Officer = OFFICER_SCENE.instantiate()
 	officer.dispatch = self
 	officer.squad_index = _officers_spawned
 	_officers_spawned += 1
 	officer.position = at
-	add_child(officer, true)
 	return officer
 
 
+## Somewhere on the real city's streets for police to arrive: a street or
+## so from the place, out of the player's lap. The place itself if no
+## street is near.
+func _street_arrival(place: Vector3) -> Vector3:
+	var spots := StreetGraph.points_around(place, ARRIVAL_MIN_DISTANCE, ARRIVAL_MIN_DISTANCE * 2.0)
+	# Not in a tunnel or on a bridge, which may pass far over or under.
+	for attempt in 8:
+		if spots.is_empty():
+			break
+		var spot := spots[randi() % spots.size()]
+		var open_road := true
+		for arc: int in StreetGraph.arcs_from(spot):
+			if StreetGraph.arc_flags(arc) & (StreetGraph.BRIDGE | StreetGraph.TUNNEL) != 0:
+				open_road = false
+		if open_road:
+			return StreetGraph.point(spot) + Vector3.UP * 0.4
+	return place
+
+
 func _nearest_spawn_point(to: Vector3) -> Vector3:
+	if not StreetGraph.in_centre(to):
+		return _street_arrival(to)
 	var best := spawn_points[0]
 	for point in spawn_points:
 		if point.distance_squared_to(to) < best.distance_squared_to(to):
@@ -267,6 +300,8 @@ func _nearest_spawn_point(to: Vector3) -> Vector3:
 ## Reinforcements arrive at the nearest junction that is not on top of
 ## where the player was last known to be.
 func _farthest_spawn_point() -> Vector3:
+	if not StreetGraph.in_centre(last_known_position):
+		return _street_arrival(last_known_position)
 	var best := spawn_points[0]
 	var best_distance := INF
 	var farthest := spawn_points[0]
