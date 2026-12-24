@@ -34,6 +34,8 @@ const COLOR_RIVER_BED := Color(0.2, 0.19, 0.15)
 const COLOR_WATER := Color(0.36, 0.33, 0.22, 0.9)
 
 static var _heights := PackedFloat32Array()
+## 1 where the land is holed for a tunnel mouth.
+static var _holes := PackedByteArray()
 static var _columns := 0
 static var _rows := 0
 
@@ -90,8 +92,10 @@ static func _load() -> void:
 	_rows = image.get_height()
 	var bytes := image.get_data()
 	_heights.resize(_columns * _rows)
+	_holes.resize(_columns * _rows)
 	for index in _columns * _rows:
 		_heights[index] = (bytes[index * 3] * 256 + bytes[index * 3 + 1]) / HEIGHT_SCALE - HEIGHT_OFFSET
+		_holes[index] = 1 if bytes[index * 3 + 2] > 127 else 0
 
 
 static func _sample(column: int, row: int) -> float:
@@ -265,6 +269,8 @@ func _grid_mesh(column: int, row: int, cells_x: int, cells_z: int, step: int) ->
 	for z in cells_z:
 		for x in cells_x:
 			var corner := z * across + x
+			if step == 1 and _holed(column + x, row + z):
+				continue
 			indices[at] = corner
 			indices[at + 1] = corner + 1
 			indices[at + 2] = corner + across
@@ -272,6 +278,7 @@ func _grid_mesh(column: int, row: int, cells_x: int, cells_z: int, step: int) ->
 			indices[at + 4] = corner + across + 1
 			indices[at + 5] = corner + across
 			at += 6
+	indices.resize(at)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -281,6 +288,15 @@ func _grid_mesh(column: int, row: int, cells_x: int, cells_z: int, step: int) ->
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+## Whether the square of land whose north-west corner is this sample is cut
+## away for a tunnel mouth.
+func _holed(column: int, row: int) -> bool:
+	if column + 1 >= _columns or row + 1 >= _rows:
+		return false
+	var index := row * _columns + column
+	return _holes[index] + _holes[index + 1] + _holes[index + _columns] + _holes[index + _columns + 1] > 0
 
 
 func _ground_color(height: float, slope: float, column: int, row: int) -> Color:

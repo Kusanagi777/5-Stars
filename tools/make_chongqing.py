@@ -7,12 +7,15 @@ flattened and a level pad for the hand-built city centre at Jiefangbei.
 Streets: OpenStreetMap roads (tools/data/chongqing_streets.json.gz, via
 Overture Maps). Every drivable road gets a height at each point: on the
 ground it follows the land, smoothed; on a bridge it runs straight between
-its ends, lifted over whatever it crosses. The land is then cut and filled
-to sit just under the ground roads.
+its ends, lifted over whatever it crosses; in a tunnel it runs straight
+between its ends, sunk under whatever it crosses. The land is then cut and
+filled to sit just under the ground roads. A tunnel with little land over it
+becomes an open cutting; the rest is a bored tube. Footpaths and steps ride
+on the land as it is.
 
 Writes, in assets/chongqing/:
   height.png  height packed into red (high byte) and green (low byte), one
-              pixel per terrain vertex
+              pixel per terrain vertex; blue marks land holed for a tunnel mouth
   roads.png   where ground roads are, for colouring the land
   roads.bin   the road ribbons, grouped by terrain chunk
   buildings.bin  building outlines and heights, grouped by terrain chunk
@@ -67,7 +70,13 @@ WIDTHS = {
     "motorway": (20.0, 12.0), "trunk": (18.0, 11.0), "primary": (16.0, 10.0),
     "secondary": (12.0, 8.0), "tertiary": (9.0, 7.0), "residential": (7.0, 6.0),
     "unclassified": (7.0, 6.0), "living_street": (6.0, 5.0), "service": (5.0, 4.5),
+    "pedestrian": (5.0, 5.0), "footway": (2.6, 2.6), "path": (2.2, 2.2), "steps": (3.0, 3.0),
 }
+FOOT = ("pedestrian", "footway", "path", "steps")
+FOOT_PULL = 0.4         # footpaths hug the land more closely than roads
+TUBE_HEIGHT = 5.5       # inside height of a road tunnel
+TUBE_COVER = 6.5        # a tunnel with less land than this over it is an open cutting
+SHORTEST_TUBE = 3       # road points
 CLASSES = list(WIDTHS)
 LINK_WIDTH = 6.5
 GROUND_PULL = 0.05      # how hard a ground road is held to the land; lower is smoother
@@ -232,7 +241,10 @@ class Network:
     def _close(self, run: list[int], way: dict, width: float) -> None:
         if len(run) < 2:
             return
+        foot = way["class"] in FOOT
         self.pieces.append({"class": way["class"], "width": width, "bridge": bool(way.get("bridge")),
+            "tunnel": bool(way.get("tunnel")) and not foot and not way.get("bridge"), "foot": foot,
+            "two_way": not way.get("oneway") and way.get("subclass") != "link",
             "level": max(way.get("level") or 0, 0), "nodes": run})
 
 
@@ -241,11 +253,17 @@ def solve_heights(net: Network, land: Land) -> np.ndarray:
     ground = land.at(net.xz_array[:, 0], net.xz_array[:, 1])
     target = np.maximum(ground, land.water_level + CAUSEWAY)
     on_ground = np.zeros(count, bool)
+    on_road = np.zeros(count, bool)
+    in_tunnel = np.zeros(count, bool)
     rows, columns = [], []
     for piece in net.pieces:
         nodes = piece["nodes"]
-        if not piece["bridge"]:
+        if piece["tunnel"]:
+            in_tunnel[nodes] = True
+        elif not piece["bridge"]:
             on_ground[nodes] = True
+            if not piece["foot"]:
+                on_road[nodes] = True
         rows += nodes[:-1]
         columns += nodes[1:]
     rows_a, columns_a = np.array(rows), np.array(columns)
@@ -254,33 +272,44 @@ def solve_heights(net: Network, land: Land) -> np.ndarray:
     adjacency = ((adjacency + adjacency.T) > 0).astype(np.float64).tocsr()
     laplacian = sparse.diags(np.asarray(adjacency.sum(axis=1)).ravel()) - adjacency
 
-    crossings = find_crossings(net)
-    print(f"  {count} road points, {len(crossings)} bridges over roads")
-    over_water = (~on_ground) & (ground < land.water_level)
-    floor = np.where(on_ground, -np.inf, np.where(over_water, land.water_level + WATER_CLEARANCE, ground + 0.5))
-    pinned = np.full(count, -np.inf)
+    crossings, unders = find_crossings(net)
+    print(f"  {count} road points, {len(crossings)} bridges over roads, {len(unders)} tunnels under roads")
+    in_air = ~on_ground & ~in_tunnel
+    over_water = in_air & (ground < land.water_level)
+    floor = np.where(in_air, np.where(over_water, land.water_level + WATER_CLEARANCE, ground + 0.5), -np.inf)
+    pinned = np.full(count, np.nan)
     heights = target.copy()
     for round_number in range(8):
-        pull = np.where(on_ground, GROUND_PULL, 0.0)
+        pull = np.where(on_ground, np.where(on_road, GROUND_PULL, FOOT_PULL), 0.0)
         goal = target.copy()
-        held = pinned > -np.inf
+        held = ~np.isnan(pinned)
         pull[held] = 2000.0
         goal[held] = pinned[held]
         heights = spsolve((laplacian + sparse.diags(pull + 1e-9)).tocsc(), pull * goal + 1e-9 * target)
         need = floor.copy()
         for upper, lower in crossings:
             np.maximum.at(need, upper, heights[lower].max() + CLEARANCE)
+        cap = np.full(count, np.inf)
+        for lower, upper in unders:
+            np.minimum.at(cap, lower, heights[upper].min() - CLEARANCE)
+        cap[on_ground] = np.inf
         short = heights < need - 0.25
-        if not short.any():
+        tall = (heights > cap + 0.25) & ~short
+        if not short.any() and not tall.any():
             break
-        pinned[short] = np.maximum(pinned[short], need[short])
-        print(f"  round {round_number}: lifting {int(short.sum())} bridge points")
+        pinned[short] = np.fmax(pinned[short], need[short])
+        pinned[tall] = np.fmin(pinned[tall], cap[tall])
+        print(f"  round {round_number}: lifting {int(short.sum())} bridge points, sinking {int(tall.sum())} tunnel points")
+    net.under_tunnel = np.zeros(count, bool)
+    for lower, upper in unders:
+        net.under_tunnel[upper] = True
     return heights
 
 
-def find_crossings(net: Network) -> list[tuple[list[int], list[int]]]:
-    """Pairs of (upper segment's nodes, lower segment's nodes) where a bridge
-    passes over another road without joining it."""
+def find_crossings(net: Network) -> tuple[list, list]:
+    """Two lists of (first segment's nodes, second segment's nodes): where a
+    bridge passes over another road without joining it (bridge first), and
+    where a tunnel passes under one (tunnel first)."""
     xz = net.xz_array
     grid = defaultdict(list)
     segments = []
@@ -297,9 +326,10 @@ def find_crossings(net: Network) -> list[tuple[list[int], list[int]]]:
         return side(p, q, r) * side(p, q, s) < 0 and side(r, s, p) * side(r, s, q) < 0
 
     found = []
+    unders = []
     for index, (a, b, piece_index) in enumerate(segments):
         piece = net.pieces[piece_index]
-        if not piece["bridge"]:
+        if not piece["bridge"] and not piece["tunnel"]:
             continue
         mid = (xz[a] + xz[b]) / 2
         cx, cz = int(mid[0] // 30), int(mid[1] // 30)
@@ -310,11 +340,37 @@ def find_crossings(net: Network) -> list[tuple[list[int], list[int]]]:
                     if other_piece_index == piece_index or len({a, b, c, d}) < 4:
                         continue
                     other = net.pieces[other_piece_index]
+                    if piece["tunnel"]:
+                        if not other["tunnel"] and not other["bridge"] and crosses(xz[a], xz[b], xz[c], xz[d]):
+                            unders.append(([a, b], [c, d]))
+                        continue
                     if other["level"] > piece["level"] or (other["level"] == piece["level"] and other["bridge"]):
                         continue
                     if crosses(xz[a], xz[b], xz[c], xz[d]):
                         found.append(([a, b], [c, d]))
-    return found
+    return found, unders
+
+
+def find_tubes(net: Network, heights: np.ndarray, land: Land) -> None:
+    """Marks which points of each tunnel are bored through the hill. The rest
+    of a tunnel, where there is too little land over it, is an open cutting."""
+    natural = land.at(net.xz_array[:, 0], net.xz_array[:, 1])
+    bored = 0.0
+    for piece in net.pieces:
+        nodes = np.array(piece["nodes"])
+        tube = np.zeros(len(nodes), bool)
+        if piece["tunnel"]:
+            tube = natural[nodes] - heights[nodes] >= TUBE_COVER
+            tube[0] = tube[-1] = False
+            labels, count = ndimage.label(tube)
+            for label in range(1, count + 1):
+                if (labels == label).sum() < SHORTEST_TUBE:
+                    tube[labels == label] = False
+            if tube.any():
+                steps = np.linalg.norm(np.diff(net.xz_array[nodes], axis=0), axis=1)
+                bored += steps[tube[:-1] & tube[1:]].sum()
+        piece["tube"] = tube
+    print(f"  {bored / 1000:.1f} km of tunnel bored through hills")
 
 
 def grade(net: Network, heights: np.ndarray, land: Land) -> None:
@@ -328,13 +384,15 @@ def grade(net: Network, heights: np.ndarray, land: Land) -> None:
     lowest = np.full(land.height.shape, np.inf)
     xz = net.xz_array
     for piece in net.pieces:
-        if piece["bridge"]:
+        if piece["bridge"] or piece["foot"]:
             continue
         cover = piece["width"] / 2 + UNDER_ROAD
         level = piece["width"] / 2 + SHOULDER
         reach = level + BANK
         nodes = piece["nodes"]
-        for a, b in zip(nodes[:-1], nodes[1:]):
+        for index, (a, b) in enumerate(zip(nodes[:-1], nodes[1:])):
+            if piece["tube"][index] or piece["tube"][index + 1]:
+                continue
             ax, az = xz[a]
             bx, bz = xz[b]
             c0 = max(int((min(ax, bx) - reach) / land.cell + land.origin_x), 0)
@@ -364,6 +422,23 @@ def grade(net: Network, heights: np.ndarray, land: Land) -> None:
     land.height = np.where(touched, bed + (land.height - bed) * blend, land.height)
     land.height = np.minimum(land.height, lowest)
 
+    # Just inside a tunnel mouth the cutting's slope would lie across the
+    # tube. The land is holed there, and the tube gets a wide roof to stand on.
+    land.holes = np.zeros(land.height.shape, bool)
+    graded = land.at(xz[:, 0], xz[:, 1])
+    for piece in net.pieces:
+        nodes = np.array(piece["nodes"])
+        piece["roofed"] = piece["tube"] & (graded[nodes] < heights[nodes] + TUBE_HEIGHT + 1.5)
+        reach = piece["width"] / 2 + 3.0
+        for node in nodes[piece["roofed"]]:
+            x, z = xz[node]
+            c0 = max(int((x - reach) / land.cell + land.origin_x), 0)
+            c1 = min(int((x + reach) / land.cell + land.origin_x) + 2, land.columns)
+            r0 = max(int((z - reach) / land.cell + land.origin_y), 0)
+            r1 = min(int((z + reach) / land.cell + land.origin_y) + 2, land.rows)
+            near = np.hypot(land.gx[None, c0:c1] - x, land.gz[r0:r1, None] - z) < reach
+            land.holes[r0:r1, c0:c1] |= near
+
 
 def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
     xz = net.xz_array
@@ -372,6 +447,10 @@ def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
         nodes = piece["nodes"]
         np.add.at(degree, nodes[1:-1], 2)
         np.add.at(degree, [nodes[0], nodes[-1]], 1)
+    on_road = np.zeros(len(net.xz), bool)
+    for piece in net.pieces:
+        if not piece["foot"]:
+            on_road[piece["nodes"]] = True
     chunks = defaultdict(list)
     far = []
     mask = Image.new("L", (land.columns * 2, land.rows * 2), 0)
@@ -381,18 +460,31 @@ def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
         points = xz[nodes]
         tangent = np.gradient(points, axis=0)
         tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-6)
-        # Parapets open up around junctions so joining roads can get on.
-        joined = degree[nodes] > 2
+        across = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+        level = heights[nodes].copy()
+        if piece["foot"] and not piece["bridge"]:
+            # Footpaths are not graded into the land, so they ride on top of
+            # it, except where they meet a road.
+            edge = across * piece["width"] / 2
+            top = np.maximum.reduce([land.at(points[:, 0], points[:, 1]),
+                land.at(points[:, 0] + edge[:, 0], points[:, 1] + edge[:, 1]),
+                land.at(points[:, 0] - edge[:, 0], points[:, 1] - edge[:, 1])]) + 0.05
+            level = np.where(on_road[nodes], level, np.maximum(level, top))
+        # Parapets, pavements and walls open up around junctions so joining
+        # roads can get on, and where a tunnel passes underneath.
+        joined = (degree[nodes] > 2) | net.under_tunnel[nodes]
         joined[0] |= degree[nodes[0]] > 1
         joined[-1] |= degree[nodes[-1]] > 1
-        opened = ndimage.binary_dilation(joined, iterations=2)
-        rows = np.column_stack([points[:, 0], heights[nodes], points[:, 1], -tangent[:, 1], tangent[:, 0], opened.astype(float)]).astype("<f4")
-        flags = 1 if piece["bridge"] else 0
+        opened = ndimage.binary_dilation(joined, iterations=2 if piece["width"] < 12 else 3)
+        marks = opened * 1.0 + piece["tube"] * 2.0 + piece["roofed"] * 4.0
+        rows = np.column_stack([points[:, 0], level, points[:, 1], across[:, 0], across[:, 1], marks]).astype("<f4")
+        flags = (1 if piece["bridge"] else 0) | (2 if piece["tunnel"] else 0) | (4 if piece["class"] == "steps" else 0) \
+            | (8 if piece["foot"] else 0) | (16 if piece["two_way"] else 0)
         header = lambda count: struct.pack("<BBfH", CLASSES.index(piece["class"]), flags, piece["width"] / 2, count)
-        if piece["bridge"] and piece["class"] in FAR_CLASSES:
+        if piece["bridge"] and piece["class"] in FAR_CLASSES and not piece["foot"]:
             thin = np.vstack([rows[:-1:3], rows[-1:]])
             far.append(header(len(thin)) + thin.tobytes())
-        if not piece["bridge"]:
+        if not piece["bridge"] and not piece["tube"].any():
             pixels = [((x / land.cell + land.origin_x) * 2, (z / land.cell + land.origin_y) * 2) for x, z in points]
             draw.line(pixels, fill=255, width=max(2, round(piece["width"] / land.cell * 2)))
         mids = (points[:-1] + points[1:]) / 2
@@ -444,8 +536,16 @@ def write_buildings(net: Network, heights: np.ndarray, land: Land) -> None:
         footprints = json.load(file)
     roads = []
     for piece in net.pieces:
-        line = shapely.LineString(net.xz_array[piece["nodes"]])
-        roads.append(line.buffer(piece["width"] / 2 + ROAD_SETBACK, cap_style="flat", quad_segs=2))
+        # A bored tunnel is deep under the buildings; everything else clears them.
+        labels, count = ndimage.label(~piece["tube"])
+        for label in range(1, count + 1):
+            where = np.flatnonzero(labels == label)
+            where = np.arange(max(where[0] - 1, 0), min(where[-1] + 2, len(labels)))
+            if len(where) < 2:
+                continue
+            line = shapely.LineString(net.xz_array[np.array(piece["nodes"])[where]])
+            setback = 1.0 if piece["foot"] else ROAD_SETBACK
+            roads.append(line.buffer(piece["width"] / 2 + setback, cap_style="flat", quad_segs=2))
     tree = STRtree(roads)
     slab = shapely.box(PAD_MIN, PAD_MIN, PAD_MAX, PAD_MAX)
     rng = np.random.default_rng(BUILDING_SEED)
@@ -499,6 +599,7 @@ def write_height(land: Land) -> None:
     image = np.zeros((land.rows, land.columns, 3), np.uint8)
     image[..., 0] = packed >> 8
     image[..., 1] = packed & 255
+    image[..., 2] = land.holes * 255
     Image.fromarray(image).save(os.path.join(OUT, "height.png"))
 
 
@@ -521,6 +622,7 @@ def main() -> None:
     lengths, grades = np.concatenate(lengths), np.concatenate(grades)
     print(f"  {lengths.sum() / 1000:.0f} km of road; grade percentiles 50/90/99/max: "
         + " ".join(f"{np.percentile(grades, p) * 100:.0f}%" for p in (50, 90, 99, 100)))
+    find_tubes(net, heights, land)
     grade(net, heights, land)
     write_roads(net, heights, land)
     write_height(land)
