@@ -59,6 +59,14 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
   police have not seen removes some heat. Each costume works once per chase.
 - **Heavy weapons** show on your back and hip, and an officer who sees one adds
   heat.
+- **Aiming and reloading.** The camera sits over the right shoulder. Hold
+  right mouse or the left trigger with a gun drawn to aim: the view pulls
+  in, the crosshair tightens and shots go exactly where it points, while
+  shots from the hip stray a little. Guns hold a magazine (pistol 12,
+  silenced pistol 10, tranquilliser 1, shotgun 6, rifle 30) and reload when
+  empty or on R or a right-stick click. Spare ammunition is unlimited for
+  now. Officers reload after eight shots, shown as RELOADING over their
+  heads.
 - **Combat.** You start with a pistol (press 1 to draw it). Fists, pistol, silenced pistol, shotgun and rifle. Whatever is
   under the crosshair within range is hit. Ammunition is unlimited for now.
 - **Killing.** Search the body for cash. Anyone who sees the attack reports it,

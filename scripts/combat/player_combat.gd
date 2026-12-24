@@ -2,10 +2,13 @@ class_name PlayerCombat
 extends Node
 ## The player's attacks. One equipped weapon is drawn at a time, or none for
 ## fists. Attacks are instant: whatever is under the crosshair within range
-## is hit.
+## is hit. Guns hold a magazine of rounds and are reloaded when it runs dry
+## or on the reload key; spare ammunition is unlimited. Shots from the hip
+## stray a little, and aimed shots go exactly where the crosshair is.
 
 const FISTS: Dictionary = {"name": "Fists", "damage": 34.0, "interval": 0.5, "range": 2.2, "noise": 0.0}
 const HIT_MASK := 21  # World, NPCs and vehicles.
+const SIGHT_RANGE := 100.0
 const TRACER_TIME := 0.06
 const TRACER_COLOR := Color(1.0, 0.9, 0.5)
 
@@ -18,7 +21,21 @@ var weapon_name: String:
 	get:
 		return _stats()["name"]
 
+## Rounds left in the drawn weapon's magazine. Fists have none.
+var rounds: int:
+	get:
+		return _rounds.get(drawn, magazine_size)
+var magazine_size: int:
+	get:
+		return _stats().get("magazine", 0)
+var is_reloading: bool:
+	get:
+		return _reload_left > 0.0
+
 var _cooldown := 0.0
+var _reload_left := 0.0
+# Rounds left in each weapon that has been fired, by item id.
+var _rounds: Dictionary[StringName, int] = {}
 
 @onready var _player: Player = get_parent()
 @onready var _camera: Camera3D = $"../CameraPivot/SpringArm3D/Camera3D"
@@ -46,8 +63,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		cycle(-1)
 
 
+
 func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
+	if _reload_left > 0.0:
+		_reload_left -= delta
+		if _reload_left <= 0.0:
+			_reload_left = 0.0
+			_rounds[drawn] = magazine_size
+	if Input.is_action_just_pressed("reload"):
+		reload()
 	# A click that is only there to recapture the mouse is not an attack.
 	var stray_click := (
 		Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
@@ -58,8 +83,17 @@ func _physics_process(delta: float) -> void:
 
 ## Draws an equipped weapon, or holsters with &"".
 func draw(id: StringName) -> void:
-	if id == &"" or Loadout.is_equipped(id):
+	if (id == &"" or Loadout.is_equipped(id)) and id != drawn:
 		drawn = id
+		_reload_left = 0.0  # A reload that was not finished starts again.
+
+
+## Starts refilling the magazine. Returns false if there is nothing to do.
+func reload() -> bool:
+	if magazine_size == 0 or is_reloading or rounds == magazine_size:
+		return false
+	_reload_left = _stats()["reload"]
+	return true
 
 
 ## Steps through fists and every equipped weapon, forward or back.
@@ -69,27 +103,50 @@ func cycle(step: int) -> void:
 	for heavy in [Loadout.heavy_back, Loadout.heavy_hip]:
 		if heavy != &"":
 			choices.append(heavy)
-	drawn = choices[posmod(choices.find(drawn) + step, choices.size())]
+	draw(choices[posmod(choices.find(drawn) + step, choices.size())])
 
 
 ## Attacks with the drawn weapon if it is ready. Returns true if it fired.
 func attack() -> bool:
 	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null or _player.vehicle != null:
 		return false
+	if is_reloading:
+		return false
+	if magazine_size > 0 and rounds == 0:
+		reload()
+		return false
 	var stats := _stats()
+	if magazine_size > 0:
+		_rounds[drawn] = rounds - 1
 	var weapon_range: float = stats["range"]
 	var noise: float = stats["noise"]
 	_cooldown = stats["interval"]
 
 	# Start the ray level with the player so nothing behind them is hit.
-	var direction: Vector3 = -_camera.global_basis.z
-	var from := _camera.global_position + direction * _camera.global_position.distance_to(_pivot.global_position)
-	var to := from + direction * weapon_range
+	# The crosshair is the middle of the screen, wherever the camera sits.
+	# Find what is under it, then attack from the player toward that point,
+	# so the camera sitting off to one side does not throw close hits wide.
+	var centre := _camera.get_viewport().get_visible_rect().size / 2
+	var origin := _camera.project_ray_origin(centre)
+	var direction := _camera.project_ray_normal(centre)
+	if not _player.is_aiming:
+		direction = _stray(direction, stats.get("spread", 0.0))
+	var space := _player.get_world_3d().direct_space_state
+	var behind := _camera.global_position.distance_to(_pivot.global_position)
+	# Look well past the weapon's reach, so that with nothing under the
+	# crosshair the attack still goes straight ahead.
+	var sight_end := origin + direction * (behind + SIGHT_RANGE)
+	var sight := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+		origin + direction * behind, sight_end, HIT_MASK, [_player.get_rid()]))
+	var target: Vector3 = sight.get("position", sight_end)
+
+	var from := _player.get_aim_point()
+	var to := from + from.direction_to(target) * weapon_range
 	var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK, [_player.get_rid()])
-	var hit := _player.get_world_3d().direct_space_state.intersect_ray(query)
+	var hit := space.intersect_ray(query)
 	var victim := hit.get("collider") as Node
 	if is_armed:
-		_show_tracer(_player.get_aim_point(), hit.get("position", to))
+		_show_tracer(from, hit.get("position", to))
 
 	if noise > 0.0:
 		get_tree().call_group(&"witnesses", &"hear_noise", _player.global_position, noise)
@@ -117,6 +174,15 @@ func resolve_hit(victim: Node, damage: float) -> void:
 		victim.die(crime, crime_id)
 	else:
 		victim.witness_instant_crime(crime, crime_id, true)
+
+
+## Tilts a shot off line by up to `degrees`, for firing from the hip.
+func _stray(direction: Vector3, degrees: float) -> Vector3:
+	if degrees <= 0.0:
+		return direction
+	var side := direction.cross(Vector3.UP).normalized()
+	var axis := side.rotated(direction, randf() * TAU)
+	return direction.rotated(axis, deg_to_rad(degrees) * sqrt(randf()))
 
 
 ## A brief streak from the player to where the shot landed.
@@ -147,4 +213,4 @@ func _stats() -> Dictionary:
 
 func _on_loadout_changed() -> void:
 	if drawn != &"" and not Loadout.is_equipped(drawn):
-		drawn = &""
+		draw(&"")

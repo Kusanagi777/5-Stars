@@ -22,6 +22,13 @@ extends CharacterBody3D
 @export var min_pitch := deg_to_rad(-70.0)
 @export var max_pitch := deg_to_rad(35.0)
 
+## Camera placement: over the right shoulder, and pulled in tight to aim.
+const SHOULDER_OFFSET := 0.75
+const AIM_SHOULDER_OFFSET := 0.95
+const AIM_DISTANCE := 2.6
+const AIM_FOV := 50.0
+const AIM_LOOK_SCALE := 0.6
+const CAMERA_LERP_SPEED := 12.0
 const MAX_HEALTH := 100.0
 ## Seconds without being hurt before health starts to come back.
 const REGEN_DELAY := 6.0
@@ -51,6 +58,14 @@ var visibility: float:
 			stance = 1.5
 		return stance * Loadout.visibility_multiplier
 
+## True while the aim button is held with a gun drawn. Aimed shots do not
+## stray, and the player turns to face where the camera looks.
+var is_aiming: bool:
+	get:
+		return (
+			Input.is_action_pressed("aim") and combat.is_armed
+			and vehicle == null and carried == null and not is_stunned
+		)
 ## The body slung over the player's shoulder, or null.
 var carried: Body
 ## The car the player is driving, or null.
@@ -87,6 +102,9 @@ var _height := STAND_HEIGHT
 @onready var _visual: Node3D = $Visual
 @onready var _pivot: Node3D = $CameraPivot
 @onready var _spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
+@onready var _camera: Camera3D = $CameraPivot/SpringArm3D/Camera3D
+@onready var _camera_distance: float = _spring_arm.spring_length
+@onready var _camera_fov: float = _camera.fov
 @onready var _headroom: RayCast3D = $Headroom
 @onready var _interact_area: Area3D = $InteractArea
 @onready var combat: PlayerCombat = $Combat
@@ -110,9 +128,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_pivot.rotation.y -= event.relative.x * mouse_sensitivity
+		var sensitivity := mouse_sensitivity * (AIM_LOOK_SCALE if is_aiming else 1.0)
+		_pivot.rotation.y -= event.relative.x * sensitivity
 		_spring_arm.rotation.x = clampf(
-			_spring_arm.rotation.x - event.relative.y * mouse_sensitivity, min_pitch, max_pitch
+			_spring_arm.rotation.x - event.relative.y * sensitivity, min_pitch, max_pitch
 		)
 
 
@@ -153,6 +172,7 @@ func _physics_process(delta: float) -> void:
 	if _since_hurt >= REGEN_DELAY:
 		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
 	_update_stick_look(delta)
+	_update_camera(delta)
 	if vehicle != null:
 		# The car does the moving; the player rides along inside it.
 		global_position = vehicle.global_position
@@ -182,7 +202,7 @@ func _physics_process(delta: float) -> void:
 		_sprint_latched = false
 	is_sprinting = (
 		(Input.is_action_pressed("sprint") or _sprint_latched)
-		and not is_crouching and not direction.is_zero_approx() and carried == null
+		and not is_aiming and not is_crouching and not direction.is_zero_approx() and carried == null
 	)
 	var speed := walk_speed
 	if is_crouching:
@@ -197,7 +217,9 @@ func _physics_process(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, target.x, accel * speed * delta)
 	velocity.z = move_toward(velocity.z, target.z, accel * speed * delta)
 
-	if not direction.is_zero_approx():
+	if is_aiming:
+		_visual.rotation.y = lerp_angle(_visual.rotation.y, _pivot.rotation.y, turn_speed * 2.0 * delta)
+	elif not direction.is_zero_approx():
 		var facing := atan2(-direction.x, -direction.z)
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, facing, turn_speed * delta)
 
@@ -215,7 +237,6 @@ func enter_vehicle(car: Car) -> void:
 	_collision.disabled = true
 	_visual.visible = false
 	_spring_arm.add_excluded_object(car.get_rid())
-	_spring_arm.spring_length *= DRIVING_CAMERA_DISTANCE
 
 
 ## Swings the camera round with the car as it turns.
@@ -234,7 +255,6 @@ func leave_vehicle() -> void:
 	_collision.disabled = false
 	_visual.visible = true
 	_spring_arm.remove_excluded_object(car.get_rid())
-	_spring_arm.spring_length /= DRIVING_CAMERA_DISTANCE
 	# The key that got the player out must not start getting back in.
 	_interact_latched = true
 
@@ -284,8 +304,28 @@ func _update_carrying() -> void:
 		Heat.resume_crime(carried.carry_crime, carried.carry_crime_id)
 
 
+## Eases the camera between the walking, aiming and driving views.
+func _update_camera(delta: float) -> void:
+	var distance := _camera_distance
+	var offset := SHOULDER_OFFSET
+	var fov := _camera_fov
+	if vehicle != null:
+		distance *= DRIVING_CAMERA_DISTANCE
+		offset = 0.0
+	elif is_aiming:
+		distance = AIM_DISTANCE
+		offset = AIM_SHOULDER_OFFSET
+		fov = AIM_FOV
+	var weight := minf(CAMERA_LERP_SPEED * delta, 1.0)
+	_spring_arm.spring_length = lerpf(_spring_arm.spring_length, distance, weight)
+	_camera.h_offset = lerpf(_camera.h_offset, offset, weight)
+	_camera.fov = lerpf(_camera.fov, fov, weight)
+
+
 func _update_stick_look(delta: float) -> void:
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	if is_aiming:
+		look *= AIM_LOOK_SCALE
 	_pivot.rotation.y -= look.x * stick_look_speed * delta
 	_spring_arm.rotation.x = clampf(
 		_spring_arm.rotation.x - look.y * stick_look_speed * 0.7 * delta, min_pitch, max_pitch

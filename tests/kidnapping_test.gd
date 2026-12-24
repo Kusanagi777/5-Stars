@@ -35,6 +35,7 @@ func _run() -> void:
 		civilian.free()
 	get_first_node_in_group("police_dispatch").free()
 	_player.get_node("CameraPivot/SpringArm3D").rotation.x = 0.0
+	Input.action_press("aim")  # So that no shot strays.
 	await _physics_frames(10)
 
 	# --- Knocking someone out from behind. ---

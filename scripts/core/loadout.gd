@@ -17,6 +17,8 @@ const DESCRIPTION_HEAT := 15.0
 ##   loot_capacity: how many pieces of loot can be carried.
 ##   damage, interval, range, noise: weapon stats. A civilian has 100 health;
 ##               noise is how far away, in metres, the shot is heard.
+##   magazine, reload: rounds held, and seconds to reload.
+##   spread:     degrees a shot from the hip can stray. Aimed shots do not.
 const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"street": {"name": "Street clothes", "kind": "costume", "price": 0,
 		"description": "What you walked in wearing.", "color": Color(0.2, 0.45, 0.85)},
@@ -40,19 +42,24 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "Shows how far away the nearest officer is."},
 	&"pistol": {"name": "Pistol", "kind": "side_arm", "price": 400,
 		"description": "Concealed side arm. Loud.",
-		"damage": 50.0, "interval": 0.35, "range": 40.0, "noise": 40.0},
+		"damage": 50.0, "interval": 0.35, "range": 40.0, "noise": 40.0,
+		"magazine": 12, "reload": 1.2, "spread": 3.0},
 	&"silenced_pistol": {"name": "Silenced pistol", "kind": "side_arm", "price": 900,
 		"description": "Concealed side arm. Only heard close by.",
-		"damage": 45.0, "interval": 0.4, "range": 35.0, "noise": 8.0},
+		"damage": 45.0, "interval": 0.4, "range": 35.0, "noise": 8.0,
+		"magazine": 10, "reload": 1.3, "spread": 3.0},
 	&"tranquilliser": {"name": "Tranquilliser pistol", "kind": "side_arm", "price": 700,
 		"description": "Silent. Knocks a civilian out without killing them. Useless on officers.",
-		"damage": 0.0, "interval": 1.5, "range": 20.0, "noise": 0.0, "tranquilliser": true},
+		"damage": 0.0, "interval": 0.3, "range": 20.0, "noise": 0.0, "tranquilliser": true,
+		"magazine": 1, "reload": 1.5, "spread": 2.0},
 	&"shotgun": {"name": "Shotgun", "kind": "heavy", "price": 1200,
 		"description": "Kills in one hit at short range. Officers who see it add heat.",
-		"damage": 150.0, "interval": 1.0, "range": 14.0, "noise": 60.0},
+		"damage": 150.0, "interval": 1.0, "range": 14.0, "noise": 60.0,
+		"magazine": 6, "reload": 2.4, "spread": 4.0},
 	&"rifle": {"name": "Rifle", "kind": "heavy", "price": 2000,
 		"description": "Fast and long-ranged. Officers who see it add heat.",
-		"damage": 80.0, "interval": 0.25, "range": 80.0, "noise": 60.0},
+		"damage": 80.0, "interval": 0.25, "range": 80.0, "noise": 60.0,
+		"magazine": 30, "reload": 2.0, "spread": 4.0},
 }
 
 const DEFAULT_COSTUME := &"street"

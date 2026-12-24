@@ -30,6 +30,9 @@ enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE, INVESTIGATE }
 @export var gun_interval := 0.9
 ## Chance to hit at point-blank range; it falls away with distance.
 @export var gun_accuracy := 0.75
+## Shots before the officer has to stop and reload.
+@export var magazine_size := 8
+@export var reload_time := 2.2
 ## Seconds spent looking around where a noise came from.
 @export var investigate_time := 4.0
 @export var cash_min := 60
@@ -53,6 +56,10 @@ var is_shooting: bool:
 	get:
 		return _since_shot < 1.5
 var health := 0.0
+var rounds := 0
+var is_reloading: bool:
+	get:
+		return _reload_left > 0.0
 
 var _waypoint_index := 0
 var _lost_time := 0.0
@@ -63,6 +70,7 @@ var _taser_aim := 0.0
 var _taser_wait := 0.0
 var _weapon_report_wait := 0.0
 var _gun_wait := 0.0
+var _reload_left := 0.0
 var _since_shot := INF
 var _investigate_point := Vector3.ZERO
 var _investigate_left := 0.0
@@ -77,6 +85,7 @@ func _ready() -> void:
 	add_to_group(&"officers")
 	add_to_group(&"witnesses")
 	health = max_health
+	rounds = magazine_size
 
 
 ## An officer who sees a crime that happens in an instant reports it at once.
@@ -124,6 +133,11 @@ func _physics_process(delta: float) -> void:
 	var sees_player := perception.can_see(_player)
 	_taser_wait = maxf(_taser_wait - delta, 0.0)
 	_gun_wait = maxf(_gun_wait - delta, 0.0)
+	if _reload_left > 0.0:
+		_reload_left -= delta
+		if _reload_left <= 0.0:
+			_reload_left = 0.0
+			rounds = magazine_size
 	_since_shot += delta
 	if state != State.CHASE:
 		arrest_progress = 0.0
@@ -254,8 +268,12 @@ func _update_taser(delta: float, in_range: bool) -> void:
 
 
 func _update_gun(in_range: bool, distance: float) -> void:
-	if not in_range or _gun_wait > 0.0:
+	if not in_range or _gun_wait > 0.0 or is_reloading:
 		return
+	rounds -= 1
+	if rounds <= 0:
+		# An officer changing magazines is a chance to move or shoot back.
+		_reload_left = reload_time
 	_gun_wait = gun_interval
 	_since_shot = 0.0
 	var chance := gun_accuracy * (1.0 - distance / gun_range * 0.7)
@@ -318,7 +336,10 @@ func _flat_distance(point: Vector3) -> float:
 
 
 func _update_indicator() -> void:
-	if is_aiming_taser:
+	if is_reloading:
+		_indicator.text = "RELOADING"
+		_indicator.modulate = Color(0.6, 0.8, 1.0)
+	elif is_aiming_taser:
 		_indicator.text = "TASER"
 		_indicator.modulate = Color(1.0, 0.9, 0.2)
 	elif state == State.CHASE:
