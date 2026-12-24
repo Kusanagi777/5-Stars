@@ -4,6 +4,8 @@ extends CharacterBody3D
 ## they see at once. From two stars they run to the player's last known
 ## position, chase on sight, and arrest by staying within reach. From three
 ## stars they also fire tasers, or their guns if the player is armed.
+## Armed response officers, sent from four stars, are tougher and shoot
+## whether the player is armed or not. At five stars every officer does.
 
 enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE, INVESTIGATE }
 
@@ -39,12 +41,19 @@ enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE, INVESTIGATE }
 @export var cash_max := 150
 
 const UNIFORM_COLOR := Color(0.08, 0.12, 0.35)
+const ARMED_RESPONSE_COLOR := Color(0.1, 0.1, 0.1)
+const ARMED_RESPONSE_HEALTH := 300.0
+const ARMED_RESPONSE_DAMAGE := 20.0
+const ARMED_RESPONSE_INTERVAL := 0.45
+const ARMED_RESPONSE_MAGAZINE := 20
 
 var dispatch: PoliceDispatch
 ## Beat to walk at one star, in world space, in a loop.
 var waypoints := PackedVector3Array()
 ## Reinforcements walk off the map when the heat dies down.
 var is_reinforcement := false
+## Armed response: body armour, a rifle, and no tasers.
+var is_armed_response := false
 var exit_point := Vector3.ZERO
 var state := State.PATROL
 ## How close this officer is to completing an arrest, from 0 to 1.
@@ -88,6 +97,18 @@ func _ready() -> void:
 	rounds = magazine_size
 
 
+## Turns this officer into an armed response officer.
+func make_armed_response() -> void:
+	is_armed_response = true
+	max_health = ARMED_RESPONSE_HEALTH
+	health = max_health
+	gun_damage = ARMED_RESPONSE_DAMAGE
+	gun_interval = ARMED_RESPONSE_INTERVAL
+	magazine_size = ARMED_RESPONSE_MAGAZINE
+	rounds = magazine_size
+	$Body.material_override = Greybox.material(ARMED_RESPONSE_COLOR)
+
+
 ## An officer who sees a crime that happens in an instant reports it at once.
 func witness_instant_crime(crime: StringName, crime_id: int, certain := false) -> void:
 	if _player != null and (certain or perception.can_see(_player)):
@@ -109,7 +130,7 @@ func take_damage(amount: float) -> bool:
 
 
 func die(crime: StringName, crime_id: int) -> void:
-	var body := Body.create(UNIFORM_COLOR, crime, crime_id, randi_range(cash_min, cash_max))
+	var body := Body.create(ARMED_RESPONSE_COLOR if is_armed_response else UNIFORM_COLOR, crime, crime_id, randi_range(cash_min, cash_max))
 	get_parent().add_child(body)
 	body.global_position = global_position
 	queue_free()
@@ -244,7 +265,12 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 	else:
 		arrest_progress = maxf(arrest_progress - delta / arrest_time, 0.0)
 
-	if Heat.stars >= 3 and _player.is_armed:
+	var shoots := (
+		(Heat.stars >= 3 and _player.is_armed)
+		or (Heat.stars >= 4 and is_armed_response)
+		or Heat.stars >= 5
+	)
+	if shoots:
 		_taser_aim = 0.0
 		_update_gun(sees_player and distance <= gun_range, distance)
 	else:
