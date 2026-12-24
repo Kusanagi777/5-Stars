@@ -20,6 +20,10 @@ const SOUNDS := {
 	&"cash": "res://assets/sounds/coins.wav",
 	&"smash": "res://assets/sounds/break.ogg",
 	&"click": "res://assets/sounds/toggle.ogg",
+	&"ui_click": "res://assets/sounds/ui_click.ogg",
+	&"ui_move": "res://assets/sounds/ui_move.ogg",
+	&"ui_open": "res://assets/sounds/ui_open.ogg",
+	&"ui_close": "res://assets/sounds/ui_close.ogg",
 }
 const MIX_RATE := 22050
 ## How far away a sound in the world can be heard.
@@ -49,6 +53,8 @@ func play(sound: StringName, volume_db := 0.0, pitch := 1.0) -> void:
 	player.volume_db = volume_db
 	player.pitch_scale = pitch
 	player.finished.connect(player.queue_free)
+	# Menu sounds have to play while the game is paused behind the menu.
+	player.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(player)
 	player.play()
 
