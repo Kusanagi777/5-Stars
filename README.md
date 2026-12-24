@@ -255,6 +255,14 @@ The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. Thi
 - Every pawn shop buys loot at a counter by its door. Every warehouse has a dealer's hatch by its door, for gear and captives, and takes stolen cars in front.
 - The HUD names the real city "Yuzhong".
 
+## Roads, tunnels and car physics
+
+- The land no longer carries a painted copy of each road, which never lined up with the real surface: under and beside a road it is worn earth. Each run of road has a round end, which closes the gaps at junctions and bends; the surface is shaded smoothly; lane lines stop at junctions; and road heights are solved by distance, so slopes change evenly.
+- Tunnels have sloped shoulders rather than a square box, tiled walls under a yellow band, and lamps down the roof that light the walls in pools.
+- Cars leave the ground over a sharp crest at speed, carry on through the air with no engine or brakes, and sink on their springs when they land. A hard landing costs speed.
+- A car that hits a person slows and rocks; the person is thrown as a ragdoll (`scripts/npc/ragdoll.gd`). Everyone who dies falls as a ragdoll, and the body is searched and picked up where it comes to rest. A car that hits another shunts it along.
+- The bar that showed a witness noticing a crime is gone; the written notices remain.
+
 ## Textures and shaders
 
 - Building walls, roofs and room floors, the ground, the roads and the pavements carry textures from Jacob's packs. They are greyed first (`tools/make_textures.py`), so they add detail to the colours the game already chose. Each building keeps one wall material: brick, plaster, concrete, tiles or stone.

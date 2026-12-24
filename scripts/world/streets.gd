@@ -28,6 +28,8 @@ const PORTAL_REACH := 14.0
 const PORTAL_RISE := 8.0
 const KERB_HEIGHT := 0.14
 const PAVEMENT_WIDTH := 2.0
+## Sides of the round end put on each run of road.
+const CAP_SLICES := 10
 const FOOT_DECK_DEPTH := 0.5
 const FOOT_PIER_WIDTH := 0.8
 ## Road classes up to this one (motorway, trunk) have no pavements.
@@ -45,6 +47,12 @@ const ROOFED := 4
 
 ## What the shader paints on a surface, carried in vertex alpha.
 const PAINT_NONE := 0.0
+const PAINT_TUBE_WALL := 0.06
+const PAINT_TUBE_ROOF := 0.09
+## How far up a tunnel wall the sloped haunch begins, as a share of its
+## height, and how far in the haunch reaches at most.
+const TUBE_SHOULDER := 0.62
+const TUBE_HAUNCH := 2.2
 const PAINT_STEPS := 0.25
 const PAINT_ONE_WAY := 0.5
 const PAINT_TWO_WAY := 1.0
@@ -152,6 +160,23 @@ void fragment() {
 		}
 	} else if (paint > 0.1) {
 		color *= mix(1.0, 0.55, step(fract(UV.y / 0.45), 0.2));
+	} else if (paint > 0.04) {
+		// Tunnel lining. Lamps run down the middle of the roof and light
+		// the walls in pools; the foot of each wall is tiled, under a
+		// yellow band.
+		vec3 lamp_light = vec3(1.0, 0.85, 0.55);
+		float pool = 0.55 + 0.45 * cos(UV.y / 6.0 * 6.2832);
+		if (paint < 0.075) {
+			vec2 tile = fract(vec2(UV.y / 0.6, UV.x / 0.4));
+			float grout = clamp(step(tile.x, 0.05) + step(tile.y, 0.08), 0.0, 1.0);
+			vec3 tiles = vec3(0.7, 0.72, 0.68) * (1.0 - 0.3 * grout);
+			color = mix(color, tiles, step(UV.x, 1.6));
+			color = mix(color, vec3(0.75, 0.58, 0.12), step(1.6, UV.x) * step(UV.x, 1.78));
+			EMISSION = color * lamp_light * pool * 0.35;
+		} else {
+			float lamp = step(abs(UV.x), 0.3) * step(fract(UV.y / 6.0 + 0.25), 0.5);
+			EMISSION = mix(color * lamp_light * pool * 0.2, lamp_light * 2.5, lamp);
+		}
 	}
 	ALBEDO = color;
 	ROUGHNESS = 0.95;
@@ -201,23 +226,40 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 		var out := Vector3.ZERO
 		var was := 0
 		var along := 0.0
+		# The road's middle line first, so each cross-section can face the
+		# way the road runs through it and the surface shades smoothly.
+		var middles := PackedVector3Array()
 		for index in count:
 			var point := at + 8 + index * POINT_BYTES
-			var middle := Vector3(_bytes.decode_float(point), _bytes.decode_float(point + 4) + lift, _bytes.decode_float(point + 8))
+			middles.append(Vector3(_bytes.decode_float(point), _bytes.decode_float(point + 4) + lift, _bytes.decode_float(point + 8)))
+		var facing := Vector3.UP
+		for index in count:
+			var point := at + 8 + index * POINT_BYTES
+			var middle := middles[index]
 			var next_out := Vector3(_bytes.decode_float(point + 12), 0.0, _bytes.decode_float(point + 16))
 			var marks := int(_bytes.decode_float(point + 20))
 			var next_left := middle - next_out * half_width
 			var next_right := middle + next_out * half_width
+			var forward := middles[mini(index + 1, count - 1)] - middles[maxi(index - 1, 0)]
+			var next_facing := next_out.cross(forward).normalized()
+			if next_facing.y < 0.0:
+				next_facing = -next_facing
+			if next_facing.is_zero_approx():
+				next_facing = Vector3.UP
+			if not foot and not bridge and (index == 0 or index == count - 1):
+				# A round end, so roads meet at a junction or a bend
+				# without a wedge of bare ground between them.
+				_cap(vertices, normals, colors, uvs, middle, half_width, Color(surface, PAINT_NONE))
 			if index > 0:
 				var step := ((left + right) / 2).distance_to(middle)
-				_strip(vertices, normals, colors, uvs, left, right, next_right, next_left, surface, half_width, along, step)
 				var open := (marks | was) & OPEN != 0
+				# No lane lines through a junction.
+				var shown := Color(surface, PAINT_NONE) if open and not foot else surface
+				_strip(vertices, normals, colors, uvs, left, right, next_right, next_left, shown, half_width, along, step, facing, next_facing)
 				var tube := marks & was & TUBE != 0
 				if tube:
 					var up := Vector3.UP * tube_height
-					_quad(vertices, normals, colors, uvs, left, left + up, next_left + up, next_left, COLOR_TUBE)
-					_quad(vertices, normals, colors, uvs, right + up, right, next_right, next_right + up, COLOR_TUBE)
-					_quad(vertices, normals, colors, uvs, left + up, right + up, next_right + up, next_left + up, COLOR_TUBE)
+					_tube(vertices, normals, colors, uvs, left, right, next_left, next_right, out, next_out, half_width, tube_height, along, step)
 					if marks & was & ROOFED != 0:
 						# Over a tunnel mouth the land is holed; this is what is stood on there.
 						var over := up + Vector3.UP * 0.4
@@ -249,6 +291,7 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 			left = next_left
 			right = next_right
 			out = next_out
+			facing = next_facing
 			was = marks
 		at += 8 + count * POINT_BYTES
 	var arrays := []
@@ -266,18 +309,29 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 ## along, for the shader to paint lines by.
 static func _strip(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
 		left: Vector3, right: Vector3, next_right: Vector3, next_left: Vector3, color: Color,
-		half_width: float, along: float, step: float) -> void:
-	var normal := (next_left - left).cross(right - left).normalized()
-	if normal.y < 0.0:
-		normal = -normal
+		half_width: float, along: float, step: float, facing: Vector3, next_facing: Vector3) -> void:
 	var corners := [left, right, next_right, left, next_right, next_left]
 	var across := [-half_width, half_width, half_width, -half_width, half_width, -half_width]
 	var run := [along, along, along + step, along, along + step, along + step]
+	var faces := [facing, facing, next_facing, facing, next_facing, next_facing]
 	for index in 6:
 		vertices.append(corners[index])
-		normals.append(normal)
+		normals.append(faces[index])
 		colors.append(color)
 		uvs.append(Vector2(across[index], run[index]))
+
+
+## A flat disc of road surface at the end of a run.
+static func _cap(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		centre: Vector3, radius: float, color: Color) -> void:
+	for slice in CAP_SLICES:
+		var from := TAU * slice / CAP_SLICES
+		var to := TAU * (slice + 1) / CAP_SLICES
+		for corner: Vector3 in [centre, centre + Vector3(cos(to), 0, sin(to)) * radius, centre + Vector3(cos(from), 0, sin(from)) * radius]:
+			vertices.append(corner)
+			normals.append(Vector3.UP)
+			colors.append(color)
+			uvs.append(Vector2.ZERO)
 
 
 ## A raised pavement along one edge of a road.
@@ -304,6 +358,49 @@ static func _portal(vertices: PackedVector3Array, normals: PackedVector3Array, c
 	var a := middle - out * half_width
 	var b := middle + out * half_width
 	_quad(vertices, normals, colors, uvs, a + lintel, a + high, b + high, b + lintel, COLOR_CONCRETE)
+
+
+## One length of tunnel lining: two walls, a sloped haunch above each, and
+## the roof between. UV carries metres up the wall (or from the middle of
+## the roof) and metres along, for the shader's tiles and lamps.
+static func _tube(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		left: Vector3, right: Vector3, next_left: Vector3, next_right: Vector3, out: Vector3, next_out: Vector3,
+		half_width: float, height: float, along: float, step: float) -> void:
+	var shoulder := height * TUBE_SHOULDER
+	var haunch := minf(half_width * 0.45, TUBE_HAUNCH)
+	var wall := Color(COLOR_TUBE, PAINT_TUBE_WALL)
+	var roof := Color(COLOR_TUBE, PAINT_TUBE_ROOF)
+	var up := Vector3.UP
+	# Each side from the road up: foot, shoulder, then in to the roof.
+	for side: float in [-1.0, 1.0]:
+		var foot: Vector3 = left if side < 0.0 else right
+		var next_foot: Vector3 = next_left if side < 0.0 else next_right
+		var top := foot + up * height - out * haunch * side
+		var next_top := next_foot + up * height - next_out * haunch * side
+		_lining(vertices, normals, colors, uvs, foot, foot + up * shoulder, next_foot + up * shoulder, next_foot,
+			[0.0, shoulder, shoulder, 0.0], along, step, wall, side < 0.0)
+		_lining(vertices, normals, colors, uvs, foot + up * shoulder, top, next_top, next_foot + up * shoulder,
+			[shoulder, height, height, shoulder], along, step, wall, side < 0.0)
+	var a := left + up * height + out * haunch
+	var b := right + up * height - out * haunch
+	var next_a := next_left + up * height + next_out * haunch
+	var next_b := next_right + up * height - next_out * haunch
+	var reach := half_width - haunch
+	_lining(vertices, normals, colors, uvs, a, b, next_b, next_a, [-reach, reach, reach, -reach], along, step, roof, true)
+
+
+## A quad of tunnel lining. `across` is the first UV value at each corner;
+## corners a and b are at `along`, c and d a step further on.
+static func _lining(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		a: Vector3, b: Vector3, c: Vector3, d: Vector3, across: Array, along: float, step: float, color: Color, flip: bool) -> void:
+	var normal := (c - a).cross(b - a).normalized() * (1.0 if flip else -1.0)
+	var runs := [along, along, along + step, along + step]
+	var corners := [a, b, c, d]
+	for index: int in [0, 1, 2, 0, 2, 3]:
+		vertices.append(corners[index])
+		normals.append(normal)
+		colors.append(color)
+		uvs.append(Vector2(across[index], runs[index]))
 
 
 static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, a: Vector3, b: Vector3) -> void:

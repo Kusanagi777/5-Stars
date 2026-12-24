@@ -10,6 +10,8 @@ const SEARCH_TIME := 1.5
 const PICK_UP_TIME := 0.5
 ## Seconds a knocked-out person stays down when left alone.
 const WAKE_TIME := 90.0
+## A ragdoll that drops this far below where it started has left the world.
+const FALL_LIMIT := 60.0
 const CIVILIAN_SCENE_PATH := "res://scenes/npc/civilian.tscn"
 
 ## What finding this body lying around is reported as.
@@ -32,6 +34,10 @@ var _kind := &"civilian"
 var _cash := 0
 var _searched := false
 var _use: Interactable
+var _figure: CharacterModel
+# The ragdoll's hips while the body is still falling or lying as it fell.
+var _hips: PhysicalBone3D
+var _fell_from := 0.0
 
 
 static func create(
@@ -50,6 +56,7 @@ static func create(
 	var figure := CharacterModel.create(kind, tint.darkened(0.35) if dead else tint)
 	figure.lie_down()
 	body.add_child(figure)
+	body._figure = figure
 
 	body._cash = cash
 	body._use = Interactable.create("search the body", SEARCH_TIME, &"", false, 1.0)
@@ -86,8 +93,42 @@ func _process(delta: float) -> void:
 			_wake()
 
 
+## Drops the body as a ragdoll moving at `velocity`: thrown by a car, or
+## simply crumpling where it stood. Call once the body is in the world and
+## in place. The body itself follows the ragdoll, so it is searched, found
+## and picked up wherever it comes to rest.
+func go_limp(velocity: Vector3) -> void:
+	_fell_from = global_position.y
+	_figure.top_level = true
+	_figure.global_transform = global_transform
+	_hips = _figure.go_limp(velocity)
+
+
+func _physics_process(_delta: float) -> void:
+	if _hips == null:
+		return
+	var at := _hips.global_position
+	if at.y < _fell_from - FALL_LIMIT:
+		# Fell out of the world: lay it out where it started instead.
+		_stiffen()
+		return
+	global_position = at - Vector3.UP * 0.12
+
+
+## Ends the ragdoll and lays the body out flat where it lies.
+func _stiffen() -> void:
+	if _hips == null:
+		return
+	_hips = null
+	_figure.stiffen()
+	_figure.top_level = false
+	_figure.transform = Transform3D.IDENTITY
+
+
 ## Called by the player when lifting or putting down this body.
 func set_carried(value: bool) -> void:
+	if value:
+		_stiffen()
 	carried = value
 	_use.enabled = not value
 

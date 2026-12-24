@@ -212,7 +212,9 @@ func die(crime: StringName, crime_id: int) -> void:
 		color = ARMED_RESPONSE_COLOR
 	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max), &"police")
 	get_parent().add_child(body)
-	body.global_position = global_position
+	body.global_transform = global_transform
+	# Thrown the way whatever killed them was going, or crumpling on the spot.
+	body.go_limp(get_meta(&"impact", velocity * 0.5))
 	queue_free()
 
 
