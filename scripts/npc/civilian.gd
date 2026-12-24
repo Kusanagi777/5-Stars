@@ -3,9 +3,31 @@ extends CharacterBody3D
 ## A member of the public. Follows a loop of waypoints, and if they notice
 ## the player committing a crime, or find a body, they become a witness:
 ## after `report_delay` seconds they reach the police and the crime adds
-## heat. Killing them first stops the report.
+## heat. Killing them first stops the report. How a witness behaves depends
+## on their temperament, and gunfire nearby sends most people running.
 
-enum State { ROUTINE, ALARMED, RECOVERING }
+enum State { ROUTINE, ALARMED, RECOVERING, PANIC }
+## RUNNER flees and reports. FREEZER stays rooted to the spot. CALLER backs
+## off, phones it in quickly and keeps telling the police where the player
+## is. FIGHTER goes for the player with their fists.
+enum Temperament { RUNNER, FREEZER, CALLER, FIGHTER }
+
+## Noise at least this loud, in metres of earshot, is taken for gunfire.
+const PANIC_NOISE := 30.0
+const PANIC_TIME := 6.0
+## A caller stops to phone once the player is this far away.
+const CALL_DISTANCE := 12.0
+## Seconds on the phone before the police know.
+const CALL_TIME := 2.5
+## Seconds between a caller's updates on where the wanted player is.
+const CALL_UPDATE_INTERVAL := 2.0
+const PUNCH_RANGE := 1.6
+const PUNCH_DAMAGE := 8.0
+const PUNCH_INTERVAL := 1.0
+## A fighter hurt below this share of their health turns and runs.
+const FIGHT_GIVE_UP_HEALTH := 0.5
+## Fighters are too busy to report straight away.
+const FIGHT_REPORT_DELAY := 2.0
 
 @export var walk_speed := 1.4
 @export var flee_speed := 5.0
@@ -34,7 +56,10 @@ var waypoints := PackedVector3Array()
 ## Optional facing (rotation.y) to hold while paused at each waypoint.
 var waypoint_yaws := PackedFloat32Array()
 var state := State.ROUTINE
+var temperament := Temperament.RUNNER
 var health := 0.0
+## True while a caller is standing still on the phone.
+var is_calling := false
 
 var _target_index := 0
 var _wait_left := 0.0
@@ -42,6 +67,9 @@ var _wait_yaw := NAN
 var _state_time := 0.0
 var _startle_left := 0.0
 var _noise_position := Vector3.ZERO
+var _call_time := 0.0
+var _call_update_wait := 0.0
+var _punch_wait := 0.0
 # Crimes this person will report, as [crime, crime id, position] entries.
 var _witnessed: Array[Array] = []
 var _player: Player
@@ -84,9 +112,13 @@ func witness_instant_crime(crime: StringName, crime_id: int, certain := false) -
 
 ## A loud noise within earshot makes people stop and look toward it.
 func hear_noise(noise_position: Vector3, radius: float) -> void:
-	if state == State.ROUTINE and global_position.distance_to(noise_position) <= radius:
+	if state != State.ROUTINE or global_position.distance_to(noise_position) > radius:
+		return
+	_noise_position = noise_position
+	if radius >= PANIC_NOISE and _reaction() in [Temperament.RUNNER, Temperament.CALLER]:
+		_enter(State.PANIC)
+	else:
 		_startle_left = startle_time
-		_noise_position = noise_position
 
 
 ## Returns true if this killed them. The attacker then calls `die`.
@@ -132,19 +164,32 @@ func _physics_process(delta: float) -> void:
 				_add_witnessed(body.crime, body.crime_id, body.global_position)
 			if state == State.ROUTINE:
 				move = _routine_move(delta)
+		State.PANIC:
+			# Running from gunfire. They saw nothing, unless they look back
+			# and catch the player at it.
+			_state_time += delta
+			perception.update(delta, _player, Heat.active_crime != &"")
+			if perception.awareness >= 1.0:
+				_add_witnessed(Heat.active_crime, Heat.active_crime_id, _player.global_position)
+			elif _state_time >= PANIC_TIME:
+				_enter(State.ROUTINE)
+			else:
+				move = _away_from(_noise_position) * flee_speed
 		State.ALARMED:
 			_state_time += delta
-			move = _flee_move()
-			if _state_time >= report_delay:
+			move = _react_move(delta)
+			if _ready_to_report():
 				for entry in _witnessed:
 					Heat.report_crime(entry[0], entry[1], entry[2])
 				_witnessed.clear()
 				_enter(State.RECOVERING)
 		State.RECOVERING:
 			_state_time += delta
-			move = _flee_move()
+			move = _react_move(delta)
+			_update_police(delta)
 			if _state_time >= recover_time:
 				perception.awareness = 0.0
+				is_calling = false
 				_enter(State.ROUTINE)
 
 	velocity.x = move.x
@@ -154,6 +199,9 @@ func _physics_process(delta: float) -> void:
 
 	if not move.is_zero_approx():
 		rotation.y = lerp_angle(rotation.y, atan2(-move.x, -move.z), 8.0 * delta)
+	elif state != State.ROUTINE and _reaction() in [Temperament.CALLER, Temperament.FIGHTER] and _player != null:
+		var to_player := _player.global_position - global_position
+		rotation.y = lerp_angle(rotation.y, atan2(-to_player.x, -to_player.z), 8.0 * delta)
 	elif _startle_left > 0.0:
 		var to_noise := _noise_position - global_position
 		rotation.y = lerp_angle(rotation.y, atan2(-to_noise.x, -to_noise.z), 6.0 * delta)
@@ -168,6 +216,7 @@ func _physics_process(delta: float) -> void:
 func _add_witnessed(crime: StringName, crime_id: int, where: Vector3) -> void:
 	_witnessed.append([crime, crime_id, where])
 	if state != State.ALARMED:
+		_call_time = 0.0
 		_enter(State.ALARMED)
 
 
@@ -196,17 +245,80 @@ func _routine_move(delta: float) -> Vector3:
 	return to_target.normalized() * walk_speed
 
 
-func _flee_move() -> Vector3:
-	if not flees or _player == null:
+## How this person behaves once alarmed. `flees = false` roots anyone to
+## the spot, and a fighter who has taken a beating runs like anyone else.
+func _reaction() -> Temperament:
+	if not flees:
+		return Temperament.FREEZER
+	if temperament == Temperament.FIGHTER and health < max_health * FIGHT_GIVE_UP_HEALTH:
+		return Temperament.RUNNER
+	return temperament
+
+
+func _ready_to_report() -> bool:
+	match _reaction():
+		Temperament.CALLER:
+			# Someone cornered next to the player still gets the call out.
+			return _call_time >= CALL_TIME or _state_time >= report_delay * 2.0
+		Temperament.FIGHTER:
+			return _state_time >= report_delay * FIGHT_REPORT_DELAY
+	return _state_time >= report_delay
+
+
+## Movement while alarmed or recovering.
+func _react_move(delta: float) -> Vector3:
+	is_calling = false
+	if _player == null:
 		return Vector3.ZERO
-	var away := global_position - _player.global_position
+	match _reaction():
+		Temperament.RUNNER:
+			return _away_from(_player.global_position) * flee_speed
+		Temperament.CALLER:
+			var near := global_position.distance_to(_player.global_position) < CALL_DISTANCE
+			if state == State.ALARMED and near:
+				return _away_from(_player.global_position) * flee_speed
+			is_calling = state == State.ALARMED
+			_call_time += delta
+		Temperament.FIGHTER:
+			_punch_wait = maxf(_punch_wait - delta, 0.0)
+			var to_player := _player.global_position - global_position
+			to_player.y = 0.0
+			if to_player.length() > PUNCH_RANGE:
+				return to_player.normalized() * flee_speed
+			if _punch_wait <= 0.0:
+				_punch_wait = PUNCH_INTERVAL
+				_model.punch()
+				Sfx.play_at(&"punch", global_position)
+				_player.take_damage(PUNCH_DAMAGE)
+	return Vector3.ZERO
+
+
+## A caller who can still see the wanted player keeps the police informed.
+func _update_police(delta: float) -> void:
+	_call_update_wait = maxf(_call_update_wait - delta, 0.0)
+	if _reaction() != Temperament.CALLER or _call_update_wait > 0.0 or Heat.stars < 2:
+		return
+	if _player == null or not perception.can_see(_player):
+		return
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	if dispatch != null:
+		_call_update_wait = CALL_UPDATE_INTERVAL
+		is_calling = true
+		dispatch.report_sighting(_player.global_position, _player.velocity)
+
+
+func _away_from(point: Vector3) -> Vector3:
+	var away := global_position - point
 	away.y = 0.0
-	return away.normalized() * flee_speed
+	return away.normalized()
 
 
 func _update_indicator() -> void:
 	match state:
-		State.ALARMED:
+		_ when is_calling:
+			_indicator.text = "CALLING"
+			_indicator.modulate = Color(1.0, 0.5, 0.2)
+		State.ALARMED, State.PANIC:
 			_indicator.text = "!"
 			_indicator.modulate = Color(1.0, 0.25, 0.2)
 		State.ROUTINE when perception.awareness > 0.05 or _startle_left > 0.0:

@@ -33,6 +33,9 @@ var spawn_points := PackedVector3Array()
 var respawn_point := Vector3.ZERO
 ## Where police last knew the player to be.
 var last_known_position := Vector3.ZERO
+## How the player was moving when last seen, in metres a second. Officers
+## use it to cut the player off and to search the way they were heading.
+var last_known_heading := Vector3.ZERO
 
 ## True while at least one officer can see the wanted player.
 var player_spotted: bool:
@@ -40,6 +43,7 @@ var player_spotted: bool:
 		return _since_sighting < 0.5
 
 var _since_sighting := INF
+var _officers_spawned := 0
 var _top_up_wait := TOP_UP_INTERVAL
 # The officer walking each patrol route, by route index.
 var _patrols: Array[Officer] = []
@@ -69,8 +73,9 @@ func _physics_process(delta: float) -> void:
 
 
 ## Called by an officer every frame they can see the wanted player.
-func report_sighting(position: Vector3) -> void:
+func report_sighting(position: Vector3, heading := Vector3.ZERO) -> void:
 	last_known_position = position
+	last_known_heading = Vector3(heading.x, 0.0, heading.z)
 	_since_sighting = 0.0
 	Heat.notify_player_spotted()
 
@@ -97,6 +102,7 @@ func bust(killed := false) -> void:
 
 func _on_crime_reported(_crime: StringName, position: Vector3) -> void:
 	last_known_position = position
+	last_known_heading = Vector3.ZERO
 
 
 func _on_stars_changed(stars: int) -> void:
@@ -221,6 +227,8 @@ func _replace_losses() -> void:
 func _spawn_officer(at: Vector3) -> Officer:
 	var officer: Officer = OFFICER_SCENE.instantiate()
 	officer.dispatch = self
+	officer.squad_index = _officers_spawned
+	_officers_spawned += 1
 	officer.position = at
 	add_child(officer, true)
 	return officer
