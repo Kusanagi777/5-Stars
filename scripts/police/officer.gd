@@ -79,6 +79,15 @@ const OFF_MESH := 4.0
 ## Someone who fits no part of the description is only known by their
 ## face, from this close.
 const FACE_RANGE := 6.0
+## A guard watches anyone sneaking or with a gun out inside this distance,
+## walks after them to stay this close, and gives an armed one this long
+## to put it away before calling it in.
+const SHADOW_RANGE := 12.0
+const SHADOW_KEEP := 4.0
+const SHADOW_MEMORY := 3.0
+const CHALLENGE_TIME := 4.0
+## How far a guard will come when staff shout.
+const STAFF_CALL_RANGE := 30.0
 ## How far ahead an officer off the navigation mesh feels for a wall, and
 ## how long they keep to one side of it once they have picked.
 const FEEL_AHEAD := 2.2
@@ -147,6 +156,10 @@ var _player: Player
 var _street := PackedInt32Array()
 var _street_wait := 0.0
 var _side := 0.0
+var _shadow_left := 0.0
+var _shadow_point := Vector3.ZERO
+## Seconds a guard has been telling the player to put a gun away.
+var challenge := 0.0
 var _side_left := 0.0
 var _stalled := 0.0
 var _stall_from := Vector3.ZERO
@@ -335,7 +348,40 @@ func _patrol(delta: float, wanted: bool) -> Vector3:
 	_patrol_watch(delta, wanted)
 	if state != State.PATROL:
 		return Vector3.ZERO
+	if is_guard and _shadow(delta):
+		if _flat_distance(_shadow_point) > SHADOW_KEEP:
+			return _path_toward(_shadow_point, patrol_speed)
+		_face(_shadow_point, delta)
+		return Vector3.ZERO
 	return _walk_beat()
+
+
+## A guard's eye for trouble before it starts. Someone creeping about, or
+## with a gun in their hand, is watched and followed round the shop; an
+## armed one is told to put it away and reported if they do not. Returns
+## true while the guard has left the beat to do it.
+func _shadow(delta: float) -> bool:
+	var armed: bool = _player.combat.is_armed
+	var suspect := armed or _player.is_crouching
+	if suspect and _player.vehicle == null and _flat_distance(_player.global_position) < SHADOW_RANGE and perception.can_see(_player):
+		_shadow_left = SHADOW_MEMORY
+		_shadow_point = _player.global_position
+		challenge = challenge + delta if armed else 0.0
+		if challenge >= CHALLENGE_TIME:
+			challenge = 0.0
+			Heat.report_crime(&"visible_weapon", Heat.new_crime_id(), _player.global_position)
+	else:
+		_shadow_left -= delta
+		challenge = 0.0
+	return _shadow_left > 0.0
+
+
+## Staff have shouted: a guard on the beat goes to see.
+func staff_alarm(where: Vector3) -> void:
+	if is_guard and state == State.PATROL and global_position.distance_to(where) <= STAFF_CALL_RANGE:
+		state = State.INVESTIGATE
+		_investigate_point = where
+		_investigate_left = investigate_time
 
 
 func _walk_beat() -> Vector3:
@@ -652,7 +698,10 @@ func _update_indicator() -> void:
 	elif state == State.CHASE:
 		_indicator.text = "!"
 		_indicator.modulate = Color(1.0, 0.25, 0.2)
-	elif state in [State.SEARCH, State.RESPOND, State.INVESTIGATE] or perception.awareness > 0.05:
+	elif challenge > 0.0:
+		_indicator.text = "PUT IT AWAY"
+		_indicator.modulate = Color(1.0, 0.6, 0.2)
+	elif state in [State.SEARCH, State.RESPOND, State.INVESTIGATE] or perception.awareness > 0.05 or _shadow_left > 0.0:
 		_indicator.text = "?"
 		_indicator.modulate = Color(1.0, 0.85, 0.2)
 	else:

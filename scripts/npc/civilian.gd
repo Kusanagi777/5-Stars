@@ -66,6 +66,24 @@ const THREAT_DISTANCE := 12.0
 const THREAT_AIM := 0.96
 ## Having seen a gun, people keep moving off this long without looking back.
 const WARY_TIME := 3.0
+## Staff watch anyone who comes this close to them in their shop.
+const WATCH_DISTANCE := 6.0
+## Seconds a gun can be out in front of staff before they take it for a
+## hold-up.
+const HOLD_UP_TIME := 2.5
+## How much sooner staff with a panic button under the counter get word out.
+const BUTTON_SPEED := 2.5
+## Staff who keep a gun under the counter: how long they wait for their
+## moment, and how they shoot.
+const STAFF_DRAW_TIME := 1.5
+const STAFF_GUN_RANGE := 14.0
+const STAFF_GUN_INTERVAL := 1.3
+const STAFF_GUN_DAMAGE := 12.0
+const STAFF_GUN_ACCURACY := 0.4
+
+## What someone behind a counter does when the shop is robbed. Most do as
+## they are told; some have a panic button; a few keep a gun.
+enum Nerve { COMPLIES, BUTTON, ARMED }
 const CHAT_CHANCE := 0.4
 const CHAT_TIME := 7.0
 const CHAT_REST := 45.0
@@ -73,6 +91,16 @@ const CHAT_CHECK_TIME := 0.5
 var _knock := Vector3.ZERO
 var _chat_left := 0.0
 var _chat_wait := 0.0
+## True for someone who works where they stand: shopkeepers, tellers,
+## clerks. Staff watch customers, call the guards and answer a robbery
+## each in their own way.
+var is_staff := false
+var nerve := Nerve.COMPLIES
+## True while this person is doing nothing because a gun is on them.
+var at_gunpoint := false
+var _hold_up := 0.0
+var _gun_wait := 0.0
+var _gun_out := false
 var _wary_left := 0.0
 var _stagger_left := 0.0
 var car_key := 0
@@ -191,6 +219,8 @@ func _physics_process(delta: float) -> void:
 				_add_witnessed(body.crime, body.crime_id, body.global_position)
 			if state == State.ROUTINE:
 				move = _wary_move(_routine_move(delta))
+			if state == State.ROUTINE and is_staff:
+				_staff_watch(delta, move)
 		State.PANIC:
 			# Running from gunfire. They saw nothing, unless they look back
 			# and catch the player at it.
@@ -203,16 +233,23 @@ func _physics_process(delta: float) -> void:
 			else:
 				move = _away_from(_noise_position) * flee_speed
 		State.ALARMED:
-			_state_time += delta
+			# Nobody reaches for a phone or a panic button with a gun on
+			# them: held at gunpoint, the clock stops.
+			at_gunpoint = _held_at_gunpoint()
+			if not at_gunpoint:
+				_state_time += delta * (BUTTON_SPEED if is_staff and nerve == Nerve.BUTTON else 1.0)
 			move = _react_move(delta)
+			_staff_fight(delta)
 			if _ready_to_report():
 				for entry in _witnessed:
 					Heat.report_crime(entry[0], entry[1], entry[2])
 				_witnessed.clear()
 				_enter(State.RECOVERING)
 		State.RECOVERING:
+			at_gunpoint = false
 			_state_time += delta
 			move = _react_move(delta)
+			_staff_fight(delta)
 			_update_police(delta)
 			if _state_time >= recover_time:
 				perception.awareness = 0.0
@@ -247,7 +284,8 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_update_chat(delta)
 	# Someone who freezes cowers; someone on the phone or chatting talks.
-	var cowering := state != State.ROUTINE and _reaction() == Temperament.FREEZER and not is_calling
+	var cowering := state != State.ROUTINE and _reaction() == Temperament.FREEZER and not is_calling and not _gun_out
+	_model.hold_gun(_gun_out)
 	_model.idle = &"Idle_Talking" if is_calling or _chat_left > 0.0 else &"Idle"
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta, false, cowering)
 	_update_indicator()
@@ -320,10 +358,74 @@ func _add_witnessed(crime: StringName, crime_id: int, where: Vector3) -> void:
 	if state != State.ALARMED:
 		_call_time = 0.0
 		_enter(State.ALARMED)
+		if is_staff:
+			# Staff shout for whoever guards the place.
+			get_tree().call_group(&"guards", &"staff_alarm", where)
+
+
+## True while the player has a gun levelled at this person, who is not
+## running and so does exactly nothing. Staff with a gun of their own do
+## not count: they are waiting for their moment.
+func _held_at_gunpoint() -> bool:
+	if _player == null or not _player.is_aiming or _player.vehicle != null:
+		return false
+	if _reaction() not in [Temperament.FREEZER, Temperament.CALLER] or (is_staff and nerve == Nerve.ARMED):
+		return false
+	var to_me := global_position - _player.global_position
+	return to_me.length() < THREAT_DISTANCE and _player.facing.dot(to_me.normalized()) > THREAT_AIM
+
+
+## Staff keep an eye on whoever is in the shop: they turn to face a
+## customer who comes close, and a gun left out in front of them for a few
+## seconds is a hold-up whether or not anything has been taken.
+func _staff_watch(delta: float, move: Vector3) -> void:
+	if _player == null or _player.vehicle != null:
+		return
+	var to_player := _player.global_position - global_position
+	if absf(to_player.y) > 2.0 or to_player.length() > WATCH_DISTANCE:
+		_hold_up = 0.0
+		return
+	if move.is_zero_approx():
+		rotation.y = lerp_angle(rotation.y, atan2(-to_player.x, -to_player.z), 5.0 * delta)
+	if _player.combat.is_armed and perception.can_see(_player):
+		_hold_up += delta
+		if _hold_up >= HOLD_UP_TIME:
+			_hold_up = 0.0
+			_add_witnessed(&"visible_weapon", Heat.new_crime_id(), _player.global_position)
+	else:
+		_hold_up = 0.0
+
+
+## Staff who keep a gun under the counter bring it up once the robber has
+## had a moment to look away, and use it.
+func _staff_fight(delta: float) -> void:
+	if not is_staff or nerve != Nerve.ARMED or _player == null:
+		return
+	_gun_out = _state_time >= STAFF_DRAW_TIME and state == State.ALARMED or (_gun_out and state == State.RECOVERING)
+	if not _gun_out:
+		return
+	var to_player := _player.global_position - global_position
+	var distance := to_player.length()
+	if distance > STAFF_GUN_RANGE or not perception.can_see_point(_player.get_aim_point(), STAFF_GUN_RANGE):
+		return
+	rotation.y = lerp_angle(rotation.y, atan2(-to_player.x, -to_player.z), 8.0 * delta)
+	_gun_wait -= delta
+	if _gun_wait > 0.0:
+		return
+	_gun_wait = STAFF_GUN_INTERVAL
+	_model.shoot()
+	Sfx.play_at(&"shot", global_position, -2.0)
+	var chance := STAFF_GUN_ACCURACY * (1.0 - distance / STAFF_GUN_RANGE * 0.6)
+	if _player.is_covered_from(global_position):
+		chance *= 0.15
+	if randf() < chance:
+		_player.take_damage(STAFF_GUN_DAMAGE)
 
 
 ## Forgets whatever they saw and goes back to their day.
 func calm() -> void:
+	_gun_out = false
+	at_gunpoint = false
 	if state == State.ROUTINE:
 		perception.awareness = 0.0
 		return
@@ -432,6 +534,12 @@ func _away_from(point: Vector3) -> Vector3:
 
 func _update_indicator() -> void:
 	match state:
+		State.ALARMED when at_gunpoint:
+			_indicator.text = "HANDS UP"
+			_indicator.modulate = Color(0.6, 0.8, 1.0)
+		_ when _gun_out:
+			_indicator.text = "ARMED"
+			_indicator.modulate = Color(1.0, 0.25, 0.2)
 		_ when is_calling:
 			_indicator.text = "CALLING"
 			_indicator.modulate = Color(1.0, 0.5, 0.2)
