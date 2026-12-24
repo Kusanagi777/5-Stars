@@ -264,6 +264,8 @@ Modelled on what Rockstar has said and shown of GTA 6's characters.
 - **A drawn gun matters.** People who see one in your hand back away from it; aim it at someone and they run. Holster it and they carry on.
 - **Drivers have habits.** Each has their own pace, following distance and patience. They go slower down lanes than along avenues, pull out round something that has stopped, and race off at gunfire. Aim a gun at a driver and some stop for you while others put their foot down.
 - **Officers find their way round buildings** out in the real city: they follow the wall of whatever is in the way, and try the other way round if that gets them nowhere.
+- **Shop staff** watch whoever comes near, and take a gun left out in front of them for a hold-up. Robbed, most do as they are told, some have a panic button (the alarm goes sooner) and a few bring up a gun of their own. Nobody raises the alarm while your gun is on them, so holding staff at gunpoint buys time. Staff shout for the guard.
+- **Guards** follow anyone crouching or armed round the shop, tell an armed customer to put it away and report it after four seconds if they do not, and come when staff shout. Banks and the better pawn shops in the real city now have one.
 
 ## Roads, tunnels and car physics
 

@@ -148,6 +148,8 @@ func _hire_clerk() -> void:
 	clerk = CIVILIAN_SCENE.instantiate()
 	clerk.name = "Clerk"
 	clerk.flees = false
+	clerk.is_staff = true
+	clerk.nerve = Civilian.Nerve.BUTTON
 	clerk.wait_time = 6.0
 	clerk.body_color = COLOR_CLERK
 	clerk.position = Vector3(3, 0, -5.6)

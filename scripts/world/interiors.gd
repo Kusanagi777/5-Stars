@@ -473,6 +473,9 @@ func _mahjong(plan: Dictionary) -> void:
 func _pawn_shop(plan: Dictionary) -> void:
 	var half: float = plan.half
 	var depth: float = plan.depth
+	# The better-off pawnbrokers pay for a man on the door.
+	if int(plan.wealth) >= 2:
+		_guard(plan, [Vector3(-half * 0.5, 0, 1.2), Vector3(half * 0.5, 0, 1.2)])
 	for side: float in [-1.0, 1.0]:
 		_box(plan, "Case", Vector3(side * (half - 0.4), 0.5, depth * 0.4), Vector3(0.7, 1.0, depth * 0.45), Color(0.3, 0.35, 0.4))
 		_model(plan, "shelf_B_large_decorated", Vector3(side * (half - 0.02), 1.7, depth * 0.4), FROM_LEFT if side < 0 else FROM_RIGHT, MODEL_SCALE, false)
@@ -592,6 +595,8 @@ func _clinic(plan: Dictionary) -> void:
 func _bank(plan: Dictionary) -> void:
 	var half: float = plan.half
 	var depth: float = plan.depth
+	# A bank always has a guard on the floor.
+	_guard(plan, [Vector3(-half * 0.6, 0, 1.4), Vector3(half * 0.6, 0, 1.4)])
 	_box(plan, "Tellers", Vector3(0, 0.6, depth * 0.55), Vector3(half * 2 - 0.2, 1.2, 0.6), DARK_WOOD)
 	_box(plan, "Glass", Vector3(0, 1.9, depth * 0.55), Vector3(half * 2 - 0.2, 1.4, 0.05), Color(0.6, 0.8, 0.85, 0.35), false)
 	for side: float in [-1.0, 1.0]:
@@ -828,6 +833,13 @@ func _person(plan: Dictionary, person_name: String, spots: Array, wait: float, c
 	var person: Civilian = CIVILIAN_SCENE.instantiate()
 	person.name = person_name
 	person.flees = flees
+	# Whoever stands their ground here works here. Most do as a robber
+	# says, some have a panic button, and a few keep a gun; the richer the
+	# place, the likelier the last two.
+	person.is_staff = not flees
+	var rng: RandomNumberGenerator = plan.rng
+	var roll := rng.randf() - float(plan.wealth) * 0.1
+	person.nerve = Civilian.Nerve.ARMED if roll < 0.15 else (Civilian.Nerve.BUTTON if roll < 0.5 else Civilian.Nerve.COMPLIES)
 	person.wait_time = wait
 	person.body_color = clothes
 	var room: Node3D = plan.room
@@ -838,6 +850,22 @@ func _person(plan: Dictionary, person_name: String, spots: Array, wait: float, c
 	person.rotation.y = plan.rng.randf() * TAU if flees else atan2(-out.x, -out.z)
 	for spot: Vector3 in spots:
 		person.waypoints.append(room.to_global(spot))
+
+
+## A security guard who walks between `spots`, given in the room's own
+## space. Does nothing where there are no police to hire one from.
+func _guard(plan: Dictionary, spots: Array) -> void:
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	if dispatch == null:
+		return
+	var room: Node3D = plan.room
+	var guard := dispatch.make_officer(Vector3.ZERO)
+	guard.name = "Guard"
+	plan.people.add_child(guard, true)
+	guard.global_position = room.to_global(spots[0] + Vector3(0, 0.05, 0))
+	guard.make_guard()
+	for spot: Vector3 in spots:
+		guard.waypoints.append(room.to_global(spot))
 
 
 func _shelf(plan: Dictionary, at: Vector3, stock: Array, against_wall: bool) -> void:
