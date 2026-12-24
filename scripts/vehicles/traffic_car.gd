@@ -29,6 +29,8 @@ const THREAT_DISTANCE := 12.0
 const GUNFIRE_NOISE := 30.0
 ## Seconds held up before the driver gives up and the car is cleared away.
 const STUCK_TIME := 25.0
+## How many of the cars on the road are worth following.
+const LUXURY_CHANCE := 0.15
 const COLORS: Array[Color] = [Color(0.75, 0.75, 0.78), Color(0.15, 0.15, 0.17), Color(0.6, 0.1, 0.1),
 	Color(0.2, 0.3, 0.55), Color(0.85, 0.85, 0.8), Color(0.35, 0.4, 0.35)]
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
@@ -60,27 +62,37 @@ var _scared_left := 0.0
 
 ## A car on the road at `from`, heading along one of its arcs.
 static func create_on(from: int) -> TrafficCar:
-	var arcs := StreetGraph.arcs_from(from)
-	if arcs.is_empty():
-		return null
 	var car := TrafficCar.new()
+	if not car.set_off(from):
+		car.free()
+		return null
 	car._color = COLORS[randi() % COLORS.size()]
 	car.model = MODELS[randi() % MODELS.size()]
-	car.key_id = Heat.new_crime_id()
-	car.is_locked = false
-	car.is_started = true
+	car.is_luxury = randf() < LUXURY_CHANCE
 	car._pace = randf_range(0.8, 1.25)
 	car._gap = LOOK_AHEAD * randf_range(0.75, 1.3)
 	car._patience = randf_range(2.0, 6.0)
 	car._bolts = randf() < 0.5
-	car._from = from
-	car._arc = arcs[randi() % arcs.size()]
-	car._aim = StreetGraph.beside(from, car._arc, StreetGraph.lane(car._arc))
-	var start := StreetGraph.point(from)
-	var along := car._aim - start
-	car.position = start + Vector3(-along.z, 0.0, along.x).normalized() * StreetGraph.lane(car._arc) + Vector3.UP * 0.3
-	car.rotation.y = atan2(-along.x, -along.z)
 	return car
+
+
+## Puts the car, running, on the road at a point, heading along one of its
+## arcs. Returns false if no road leaves it.
+func set_off(from: int) -> bool:
+	var arcs := StreetGraph.arcs_from(from)
+	if arcs.is_empty():
+		return false
+	key_id = Heat.new_crime_id()
+	is_locked = false
+	is_started = true
+	_from = from
+	_arc = arcs[randi() % arcs.size()]
+	_aim = StreetGraph.beside(from, _arc, StreetGraph.lane(_arc))
+	var start := StreetGraph.point(from)
+	var along := _aim - start
+	position = start + Vector3(-along.z, 0.0, along.x).normalized() * StreetGraph.lane(_arc) + Vector3.UP * 0.3
+	rotation.y = atan2(-along.x, -along.z)
+	return true
 
 
 func _ready() -> void:
@@ -198,7 +210,7 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 func _refresh_door() -> void:
 	super()
 	if has_driver:
-		_door.prompt = "pull the driver out"
+		_door.prompt = "pull the driver out of a $%d car" % sale_value if is_luxury else "pull the driver out"
 		_door.hold_time = PULL_OUT_TIME
 		_door.crime = &"vehicle_theft"
 		_door.crime_id = _crime_id

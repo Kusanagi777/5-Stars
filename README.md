@@ -230,6 +230,17 @@ Six more ideas borrowed from GTA 6. Every price, time and distance here is a fir
 - **Giving up.** At two to four stars, with your gun away and an officer able to see you, hold the button to put your hands up. You lose a quarter of your cash instead of half, and your loot. Jump or sprint to break away before the cuffs go on, which adds heat. At five stars they are not taking prisoners.
 - **Focus.** People and things worth using show through walls: police in red, others in white, things to use in yellow, money in green. With a gun drawn it also slows time, for six seconds on a full bar that takes 40 seconds to refill.
 
+## More from GTA 6
+
+Every price, time and distance here is a first guess to tune.
+
+- **Police helicopter.** One comes at four stars and holds a searchlight on you, telling the officers below where you are. A roof, a tunnel or a bridge over your head hides you. Two seconds later it starts sweeping its light round where you were last seen, and it only finds you again if the light falls on you and you still fit the description. Ten pistol shots bring it down; another comes 75 seconds later (`scripts/police/police_helicopter.gd`).
+- **Armoured trucks.** One does its rounds on the real city's streets every few minutes, marked $ on the map. Pointing a gun at it only makes it speed up. Shoot it or ram it until it stops, then force the doors at the back (8 seconds) for four $2,000 bags. Two guards get out, and it is three stars at once (`scripts/vehicles/armoured_truck.gd`).
+- **Marked money.** What comes out of armoured trucks and banks cannot be spent or banked. A fence swaps it for 65% of its face value. All of it is lost if you are caught.
+- **Expensive cars.** Some cars in traffic and at the kerb are low, glossy and faster, and sell for $3,200. Each hides a tracker. A plain one calls the police when you have stopped for six seconds; a live one when you have driven slowly for six. Nobody buys the car until a respray takes the tracker out.
+- **Street events.** Every minute or two something happens near you, marked ! on the map. A bag is snatched: stop the thief, then sell the bag or give it back for $250 and less heat. A deal has gone wrong: marked money on the ground, an armed survivor beside it, and a patrol on its way. Or someone has left their car running (`scripts/world/street_events.gd`).
+- **Safe codes.** Pawn shops, back offices and the Meridian Trust office have the code to the safe on a scrap of paper somewhere inside. A shopkeeper emptying the till at gunpoint gives it up too. With the code a safe opens in about a second.
+
 ## Interiors and verticality
 
 - **The office.** Meridian Trust, north-east of the hideout, is three floors high (`scripts/world/office.gd`). The front door is locked like a house door. Stairs zigzag up inside: petty cash at reception ($200), two laptops on the first floor ($350 each), and bearer bonds ($900) and a safe ($2,500, ten seconds to crack, quicker with lock picks) at the top. A guard walks the ground floor and one member of staff works on each floor above. Being seen anywhere inside is a burglary.

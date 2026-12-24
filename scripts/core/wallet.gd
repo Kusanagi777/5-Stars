@@ -6,11 +6,16 @@ signal changed
 
 ## How near a car must be parked for the fence to unload its trunk.
 const FENCE_REACH := 20.0
+## What a fence pays on the dollar for marked money.
+const MARKED_RATE := 0.65
 
 ## Cash in the player's pockets, part of which is lost on being caught.
 var cash := 0
 ## Cash paid in at an ATM, which is not.
 var banked := 0
+## Money with its numbers on a list, from banks and armoured trucks. No
+## shop or cash machine takes it; a fence swaps it for less than its face.
+var marked := 0
 ## Everything the player can spend.
 var funds: int:
 	get:
@@ -39,6 +44,19 @@ func add_cash(amount: int) -> void:
 	changed.emit()
 
 
+## Marked money, which is not worth anything until it is swapped.
+func add_marked(amount: int) -> void:
+	marked += amount
+	Sfx.play(&"cash", -4.0)
+	changed.emit()
+
+
+## What a fence would pay for the marked money carried.
+var marked_worth: int:
+	get:
+		return int(marked * MARKED_RATE)
+
+
 func has_room() -> bool:
 	return loot_count < Loadout.loot_capacity
 
@@ -62,6 +80,13 @@ func take_loot(count: int) -> int:
 	return value
 
 
+## Hands over one piece worth this much.
+func give_up(value: int) -> void:
+	loot_count = maxi(loot_count - 1, 0)
+	loot_value = maxi(loot_value - value, 0)
+	changed.emit()
+
+
 ## Puts pieces back in the bag from where they were stashed.
 func return_loot(count: int, value: int) -> void:
 	loot_count += count
@@ -76,19 +101,28 @@ func deposit() -> void:
 	changed.emit()
 
 
-## Turns all carried loot into cash and returns the amount paid. With the
+## Turns all carried loot and marked money into cash and returns the amount paid. With the
 ## place it is sold at, loot in the trunk of a car parked by goes too.
 func sell_loot(at := Vector3.INF) -> int:
-	var paid := loot_value
+	var paid := loot_value + marked_worth
 	if at.is_finite():
 		for car: Car in get_tree().get_nodes_in_group(&"cars"):
 			if car.trunk_count > 0 and car.global_position.distance_to(at) < FENCE_REACH:
 				paid += car.empty_trunk()
+	marked = 0
 	loot_value = 0
 	loot_count = 0
 	if paid > 0:
 		add_cash(paid)
 	return paid
+
+
+## What a fence's counter offers.
+func fence_prompt() -> String:
+	if marked <= 0:
+		return "sell your loot"
+	var swap := "swap $%d of marked money for $%d" % [marked, marked_worth]
+	return "sell your loot and " + swap if loot_value > 0 else swap
 
 
 ## Pays for something if there is enough money, from the pocket first and
@@ -109,12 +143,13 @@ func refund(amount: int) -> void:
 	changed.emit()
 
 
-## Being caught: all carried loot is taken along with a share of the cash
+## Being caught: all carried loot and marked money is taken along with a share of the cash
 ## carried. The bank, and loot stashed in a car, are left alone.
 ## Returns the cash lost.
 func confiscate(cash_share: float) -> int:
 	var cash_lost := int(cash * cash_share)
 	cash -= cash_lost
+	marked = 0
 	loot_value = 0
 	loot_count = 0
 	changed.emit()
@@ -130,12 +165,13 @@ func to_save() -> Dictionary:
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):
 		value += car.trunk_value
 		count += car.trunk_count
-	return {"cash": cash, "banked": banked, "loot_value": value, "loot_count": count, "total_earned": total_earned}
+	return {"cash": cash, "banked": banked, "marked": marked, "loot_value": value, "loot_count": count, "total_earned": total_earned}
 
 
 func from_save(data: Dictionary) -> void:
 	cash = maxi(int(data.get("cash", 0)), 0)
 	banked = maxi(int(data.get("banked", 0)), 0)
+	marked = maxi(int(data.get("marked", 0)), 0)
 	loot_value = maxi(int(data.get("loot_value", 0)), 0)
 	loot_count = maxi(int(data.get("loot_count", 0)), 0)
 	total_earned = maxi(int(data.get("total_earned", 0)), 0)
@@ -148,6 +184,7 @@ func reset() -> void:
 	car_keys.clear()
 	cash = 0
 	banked = 0
+	marked = 0
 	loot_value = 0
 	loot_count = 0
 	total_earned = 0

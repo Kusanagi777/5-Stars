@@ -10,6 +10,11 @@ const CHECK_EVERY := 0.5
 const PEOPLE := 12
 const CARS := 5
 const PATROLS := 2
+## Seconds between one armoured truck and the next, and how far off one is
+## still followed.
+const TRUCK_EVERY := 210.0
+const TRUCK_FIRST := 60.0
+const TRUCK_FORGET := 320.0
 ## Newcomers appear between these distances from the player, in metres.
 const APPEAR_NEAR := 55.0
 const APPEAR_FAR := 110.0
@@ -23,6 +28,7 @@ const TEMPERAMENTS: Array[Civilian.Temperament] = [Civilian.Temperament.RUNNER, 
 	Civilian.Temperament.RUNNER, Civilian.Temperament.FREEZER, Civilian.Temperament.FIGHTER, Civilian.Temperament.CALLER]
 
 var _wait := 0.0
+var _truck_wait := TRUCK_FIRST
 var _spawned := 0
 var _player: Player
 
@@ -42,6 +48,7 @@ func _physics_process(delta: float) -> void:
 		if _player == null:
 			return
 	tend(_player.global_position)
+	_tend_truck(_player.global_position)
 
 
 ## Clears whoever has been left behind and brings one newcomer of each
@@ -51,6 +58,8 @@ func tend(centre: Vector3) -> void:
 	var cars := 0
 	var patrols := 0
 	for child in get_children():
+		if child is ArmouredTruck:
+			continue
 		var far: bool = (child as Node3D).global_position.distance_to(centre) > FORGET
 		if child is TrafficCar:
 			var car := child as TrafficCar
@@ -80,6 +89,41 @@ func tend(centre: Vector3) -> void:
 		_add_car(spots[randi() % spots.size()])
 	if patrols < PATROLS and Heat.stars < 2:
 		_add_patrol(spots[randi() % spots.size()])
+
+
+## Keeps one armoured truck on its rounds somewhere near, some of the time.
+func _tend_truck(centre: Vector3) -> void:
+	for child in get_children():
+		var truck := child as ArmouredTruck
+		if truck == null:
+			continue
+		var away := truck.global_position.distance_to(centre)
+		var done := truck.is_lost or truck.held_up > TrafficCar.STUCK_TIME * 2.0 or truck.bags_left == 0
+		if away > TRUCK_FORGET or (done and away > APPEAR_NEAR):
+			truck.queue_free()
+			_truck_wait = TRUCK_EVERY
+		return
+	_truck_wait -= CHECK_EVERY
+	if _truck_wait > 0.0 or Heat.stars >= 2:
+		return
+	var spots := StreetGraph.points_around(centre, APPEAR_NEAR, APPEAR_FAR)
+	if spots.is_empty():
+		return
+	if add_truck(spots[randi() % spots.size()]) != null:
+		get_tree().call_group(&"hud", &"say", "An armoured truck is on its rounds nearby. It is on your map", 6.0)
+
+
+## An armoured truck setting off from a road point, or null if there is
+## another vehicle there.
+func add_truck(start: int) -> ArmouredTruck:
+	var at := StreetGraph.point(start)
+	for other: Node3D in get_tree().get_nodes_in_group(&"traffic"):
+		if other.global_position.distance_to(at) < 14.0:
+			return null
+	var truck := ArmouredTruck.create_truck(start)
+	if truck != null:
+		add_child(truck, true)
+	return truck
 
 
 ## A walk along the pavements from a road point: out along the streets and

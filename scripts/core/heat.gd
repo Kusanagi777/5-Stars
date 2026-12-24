@@ -24,10 +24,12 @@ const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"shots_fired": 10.0,
 	&"assault": 10.0,
 	&"vehicle_theft": 10.0,
+	&"theft": 10.0,
 	&"burglary": 15.0,
 	&"store_robbery": 25.0,
 	&"kidnapping": 35.0,
 	&"murder": 40.0,
+	&"armoured_robbery": 45.0,
 	&"murder_officer": 60.0,
 }
 
@@ -212,6 +214,18 @@ func rekindle(place: Vector3) -> void:
 	describe()
 	crime_reported.emit(&"recognised", place)
 	_set_heat(maxf(heat, _zone_heat))
+
+
+## A tracker in the car the player is driving has given it away: the police
+## know the car and where it is, but not who is in it.
+func track_car(car: int, place: Vector3) -> void:
+	_quiet_time = 0.0
+	last_seen = place
+	if known_car != car:
+		known_car = car
+		description_changed.emit()
+	crime_reported.emit(&"tracker", place)
+	_set_heat(maxf(heat, HEAT_PER_STAR + 5.0))
 
 
 ## The police lose track of a car that has been resprayed.

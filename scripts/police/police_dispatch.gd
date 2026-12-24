@@ -15,6 +15,11 @@ const OFFICERS_BY_STARS: Array[int] = [2, 2, 4, 6, 8, 10]
 const CARS_BY_STARS: Array[int] = [0, 0, 1, 1, 2, 3]
 ## Roadblocks across the ring road at each star level.
 const ROADBLOCKS_BY_STARS: Array[int] = [0, 0, 0, 0, 1, 2]
+## Helicopters over the player at each star level, and how long another
+## takes to come after one is shot down.
+const HELICOPTERS_BY_STARS: Array[int] = [0, 0, 0, 0, 1, 1]
+const HELICOPTER_REPLACED := 75.0
+const HELICOPTER_FROM := 190.0
 ## Seconds an emptied police car stays where its crew left it.
 const EMPTY_CAR_TIME := 20.0
 ## Share of the cash carried that is taken when the player is caught. What
@@ -49,6 +54,7 @@ var player_spotted: bool:
 var gave_up := false
 
 var _since_sighting := INF
+var _helicopter_wait := 0.0
 var _officers_spawned := 0
 var _top_up_wait := TOP_UP_INTERVAL
 # The officer walking each patrol route, by route index.
@@ -69,6 +75,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_since_sighting += delta
+	_helicopter_wait = maxf(_helicopter_wait - delta, 0.0)
 	for car: PoliceCar in get_tree().get_nodes_in_group(&"police_cars"):
 		if car.crew_deployed and car.deployed_time > EMPTY_CAR_TIME:
 			car.queue_free()
@@ -141,6 +148,24 @@ func _on_stars_changed(stars: int) -> void:
 	else:
 		_send_cars()
 		_set_up_roadblocks()
+		_send_helicopter()
+
+
+## Sends a helicopter if the stars call for one and none is up. It comes
+## in from out of sight.
+func _send_helicopter() -> void:
+	if HELICOPTERS_BY_STARS[Heat.stars] == 0 or _helicopter_wait > 0.0:
+		return
+	for helicopter: PoliceHelicopter in get_tree().get_nodes_in_group(&"police_helicopters"):
+		if helicopter.state not in [PoliceHelicopter.State.FALLING, PoliceHelicopter.State.WRECK]:
+			return
+	var from := last_known_position + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * HELICOPTER_FROM
+	add_child(PoliceHelicopter.create(self, from + Vector3.UP * 70.0), true)
+
+
+## One has been shot down: the next takes a while.
+func helicopter_lost() -> void:
+	_helicopter_wait = HELICOPTER_REPLACED
 
 
 ## An officer arriving as part of the response, wherever they appear.
@@ -243,6 +268,11 @@ func _set_up_roadblocks() -> void:
 func _recall_vehicles() -> void:
 	for car in get_tree().get_nodes_in_group(&"police_cars"):
 		car.queue_free()
+	# The helicopter flies off by itself, unless the player has been caught.
+	if Heat.heat <= 0.0:
+		for helicopter in get_tree().get_nodes_in_group(&"police_helicopters"):
+			helicopter.queue_free()
+		_helicopter_wait = 0.0
 	_roadblocks.clear()
 
 
@@ -257,6 +287,7 @@ func _replace_losses() -> void:
 		_send_reinforcements()
 		_send_cars()
 		_set_up_roadblocks()
+		_send_helicopter()
 
 
 func _spawn_officer(at: Vector3) -> Officer:
