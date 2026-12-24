@@ -312,6 +312,7 @@ func attack() -> bool:
 
 	if noise > 0.0:
 		get_tree().call_group(&"witnesses", &"hear_noise", _player.global_position, noise)
+		get_tree().call_group(&"traffic", &"hear_noise", _player.global_position, noise)
 
 	if victim is Civilian and stats.get("tranquilliser", false):
 		victim.knock_out(_commit(&"kidnapping"))

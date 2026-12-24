@@ -12,6 +12,9 @@ extends CanvasLayer
 ## The name of the district the player is standing in.
 var district := ""
 var _district: Label
+var _description: HBoxContainer
+var _outfit_tag: Label
+var _car_tag: Label
 @onready var _health: ProgressBar = $Health
 @onready var _weapon: Label = $Weapon
 @onready var _crosshair: ColorRect = $Crosshair
@@ -85,6 +88,22 @@ func _ready() -> void:
 	_district.add_theme_constant_override(&"outline_size", 6)
 	_district.modulate = Color(1, 1, 1, 0.8)
 	add_child(_district)
+	# Under the stars: what the police know the suspect by. A tag is amber
+	# while the player still fits it and fades once they have shed it.
+	_description = HBoxContainer.new()
+	_description.name = "Description"
+	_description.alignment = BoxContainer.ALIGNMENT_END
+	_description.add_theme_constant_override(&"separation", 14)
+	_description.anchor_left = 1.0
+	_description.anchor_right = 1.0
+	_description.offset_left = -316.0
+	_description.offset_right = -16.0
+	_description.offset_top = 54.0
+	_description.offset_bottom = 76.0
+	_description.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_description)
+	_outfit_tag = _description_tag()
+	_car_tag = _description_tag()
 	_dress()
 
 
@@ -229,6 +248,32 @@ func _grouped(amount: int) -> String:
 	return ("-" if amount < 0 else "") + out
 
 
+func _description_tag() -> Label:
+	var tag := Label.new()
+	tag.add_theme_font_size_override(&"font_size", 13)
+	tag.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	tag.add_theme_constant_override(&"outline_size", 5)
+	_description.add_child(tag)
+	return tag
+
+
+## Shows which parts of the suspect's description the police hold, and
+## whether the player still fits each.
+func _update_description(dispatch: PoliceDispatch) -> void:
+	_description.visible = Heat.stars >= 2 and Heat.has_description
+	_stars.searching = Heat.stars >= 2 and dispatch != null and not dispatch.player_spotted
+	if not _description.visible:
+		return
+	var fits := Color(1.0, 0.62, 0.2)
+	var shed := Color(1, 1, 1, 0.4)
+	_outfit_tag.visible = Heat.known_outfit != &""
+	_outfit_tag.text = "OUTFIT KNOWN" if Heat.fits_outfit else "OUTFIT CHANGED"
+	_outfit_tag.modulate = fits if Heat.fits_outfit else shed
+	_car_tag.visible = Heat.known_car != 0
+	_car_tag.text = "CAR KNOWN" if Heat.fits_car else "CAR DITCHED"
+	_car_tag.modulate = fits if Heat.fits_car else shed
+
+
 func _update_witnesses() -> void:
 	var awareness := 0.0
 	var reporting := false
@@ -256,6 +301,7 @@ func _update_witnesses() -> void:
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	_update_scanner(player)
+	_update_description(dispatch)
 	if player != null:
 		district = Districts.at(player.global_position)["name"]
 		_district.text = district
