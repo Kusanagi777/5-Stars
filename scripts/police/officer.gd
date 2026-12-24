@@ -400,11 +400,15 @@ func _patrol_watch(delta: float, wanted: bool) -> Vector3:
 	# A heavy weapon on show is suspicious in itself.
 	_weapon_report_wait = maxf(_weapon_report_wait - delta, 0.0)
 	var armed := Loadout.carrying_heavy and _weapon_report_wait <= 0.0
-	perception.update(delta, _player, Heat.active_crime != &"" or armed)
+	# So is a face from the last chase, back where it happened.
+	var remembered := Heat.is_remembered(_player.global_position)
+	perception.update(delta, _player, Heat.active_crime != &"" or armed or remembered)
 	if perception.awareness >= 1.0:
 		perception.awareness = 0.0
 		if Heat.active_crime != &"":
 			Heat.report_crime(Heat.active_crime, Heat.active_crime_id, _player.global_position)
+		elif remembered:
+			Heat.rekindle(_player.global_position)
 		else:
 			Heat.report_crime(&"visible_weapon", Heat.new_crime_id(), _player.global_position)
 			_weapon_report_wait = weapon_report_cooldown

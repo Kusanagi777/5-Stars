@@ -4,7 +4,17 @@ extends Node
 
 signal changed
 
+## How near a car must be parked for the fence to unload its trunk.
+const FENCE_REACH := 20.0
+
+## Cash in the player's pockets, part of which is lost on being caught.
 var cash := 0
+## Cash paid in at an ATM, which is not.
+var banked := 0
+## Everything the player can spend.
+var funds: int:
+	get:
+		return cash + banked
 var loot_value := 0
 ## How many pieces of loot are being carried. The bag only holds so many.
 var loot_count := 0
@@ -39,9 +49,41 @@ func add_loot(value: int) -> void:
 	changed.emit()
 
 
-## Turns all carried loot into cash and returns the amount paid.
-func sell_loot() -> int:
+## Takes up to `count` pieces out of the bag, at their average worth, and
+## returns what they are worth together.
+func take_loot(count: int) -> int:
+	var taken := mini(count, loot_count)
+	if taken <= 0:
+		return 0
+	var value := loot_value * taken / loot_count
+	loot_count -= taken
+	loot_value -= value
+	changed.emit()
+	return value
+
+
+## Puts pieces back in the bag from where they were stashed.
+func return_loot(count: int, value: int) -> void:
+	loot_count += count
+	loot_value += value
+	changed.emit()
+
+
+## Pays all the cash carried into the bank.
+func deposit() -> void:
+	banked += cash
+	cash = 0
+	changed.emit()
+
+
+## Turns all carried loot into cash and returns the amount paid. With the
+## place it is sold at, loot in the trunk of a car parked by goes too.
+func sell_loot(at := Vector3.INF) -> int:
 	var paid := loot_value
+	if at.is_finite():
+		for car: Car in get_tree().get_nodes_in_group(&"cars"):
+			if car.trunk_count > 0 and car.global_position.distance_to(at) < FENCE_REACH:
+				paid += car.empty_trunk()
 	loot_value = 0
 	loot_count = 0
 	if paid > 0:
@@ -49,16 +91,20 @@ func sell_loot() -> int:
 	return paid
 
 
-## Pays for something if there is enough cash. Returns true on success.
+## Pays for something if there is enough money, from the pocket first and
+## then the bank. Returns true on success.
 func spend(amount: int) -> bool:
-	if amount > cash:
+	if amount > funds:
 		return false
-	cash -= amount
+	var from_pocket := mini(amount, cash)
+	cash -= from_pocket
+	banked -= amount - from_pocket
 	changed.emit()
 	return true
 
 
-## Being caught: all carried loot is taken along with a share of cash.
+## Being caught: all carried loot is taken along with a share of the cash
+## carried. The bank, and loot stashed in a car, are left alone.
 ## Returns the cash lost.
 func confiscate(cash_share: float) -> int:
 	var cash_lost := int(cash * cash_share)
@@ -70,13 +116,20 @@ func confiscate(cash_share: float) -> int:
 
 
 ## What the save file keeps. Car keys are not kept: the cars they fit are
-## gone when the game closes.
+## gone when the game closes. For the same reason loot left in a trunk is
+## saved as if it were in the bag.
 func to_save() -> Dictionary:
-	return {"cash": cash, "loot_value": loot_value, "loot_count": loot_count, "total_earned": total_earned}
+	var value := loot_value
+	var count := loot_count
+	for car: Car in get_tree().get_nodes_in_group(&"cars"):
+		value += car.trunk_value
+		count += car.trunk_count
+	return {"cash": cash, "banked": banked, "loot_value": value, "loot_count": count, "total_earned": total_earned}
 
 
 func from_save(data: Dictionary) -> void:
 	cash = maxi(int(data.get("cash", 0)), 0)
+	banked = maxi(int(data.get("banked", 0)), 0)
 	loot_value = maxi(int(data.get("loot_value", 0)), 0)
 	loot_count = maxi(int(data.get("loot_count", 0)), 0)
 	total_earned = maxi(int(data.get("total_earned", 0)), 0)
@@ -84,8 +137,11 @@ func from_save(data: Dictionary) -> void:
 
 
 func reset() -> void:
+	for car: Car in get_tree().get_nodes_in_group(&"cars"):
+		car.empty_trunk()
 	car_keys.clear()
 	cash = 0
+	banked = 0
 	loot_value = 0
 	loot_count = 0
 	total_earned = 0

@@ -277,8 +277,9 @@ func _process(delta: float) -> void:
 
 
 func _update_money() -> void:
-	_money.text = "$%s     Loot $%s  (%d of %d)" % [
-		_grouped(Wallet.cash), _grouped(Wallet.loot_value), Wallet.loot_count, Loadout.loot_capacity]
+	var bank := "     Bank $%s" % _grouped(Wallet.banked) if Wallet.banked > 0 else ""
+	_money.text = "$%s%s     Loot $%s  (%d of %d)" % [
+		_grouped(Wallet.cash), bank, _grouped(Wallet.loot_value), Wallet.loot_count, Loadout.loot_capacity]
 	_money.reset_size()
 
 
@@ -421,6 +422,8 @@ func _update_witnesses() -> void:
 		notice = "A witness is calling the police!"
 	elif alarm_left > 0.0:
 		notice = "Alarm! Switch it off at the panel: %d s" % ceili(alarm_left)
+	elif Heat.stars == 1 and player != null and Heat.in_zone(player.global_position):
+		notice = "Heat zone: police here remember you"
 	elif Heat.in_safe_place:
 		notice = "Safe: heat is cooling off"
 	else:

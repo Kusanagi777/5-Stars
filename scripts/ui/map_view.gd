@@ -261,8 +261,12 @@ func _add_sheet(is_fog: bool) -> void:
 
 func _draw_overlay() -> void:
 	var player := get_tree().get_first_node_in_group(&"player") as Player
+	_draw_heat()
 	for place in CityMap.places:
 		_draw_place(place)
+	for car: Car in get_tree().get_nodes_in_group(&"cars"):
+		if car.trunk_count > 0:
+			_draw_stash(to_screen(CityMap.flat(car.global_position)))
 	if player != null:
 		_draw_police(player)
 	for marker in CityMap.markers:
@@ -275,6 +279,34 @@ func _draw_overlay() -> void:
 	if is_minimap:
 		var north := _edge_point(size / 2 + Vector2(0, -10000).rotated(turn), 12.0)
 		_text(north, "N", 14, Color.WHITE)
+
+
+## Where the police are looking for the player, or will still know them.
+func _draw_heat() -> void:
+	var at := Vector2.ZERO
+	var radius := 0.0
+	var strength := 1.0
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	if Heat.stars >= 2 and dispatch != null and not dispatch.player_spotted:
+		at = CityMap.flat(Heat.last_seen)
+		radius = Heat.search_radius(Heat.stars)
+		strength = 0.75 + 0.25 * sin(Time.get_ticks_msec() / 200.0)
+	elif Heat.zone_left > 0.0:
+		at = CityMap.flat(Heat.zone_centre)
+		radius = Heat.zone_radius
+		# Fades over its last half minute.
+		strength = clampf(Heat.zone_left / 30.0, 0.25, 1.0)
+	else:
+		return
+	_overlay.draw_circle(to_screen(at), radius * zoom, Color(UiTheme.DANGER, 0.22 * strength))
+	_overlay.draw_arc(to_screen(at), radius * zoom, 0, TAU, 64, Color(UiTheme.DANGER, 0.8 * strength), 2.0, true)
+
+
+## A car with loot in its trunk, so it can be found again.
+func _draw_stash(at: Vector2) -> void:
+	_overlay.draw_circle(at, 9.5, Color.BLACK)
+	_overlay.draw_circle(at, 8.0, UiTheme.CASH_GREEN)
+	draw_sign(_overlay, at, "T", 13, Color.BLACK, false)
 
 
 func _draw_place(place: Dictionary) -> void:

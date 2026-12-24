@@ -64,6 +64,7 @@ const WARY_DISTANCE := 7.0
 const THREAT_DISTANCE := 12.0
 ## Cosine of how squarely the gun must point at someone to threaten them.
 const THREAT_AIM := 0.96
+const CLOSE_MISS := 0.7
 ## Having seen a gun, people keep moving off this long without looking back.
 const WARY_TIME := 3.0
 ## Staff watch anyone who comes this close to them in their shop.
@@ -73,6 +74,21 @@ const WATCH_DISTANCE := 6.0
 const HOLD_UP_TIME := 2.5
 ## How much sooner staff with a panic button under the counter get word out.
 const BUTTON_SPEED := 2.5
+## Seconds at gunpoint before staff have emptied the till for a robber.
+const HAND_OVER_TIME := 3.5
+## Under the gun, staff empty the till for the robber. The robber only has
+## to keep it on them; look away and they stop, and think about the phone.
+func _empty_till(delta: float) -> void:
+	if not at_gunpoint or not hand_over.is_valid():
+		_handing = 0.0
+		return
+	_handing += delta
+	if _handing >= HAND_OVER_TIME:
+		_handing = 0.0
+		hand_over.call()
+		hand_over = Callable()
+
+
 ## Staff who keep a gun under the counter: how long they wait for their
 ## moment, and how they shoot.
 const STAFF_DRAW_TIME := 1.5
@@ -98,6 +114,10 @@ var is_staff := false
 var nerve := Nerve.COMPLIES
 ## True while this person is doing nothing because a gun is on them.
 var at_gunpoint := false
+## For staff with a till: called when they have been held at gunpoint long
+## enough to empty it. Unset once the till is empty.
+var hand_over := Callable()
+var _handing := 0.0
 var _hold_up := 0.0
 var _gun_wait := 0.0
 var _gun_out := false
@@ -238,6 +258,7 @@ func _physics_process(delta: float) -> void:
 			at_gunpoint = _held_at_gunpoint()
 			if not at_gunpoint:
 				_state_time += delta * (BUTTON_SPEED if is_staff and nerve == Nerve.BUTTON else 1.0)
+			_empty_till(delta)
 			move = _react_move(delta)
 			_staff_fight(delta)
 			if _ready_to_report():
@@ -306,7 +327,8 @@ func _wary_move(routine: Vector3) -> Vector3:
 		return routine
 	_wary_left = WARY_TIME
 	var to_me := (global_position - _player.global_position).normalized()
-	if _player.is_aiming and _player.facing.dot(to_me) > THREAT_AIM:
+	# Staff stay behind the counter; what they do is up to _staff_watch.
+	if flees and _player.is_aiming and _player.facing.dot(to_me) > THREAT_AIM:
 		_noise_position = _player.global_position
 		_enter(State.PANIC)
 		return Vector3.ZERO
@@ -372,7 +394,14 @@ func _held_at_gunpoint() -> bool:
 	if _reaction() not in [Temperament.FREEZER, Temperament.CALLER] or (is_staff and nerve == Nerve.ARMED):
 		return false
 	var to_me := global_position - _player.global_position
-	return to_me.length() < THREAT_DISTANCE and _player.facing.dot(to_me.normalized()) > THREAT_AIM
+	if to_me.length() > THREAT_DISTANCE:
+		return false
+	# Across a counter the crosshair and the way the robber faces are well
+	# apart, so close up it is enough that the gun would barely miss.
+	to_me.y = 0.0
+	var ahead := _player.facing.dot(to_me)
+	var miss := to_me.length_squared() - ahead * ahead
+	return ahead > THREAT_AIM * to_me.length() or (ahead > 0.0 and miss < CLOSE_MISS * CLOSE_MISS)
 
 
 ## Staff keep an eye on whoever is in the shop: they turn to face a
@@ -384,6 +413,11 @@ func _staff_watch(delta: float, move: Vector3) -> void:
 	var to_player := _player.global_position - global_position
 	if absf(to_player.y) > 2.0 or to_player.length() > WATCH_DISTANCE:
 		_hold_up = 0.0
+		return
+	if hand_over.is_valid() and _held_at_gunpoint() and perception.can_see(_player):
+		# A gun in the face is a robbery from the first moment.
+		_hold_up = 0.0
+		_add_witnessed(&"store_robbery", Heat.new_crime_id(), _player.global_position)
 		return
 	if move.is_zero_approx():
 		rotation.y = lerp_angle(rotation.y, atan2(-to_player.x, -to_player.z), 5.0 * delta)
@@ -533,9 +567,12 @@ func _away_from(point: Vector3) -> Vector3:
 
 
 func _update_indicator() -> void:
+	# The long line is read from across a counter, so it is set smaller.
+	_indicator.font_size = 64 if _handing > 0.0 else 160
+	_indicator.outline_size = 14 if _handing > 0.0 else 32
 	match state:
 		State.ALARMED when at_gunpoint:
-			_indicator.text = "HANDS UP"
+			_indicator.text = "EMPTYING THE TILL" if _handing > 0.0 else "HANDS UP"
 			_indicator.modulate = Color(0.6, 0.8, 1.0)
 		_ when _gun_out:
 			_indicator.text = "ARMED"

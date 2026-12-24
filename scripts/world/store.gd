@@ -11,6 +11,8 @@ const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const OFFICER_SCENE := preload("res://scenes/police/officer.tscn")
 
 const REGISTER_CASH := 200
+## The clerk knows where the rest of it is kept.
+const HOLD_UP_CASH := 350
 const DISPLAY_CASE_LOOT := 600
 ## Seconds until a robbed register or display case is full again.
 const RESTOCK_TIME := 90.0
@@ -90,6 +92,8 @@ func _build_interior() -> void:
 	staffing.timeout.connect(func() -> void:
 		if not is_instance_valid(clerk):
 			_hire_clerk()
+		elif not clerk.hand_over.is_valid():
+			_expect_robbers()
 		if not is_instance_valid(guard):
 			hire_guard()
 		for index in cameras.size():
@@ -142,6 +146,17 @@ func hire_guard() -> void:
 		guard.waypoints.append(to_global(point))
 
 
+## Lets the clerk be held up for what is in the register, once each time it
+## fills.
+func _expect_robbers() -> void:
+	if not is_instance_valid(clerk) or not register.enabled:
+		return
+	clerk.hand_over = func() -> void:
+		if register.enabled:
+			register.use_up()
+			Wallet.add_cash(HOLD_UP_CASH)
+
+
 ## The clerk alternates between the counter (watching the shop) and
 ## restocking the west wall with their back to the register.
 func _hire_clerk() -> void:
@@ -154,6 +169,7 @@ func _hire_clerk() -> void:
 	clerk.body_color = COLOR_CLERK
 	clerk.position = Vector3(3, 0, -5.6)
 	add_child(clerk)
+	_expect_robbers()
 	clerk.waypoints = PackedVector3Array([to_global(Vector3(3, 0, -5.6)), to_global(Vector3(-5.5, 0, -3))])
 	clerk.waypoint_yaws = PackedFloat32Array([PI, PI / 2])
 	clerk.rotation.y = PI

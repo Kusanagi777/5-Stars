@@ -30,9 +30,18 @@ const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"murder_officer": 60.0,
 }
 
+## After a chase the police keep an eye on the area where they lost the
+## player: how far across it is at two stars, what each star past that adds,
+## and how long it lasts for each star the chase reached.
+const ZONE_RADIUS := 90.0
+const ZONE_RADIUS_PER_STAR := 25.0
+const ZONE_TIME_PER_STAR := 60.0
+
 ## How much faster heat falls once the player fits no part of the
 ## description the police are working from.
 const UNRECOGNISED_DECAY := 2.0
+## Heat removed by respraying the car the police are looking for.
+const CAR_HEAT := 15.0
 
 ## Seconds without the player being spotted before heat starts to fall.
 var decay_delay := 8.0
@@ -56,6 +65,13 @@ var known_outfit := &""
 ## The car the police are looking for, as an instance id, or 0.
 var known_car := 0
 var stars := 1
+## Where the police last had the player, for the search and the heat zone.
+var last_seen := Vector3.ZERO
+## The heat zone left by the last chase. While `zone_left` runs, an officer
+## in it who spots the outfit or car from the chase brings the heat back.
+var zone_centre := Vector3.ZERO
+var zone_radius := 0.0
+var zone_left := 0.0
 var in_safe_place := false:
 	set(value):
 		in_safe_place = value
@@ -69,6 +85,11 @@ var active_crime_id := 0
 var _next_crime_id := 1
 var _reported_ids: Dictionary[int, bool] = {}
 var _quiet_time := 0.0
+# The most heat this chase has reached, and what the zone remembers.
+var _peak := 0.0
+var _zone_heat := 0.0
+var _zone_outfit := &""
+var _zone_car := 0
 
 
 static func stars_for(heat_value: float, safe: bool) -> int:
@@ -79,6 +100,7 @@ static func stars_for(heat_value: float, safe: bool) -> int:
 
 func _process(delta: float) -> void:
 	_quiet_time += delta
+	zone_left = maxf(zone_left - delta, 0.0)
 	if heat <= 0.0:
 		return
 	if in_safe_place and _quiet_time >= safe_entry_delay:
@@ -123,6 +145,7 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 		return false
 	_reported_ids[crime_id] = true
 	_quiet_time = 0.0
+	last_seen = position
 	describe()
 	# Say where it happened before the heat changes, so that police sent
 	# by a new star know where to go.
@@ -137,7 +160,58 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 func notify_player_spotted() -> void:
 	_quiet_time = 0.0
 	if heat > 0.0:
+		var player := get_tree().get_first_node_in_group(&"player") as Node3D
+		if player != null:
+			last_seen = player.global_position
 		describe()
+
+
+## How far round where they last had the player the police look while they
+## are searching. This is also the size of the zone they leave behind.
+func search_radius(for_stars: int) -> float:
+	return ZONE_RADIUS + ZONE_RADIUS_PER_STAR * maxi(for_stars - 2, 0)
+
+
+## True for a place inside a heat zone that is still running.
+func in_zone(place: Vector3) -> bool:
+	return zone_left > 0.0 and Vector2(place.x - zone_centre.x, place.z - zone_centre.z).length() < zone_radius
+
+
+## True if the player is in the heat zone looking as they did in the chase.
+func is_remembered(place: Vector3) -> bool:
+	return stars < 2 and in_zone(place) and (Loadout.costume == _zone_outfit
+		or (_zone_car != 0 and _player_car() == _zone_car))
+
+
+## An officer in the zone has placed the player: the chase is back on.
+func rekindle(place: Vector3) -> void:
+	zone_left = 0.0
+	_quiet_time = 0.0
+	last_seen = place
+	describe()
+	crime_reported.emit(&"recognised", place)
+	_set_heat(maxf(heat, _zone_heat))
+
+
+## The police lose track of a car that has been resprayed.
+func lose_car(car: int) -> void:
+	if _zone_car == car:
+		_zone_car = 0
+	if known_car == car:
+		known_car = 0
+		description_changed.emit()
+		shake_description(CAR_HEAT)
+
+
+func _leave_zone() -> void:
+	var reached := stars_for(_peak, false)
+	zone_centre = last_seen
+	zone_radius = search_radius(reached)
+	zone_left = ZONE_TIME_PER_STAR * reached
+	# The heat the chase comes back with, a star down from its worst.
+	_zone_heat = maxf(_peak - HEAT_PER_STAR, HEAT_PER_STAR + 5.0)
+	_zone_outfit = known_outfit
+	_zone_car = known_car
 
 
 ## True once the police have anything to go on.
@@ -202,13 +276,25 @@ func reset() -> void:
 	_reported_ids.clear()
 	_quiet_time = 0.0
 	in_safe_place = false
+	zone_left = 0.0
+	_peak = 0.0
 	_set_heat(0.0)
 
 
 func _set_heat(value: float) -> void:
 	var clamped := clampf(value, 0.0, MAX_HEAT)
 	if not is_equal_approx(clamped, heat):
+		# A chase that has just been shaken off leaves a zone behind it,
+		# unless it ended at the hideout, which clears everything.
+		var was_chase := heat >= HEAT_PER_STAR
 		heat = clamped
+		if heat >= HEAT_PER_STAR:
+			_peak = maxf(_peak, heat)
+			zone_left = 0.0
+		elif was_chase and _peak > 0.0:
+			if not in_safe_place:
+				_leave_zone()
+			_peak = 0.0
 		heat_changed.emit(heat)
 	if heat <= 0.0:
 		_forget_description()

@@ -55,8 +55,26 @@ A city block dressed in free low-poly models, with animated characters and sound
 - **Losing them.** Break line of sight and stay unseen; after a few seconds
   the heat starts to fall. The hideout pad only works once nobody has seen
   you for two seconds.
-- **Busted.** You lose your loot and a fifth of your cash and restart at the
-  hideout.
+- **Busted.** You lose the loot in your bag and half the cash in your pocket
+  and restart at the hideout. Money in the bank and loot in a car's trunk are
+  safe.
+- **Hold-ups.** Aim a gun at the clerk, or at staff in any shop with a till,
+  and keep it on them for 3.5 seconds: they empty the till for you ($350 at
+  the corner store). It counts as a store robbery the moment they see the
+  gun. They cannot phone while you hold them there, but they will afterwards.
+- **ATMs.** Hold E at a cash machine to bank all your cash. There is one in
+  each district of the old centre and one by the door of open banks and
+  corner shops in the rest of the city. Shops take your pocket money first
+  and then the bank's.
+- **Trunks.** The trunk of any car you have driven holds ten pieces of loot
+  on top of your bag. The fence also buys what is in cars parked within 20 m,
+  and the map marks a car with loot in it with a T.
+- **Resprays.** Drive into the orange bay outside the warehouse, or up to an
+  open workshop, and press E. For $150 the car gets a new colour and the
+  police stop looking for it, as long as none of them can see you.
+- **Heat zones.** After you shake off a chase of two stars or more, the
+  area you were last seen in stays red on the map for a minute per star. Police
+  there recognise you and the chase resumes, unless you change clothes.
 
 - **Black market.** The dealer trades from the hatch on the warehouse's east
   wall. Costumes change how witnesses react, tools make crimes quicker, and
