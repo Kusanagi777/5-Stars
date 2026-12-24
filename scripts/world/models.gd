@@ -28,6 +28,8 @@ const STYLES := {
 ## Panels on a hollow building stand just proud of its own walls and roof.
 const SHELL_OUTSET := 0.03
 const SHELL_ROOF_LIFT := 0.65
+## Passed as the roof's lift for a building that makes its own roof.
+const NO_ROOF := -1.0
 const HIDDEN_MATERIALS: Array[String] = ["MI_InteriorWall", "MI_Glass"]
 ## The free kit ships these materials untinted.
 const MATERIAL_COLORS := {
@@ -111,12 +113,14 @@ static func dress_building(
 ## in the same wall panels. `parent` is at the middle of its floor. Panels
 ## are left out where they would block the doorway.
 static func dress_shell(
-	parent: Node3D, size: Vector3, door_side: String, door_width: float, seed_value: int, tint := Color.WHITE
+	parent: Node3D, size: Vector3, door_side: String, door_width: float, seed_value: int, tint := Color.WHITE,
+	with_roof := true
 ) -> void:
 	var door := {"face": 0 if door_side == "south" else 2, "width": door_width}
-	var key := "shell:%s:%s:%d:%s" % [size.snappedf(0.1), door, seed_value % 2, tint.to_html()]
+	var key := "shell:%s:%s:%d:%s:%s" % [size.snappedf(0.1), door, seed_value % 2, tint.to_html(), with_roof]
 	if not _facades.has(key):
-		_facades[key] = _build_facade(size, STYLES["brick"], seed_value % 2, tint, door, SHELL_OUTSET, SHELL_ROOF_LIFT)
+		_facades[key] = _build_facade(size, STYLES["brick"], seed_value % 2, tint, door, SHELL_OUTSET,
+			SHELL_ROOF_LIFT if with_roof else NO_ROOF)
 	var facade := MeshInstance3D.new()
 	facade.name = "Facade"
 	facade.mesh = _facades[key]
@@ -160,8 +164,9 @@ static func _build_facade(
 					-size.y / 2 + storey * FLOOR_HEIGHT * stretch.y,
 					depth / 2 + outset)
 				_add_piece(tools, materials, piece, Transform3D(turn * Basis.from_scale(scale), turn * at), tint)
-	var roof := Transform3D(Basis.from_scale(Vector3(size.x / 4.0, 1.0, size.z / 4.0)), Vector3(0, size.y / 2 + roof_lift, 0))
-	_add_piece(tools, materials, "Roof_4x4", roof, tint)
+	if roof_lift != NO_ROOF:
+		var roof := Transform3D(Basis.from_scale(Vector3(size.x / 4.0, 1.0, size.z / 4.0)), Vector3(0, size.y / 2 + roof_lift, 0))
+		_add_piece(tools, materials, "Roof_4x4", roof, tint)
 	var mesh := ArrayMesh.new()
 	for material_name in tools:
 		tools[material_name].commit(mesh)

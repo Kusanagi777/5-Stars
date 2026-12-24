@@ -45,6 +45,13 @@ const DRIVING_AIM_DISTANCE := 0.75
 ## Degrees the view widens by at full speed.
 const DRIVING_SPEED_FOV := 12.0
 const STAND_HEIGHT := 1.8
+const CLIMB_SPEED := 3.0
+## Metres from a ladder's line at which the player can still be on it.
+const LADDER_REACH := 2.0
+## Landing faster than this hurts: about a nine metre drop.
+const SAFE_FALL_SPEED := 13.0
+## Health lost for each metre a second over the safe speed.
+const FALL_DAMAGE := 8.0
 const CROUCH_HEIGHT := 1.1
 const EYE_OFFSET := 0.3
 const CROUCH_LERP_SPEED := 10.0
@@ -74,6 +81,9 @@ var is_aiming: bool:
 var carried: Body
 ## The car the player is driving, or null.
 var vehicle: Car
+## The ladder within reach, set by the ladder itself.
+var ladder: Ladder
+var is_climbing := false
 
 ## The interactable the player is standing next to, or null.
 var focused: Interactable
@@ -99,6 +109,8 @@ var is_stunned: bool:
 		return _stun_left > 0.0
 
 var _stun_left := 0.0
+## Seconds after letting go of a ladder before it can be caught again.
+var _ladder_ignore := 0.0
 var _since_hurt := INF
 var _sprint_latched := false
 var _hold_time := 0.0
@@ -244,8 +256,46 @@ func _physics_process(delta: float) -> void:
 		var facing := atan2(-direction.x, -direction.z)
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, facing, turn_speed * delta)
 
+	is_climbing = _update_climbing(direction, delta)
+	var fall_speed := -velocity.y
+	var was_on_floor := is_on_floor()
 	move_and_slide()
+	if is_on_floor() and not was_on_floor and fall_speed > SAFE_FALL_SPEED:
+		take_damage((fall_speed - SAFE_FALL_SPEED) * FALL_DAMAGE)
 	_update_figure(delta)
+
+
+## Moves the player on a ladder: up when pushing towards the wall, down
+## when pulling away, and off with a jump. Returns true while on it.
+func _update_climbing(direction: Vector3, delta: float) -> bool:
+	_ladder_ignore = maxf(_ladder_ignore - delta, 0.0)
+	if ladder == null or carried != null or is_stunned or _ladder_ignore > 0.0:
+		return false
+	# Moved away in one go, by an arrest or a car: the ladder is out of reach
+	# before it has noticed.
+	var hold := ladder.line - global_position
+	hold.y = 0.0
+	if hold.length() > LADDER_REACH:
+		ladder = null
+		return false
+	var climb := direction.dot(ladder.into_wall)
+	# Standing at the foot or on the ledge at the top is ordinary walking.
+	if is_on_floor() and (climb <= 0.1 or global_position.y > ladder.top - 0.5):
+		return false
+	if Input.is_action_just_pressed("jump"):
+		_ladder_ignore = 0.5
+		velocity = -ladder.into_wall * 3.0
+		return false
+	velocity.y = climb * CLIMB_SPEED
+	if global_position.y >= ladder.top + 0.05 and climb > 0.0:
+		# Over the top: step onto the ledge.
+		velocity = ladder.into_wall * walk_speed
+	else:
+		velocity.x = hold.x * 8.0
+		velocity.z = hold.z * 8.0
+	var into := ladder.into_wall
+	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(-into.x, -into.z), turn_speed * delta)
+	return true
 
 
 ## Keeps the animation and the footsteps in step with how the player moves.

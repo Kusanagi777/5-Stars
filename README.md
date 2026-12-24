@@ -184,6 +184,16 @@ armed player they hold about ten metres off and duck behind cover to reload.
 When they lose you, each officer searches their own slice of ground, starting
 the way you were heading, and the searched area grows over time.
 
+## Interiors and verticality
+
+- **The office.** Meridian Trust, north-east of the hideout, is three floors high (`scripts/world/office.gd`). The front door is locked like a house door. Stairs zigzag up inside: petty cash at reception ($200), two laptops on the first floor ($350 each), and bearer bonds ($900) and a safe ($2,500, ten seconds to crack, quicker with lock picks) at the top. A guard walks the ground floor and one member of staff works on each floor above. Being seen anywhere inside is a burglary.
+- **Ladders.** Push towards a ladder to climb, pull away to come down, jump to let go (`scripts/world/ladder.gd`). Police and bystanders cannot climb. The office has one in the alley up to its roof, where a hatch with a second ladder drops onto the top floor, past the guard. Other roofs with ladders: the garage in the City Centre, the shops in the other downtown blocks, the garages in Maple Row, the squat in the Slums and the works in the Industrial Estate.
+- **Falling.** Landing faster than 13 m/s, a drop of about nine metres, costs health; a twenty metre drop costs about half.
+- **Billboards.** Four stand on tall posts beside the roads, each with a ladder to a catwalk that overlooks the street. Smaller ones sit on some of the roofs.
+- **Phone masts.** Each works roof in the Industrial Estate carries a mast with a ladder to the top. Cutting its power (four seconds) takes the phones down for two minutes: bystanders who would have phoned the police run instead.
+
+The numbers here are first guesses to tune.
+
 ## Art and sound
 
 Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Buildings are covered in wall panels from the Downtown City MegaKit, merged into one mesh per building. Characters are Universal Base Characters playing the Universal Animation Library (`scripts/npc/character_model.gd`); the bodies come undressed, so a shader paints shirts, trousers and shoes on through a mask. Guns come from the Asimov Weapon Pack. Sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the houses, which have interiors, get the same panels over their hollow shells with a gap left for the doorway (`Models.dress_shell`). Roads, crossings, manholes, planters and bollards are Downtown kit pieces, and the pavements use its concrete texture. Cars, street lamps, benches and bins are still the earlier KayKit models.

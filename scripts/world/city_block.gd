@@ -86,11 +86,13 @@ const BUILDINGS: Array[Dictionary] = [
 	{"name": "HouseWest", "rect": Rect2(-27, 2, 15, 10), "height": 4.5,
 		"color": Color(0.62, 0.45, 0.4), "group": "house", "door_side": "north"},
 	{"name": "ApartmentsSouthEast", "rect": Rect2(2, 12, 25, 15), "height": 18.0, "color": Color(0.6, 0.58, 0.5)},
-	{"name": "GarageEast", "rect": Rect2(2, 2, 25, 10), "height": 5.0, "color": Color(0.4, 0.4, 0.42)},
+	{"name": "GarageEast", "rect": Rect2(2, 2, 25, 10), "height": 5.0, "color": Color(0.4, 0.4, 0.42),
+		"ladder": "north", "billboard": "east"},
 	{"name": "ApartmentsNorthWest", "rect": Rect2(-15, -27, 13, 25), "height": 12.0, "color": Color(0.55, 0.48, 0.42)},
 	{"name": "HouseNorthWest", "rect": Rect2(-27, -15, 12, 13), "height": 4.5,
 		"color": Color(0.5, 0.42, 0.5), "group": "house", "door_side": "south", "alarm": true},
-	{"name": "OfficeNorthEast", "rect": Rect2(2, -27, 13, 25), "height": 20.0, "color": Color(0.42, 0.5, 0.58)},
+	{"name": "OfficeNorthEast", "rect": Rect2(2, -27, 13, 25), "height": 12.0, "color": Color(0.42, 0.5, 0.58),
+		"sign": "MERIDIAN TRUST", "sign_side": "north", "group": "office", "door_side": "north"},
 	{"name": "WarehouseEast", "rect": Rect2(15, -15, 12, 13), "height": 7.0,
 		"color": Color(0.5, 0.5, 0.45), "sign": "WAREHOUSE", "sign_side": "east", "group": "dealer"},
 ]
@@ -103,7 +105,8 @@ const INDUSTRIAL_BUILDINGS: Array[Dictionary] = [
 	{"name": "ColdStore", "rect": Rect2(3, -27, 24, 22), "height": 9.0, "color": Color(0.45, 0.45, 0.5)},
 	{"name": "Depot", "rect": Rect2(-27, 3, 18, 24), "height": 8.0, "color": Color(0.42, 0.4, 0.38),
 		"sign": "DEPOT", "sign_side": "west"},
-	{"name": "Works", "rect": Rect2(-3, 3, 30, 10), "height": 12.0, "color": Color(0.38, 0.4, 0.42)},
+	{"name": "Works", "rect": Rect2(-3, 3, 30, 10), "height": 12.0, "color": Color(0.38, 0.4, 0.42),
+		"ladder": "south", "mast": true},
 	{"name": "Sheds", "rect": Rect2(-3, 19, 30, 8), "height": 5.0, "color": Color(0.45, 0.42, 0.4)},
 ]
 const RESIDENTIAL_BUILDINGS: Array[Dictionary] = [
@@ -118,7 +121,8 @@ const RESIDENTIAL_BUILDINGS: Array[Dictionary] = [
 	{"name": "HouseMapleFive", "rect": Rect2(13, 16, 14, 11), "height": 4.5,
 		"color": Color(0.58, 0.66, 0.56), "group": "house", "door_side": "south", "alarm": true},
 	{"name": "MapleFlats", "rect": Rect2(-9, -8, 18, 16), "height": 9.0, "color": Color(0.7, 0.62, 0.55)},
-	{"name": "MapleGarages", "rect": Rect2(-7, 18, 14, 9), "height": 4.0, "color": Color(0.55, 0.55, 0.55)},
+	{"name": "MapleGarages", "rect": Rect2(-7, 18, 14, 9), "height": 4.0, "color": Color(0.55, 0.55, 0.55),
+		"ladder": "north"},
 ]
 const SLUM_BUILDINGS: Array[Dictionary] = [
 	{"name": "HouseSlumOne", "rect": Rect2(-27, -27, 11, 10), "height": 4.0,
@@ -127,7 +131,8 @@ const SLUM_BUILDINGS: Array[Dictionary] = [
 		"color": Color(0.42, 0.42, 0.38), "group": "house", "door_side": "south"},
 	{"name": "TenementNorth", "rect": Rect2(-12, -27, 16, 12), "height": 9.0, "color": Color(0.45, 0.4, 0.35)},
 	{"name": "TenementEast", "rect": Rect2(8, -27, 19, 12), "height": 7.0, "color": Color(0.4, 0.38, 0.35)},
-	{"name": "Squat", "rect": Rect2(-27, -11, 12, 14), "height": 5.0, "color": Color(0.38, 0.36, 0.33)},
+	{"name": "Squat", "rect": Rect2(-27, -11, 12, 14), "height": 5.0, "color": Color(0.38, 0.36, 0.33),
+		"ladder": "east", "billboard": "west"},
 	{"name": "Rowhouses", "rect": Rect2(-9, -9, 22, 10), "height": 6.0, "color": Color(0.44, 0.4, 0.37)},
 	{"name": "Workshop", "rect": Rect2(17, -9, 10, 20), "height": 5.0, "color": Color(0.4, 0.4, 0.4)},
 	{"name": "TenementSouth", "rect": Rect2(-27, 9, 18, 18), "height": 10.0, "color": Color(0.42, 0.38, 0.34)},
@@ -137,7 +142,8 @@ const SLUM_BUILDINGS: Array[Dictionary] = [
 const DOWNTOWN_BUILDINGS: Array[Dictionary] = [
 	{"name": "TowerNorthWest", "rect": Rect2(-27, -27, 25, 25), "height": 22.0, "color": Color(0.5, 0.52, 0.58)},
 	{"name": "TowerNorthEast", "rect": Rect2(2, -27, 25, 12), "height": 16.0, "color": Color(0.55, 0.5, 0.45)},
-	{"name": "ShopsEast", "rect": Rect2(2, -13, 25, 11), "height": 6.0, "color": Color(0.6, 0.55, 0.45)},
+	{"name": "ShopsEast", "rect": Rect2(2, -13, 25, 11), "height": 6.0, "color": Color(0.6, 0.55, 0.45),
+		"ladder": "south", "billboard": "east"},
 	{"name": "TowerSouthWest", "rect": Rect2(-27, 2, 12, 25), "height": 14.0, "color": Color(0.45, 0.5, 0.55)},
 	{"name": "FlatsSouth", "rect": Rect2(-13, 2, 11, 25), "height": 10.0, "color": Color(0.58, 0.52, 0.48)},
 	{"name": "TowerSouthEast", "rect": Rect2(2, 2, 25, 25), "height": 26.0, "color": Color(0.42, 0.48, 0.56)},
@@ -161,6 +167,16 @@ const DISTRICT_DUMPSTERS := {
 	"Maple Row": [Vector3(-11, 4, 1), Vector3(11, -4, 1)],
 	"The Slums": [Vector3(-14, -7, 1), Vector3(14, -10.5, 0), Vector3(-7, 6, 1), Vector3(14, 18, 1)],
 }
+## Which way a thing on each wall faces, as a turn about the upright axis.
+const SIDE_YAW := {"south": 0.0, "east": PI / 2, "north": PI, "west": -PI / 2}
+## Billboards on tall posts beside the road: where, and the side they face.
+const ROADSIDE_BILLBOARDS: Array[Dictionary] = [
+	{"at": Vector2(9, 28.4), "side": "south"},
+	{"at": Vector2(-9, 55.6), "side": "north"},
+	{"at": Vector2(55.6, 9), "side": "west"},
+	{"at": Vector2(55.6, 93), "side": "west"},
+]
+const ROADSIDE_BILLBOARD_HEIGHT := 6.0
 const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south": "north"}
 
 
@@ -168,12 +184,16 @@ func _ready() -> void:
 	_build_ground()
 	_build_buildings()
 	_build_dumpsters()
+	_build_billboards()
 	_build_facades()
 	_spawn_pedestrians()
 	_bake_navigation()
 	# Doors go on after the bake so the doorways stay walkable for police.
 	for house: House in get_tree().get_nodes_in_group(&"houses"):
 		house.lock()
+	for office: Office in get_tree().get_nodes_in_group(&"offices"):
+		office.lock()
+		office.hire_guard()
 	_spawn_police()
 	_build_car_drop()
 	for store: Store in get_tree().get_nodes_in_group(&"store"):
@@ -332,7 +352,7 @@ func _mirrored(building: Dictionary, flip_x: bool, flip_z: bool) -> Dictionary:
 	if flip_z:
 		rect.position.y = -rect.position.y - rect.size.y
 	copy["rect"] = rect
-	for key: String in ["sign_side", "door_side"]:
+	for key: String in ["sign_side", "door_side", "ladder", "billboard"]:
 		if copy.has(key):
 			var side: String = copy[key]
 			var flips := flip_x if side == "east" or side == "west" else flip_z
@@ -357,11 +377,20 @@ func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void
 		house.build(Vector3(rect.size.x, height, rect.size.y), building["color"], building["door_side"],
 			building.get("alarm", false))
 		body = house
+	elif building.get("group") == "office":
+		var office := Office.new()
+		office.name = building["name"]
+		office.position = Vector3(centre.x, KERB_HEIGHT, centre.y)
+		add_child(office)
+		office.build(Vector3(rect.size.x, height, rect.size.y), building["color"], building["door_side"])
+		Greybox.sign(office, building["sign"], building["sign_side"], rect.size, 3.6)
+		body = office
 	else:
 		var size := Vector3(rect.size.x, height, rect.size.y)
 		body = _add_box(building["name"], Vector3(centre.x, height / 2, centre.y), size, building["color"])
 		Models.dress_building(body, size, building.get("sign_side", _street_side(local_centre)),
 			int(absf(centre.x * 7 + centre.y * 13)), tint)
+		_add_roof_access(body, size, building)
 		if building.has("sign"):
 			Greybox.sign(body, building["sign"], building["sign_side"], rect.size,
 				minf(height / 2 - 0.9, 3.6 - height / 2))
@@ -374,6 +403,54 @@ func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void
 			_add_hideout_zone(centre, rect.size)
 		"dealer":
 			_add_dealer_hatch(centre, rect.size)
+
+
+## What makes a plain building's roof worth reaching: a ladder up one
+## wall, and a billboard or a phone mast on top. `body` is the building's
+## box, centred on its middle.
+func _add_roof_access(body: Node3D, size: Vector3, building: Dictionary) -> void:
+	var roof := size.y / 2
+	if building.has("ladder"):
+		var side: String = building["ladder"]
+		var ladder := Ladder.create(size.y)
+		ladder.rotation.y = SIDE_YAW[side]
+		ladder.position = _wall_point(size, side, 0.0) - Vector3(0, roof, 0)
+		body.add_child(ladder)
+	if building.has("billboard"):
+		var side: String = building["billboard"]
+		var billboard := Billboard.create(int(absf(body.position.x + body.position.z)), 0.4)
+		billboard.rotation.y = SIDE_YAW[side]
+		billboard.position = _wall_point(size, side, -1.0) + Vector3(0, roof, 0)
+		body.add_child(billboard)
+	if building.get("mast", false):
+		var mast := PhoneMast.new()
+		mast.name = "PhoneMast"
+		mast.position = Vector3(0, roof, 0)
+		body.add_child(mast)
+
+
+## The middle of one wall of a building of this size, measured from the
+## middle of the building at ground level, moved `out` metres outwards.
+func _wall_point(size: Vector3, side: String, out: float) -> Vector3:
+	match side:
+		"south":
+			return Vector3(0, 0, size.z / 2 + out)
+		"north":
+			return Vector3(0, 0, -size.z / 2 - out)
+		"east":
+			return Vector3(size.x / 2 + out, 0, 0)
+	return Vector3(-size.x / 2 - out, 0, 0)
+
+
+func _build_billboards() -> void:
+	for i in ROADSIDE_BILLBOARDS.size():
+		var spot: Dictionary = ROADSIDE_BILLBOARDS[i]
+		var at: Vector2 = spot["at"]
+		var billboard := Billboard.create(i, ROADSIDE_BILLBOARD_HEIGHT)
+		billboard.name = "RoadsideBillboard%d" % i
+		billboard.position = Vector3(at.x, KERB_HEIGHT, at.y)
+		billboard.rotation.y = SIDE_YAW[spot["side"]]
+		add_child(billboard)
 
 
 func _build_store(centre: Vector2, size: Vector3, color: Color) -> Store:

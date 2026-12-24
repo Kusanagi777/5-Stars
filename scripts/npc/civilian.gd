@@ -252,6 +252,9 @@ func _reaction() -> Temperament:
 		return Temperament.FREEZER
 	if temperament == Temperament.FIGHTER and health < max_health * FIGHT_GIVE_UP_HEALTH:
 		return Temperament.RUNNER
+	# With the phone mast down there is nobody to call.
+	if temperament == Temperament.CALLER and PhoneMast.is_jammed():
+		return Temperament.RUNNER
 	return temperament
 
 
