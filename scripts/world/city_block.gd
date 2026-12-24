@@ -15,9 +15,6 @@ const ROAD_WIDTH := 10.0
 const OUTER_WALK_WIDTH := 4.0
 const FACADE_DEPTH := 14.0
 const KERB_HEIGHT := 0.06
-const FACADE_SEED := 5
-## Open ground left beside the highway where it passes out through the facades.
-const GATE_SHOULDER := 2.0
 
 const COLOR_ASPHALT := Color(0.16, 0.16, 0.18)
 const COLOR_SIDEWALK := Color(0.55, 0.55, 0.53)
@@ -187,7 +184,6 @@ func _ready() -> void:
 	_build_buildings()
 	_build_dumpsters()
 	_build_billboards()
-	_build_facades()
 	_spawn_pedestrians()
 	_bake_navigation()
 	# Doors go on after the bake so the doorways stay walkable for police.
@@ -665,44 +661,6 @@ func _add_dumpster(spot: Vector2, north_south: bool) -> void:
 	hide.completed.connect(func(player: Player) -> void: player.take_carried())
 	hide.add_to_group(&"dumpsters")
 	dumpster.add_child(hide)
-
-
-## A closed ring of buildings around the map, so the player cannot walk off it.
-func _build_facades() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = FACADE_SEED
-	var inner_low := MAP_MIN - OUTER_WALK_WIDTH
-	var inner_high := MAP_MAX + OUTER_WALK_WIDTH
-	for side: float in [-1.0, 1.0]:
-		var mid := (inner_low - FACADE_DEPTH / 2) if side < 0 else (inner_high + FACADE_DEPTH / 2)
-		# North and south rows span the full width; east and west fill between them.
-		_build_facade_row(rng, inner_low - FACADE_DEPTH, inner_high + FACADE_DEPTH,
-			func(along: float, width: float, height: float) -> void:
-				var size := Vector3(width, height, FACADE_DEPTH)
-				var facade := _add_box("Facade", Vector3(along, height / 2, mid), size, _facade_color(rng))
-				Models.dress_building(facade, size, "north" if side > 0 else "south", rng.randi()))
-		_build_facade_row(rng, inner_low, inner_high,
-			func(along: float, width: float, height: float) -> void:
-				var size := Vector3(FACADE_DEPTH, height, width)
-				var facade := _add_box("Facade", Vector3(mid, height / 2, along), size, _facade_color(rng))
-				Models.dress_building(facade, size, "west" if side > 0 else "east", rng.randi()))
-
-
-## A row of facades with a gap where the highway leaves the centre.
-func _build_facade_row(rng: RandomNumberGenerator, from: float, to: float, place: Callable) -> void:
-	var gate := Roads.HIGHWAY_WIDTH / 2 + GATE_SHOULDER
-	for span: Vector2 in [Vector2(from, Roads.HIGHWAY - gate), Vector2(Roads.HIGHWAY + gate, to)]:
-		var cursor := span.x
-		while cursor < span.y:
-			var width := minf(rng.randf_range(10.0, 20.0), span.y - cursor)
-			if span.y - cursor - width < 6.0:
-				width = span.y - cursor
-			place.call(cursor + width / 2, width, rng.randf_range(8.0, 26.0))
-			cursor += width
-
-
-func _facade_color(rng: RandomNumberGenerator) -> Color:
-	return Color.from_hsv(rng.randf_range(0.05, 0.12), rng.randf_range(0.1, 0.3), rng.randf_range(0.4, 0.65))
 
 
 ## Builds the navigation mesh police use to path around the buildings, from

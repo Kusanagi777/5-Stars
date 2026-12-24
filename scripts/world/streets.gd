@@ -6,7 +6,9 @@ extends RefCounted
 ##
 ## A road is a run of points down its middle, each with a height and the
 ## direction across the road. Ground roads are a strip of asphalt lying on
-## the graded land. Bridges are a deck with sides, parapets and piers.
+## the graded land, with lane lines and pavements. Bridges are a deck with
+## sides, parapets and piers. Tunnels are a tube with a portal at each mouth.
+## Footpaths and stair streets are narrow paved strips.
 
 const DATA := "res://assets/chongqing/roads.bin"
 const FAR_KEY := Vector2i(32767, 32767)
@@ -20,14 +22,44 @@ const WALL_FROM := 0.8
 const PIER_WIDTH := 2.2
 const PIER_MIN_HEIGHT := 4.0
 
+const TUBE_HEIGHT := 5.5
+const ROOF_REACH := 10.0
+const PORTAL_REACH := 14.0
+const PORTAL_RISE := 8.0
+const KERB_HEIGHT := 0.14
+const PAVEMENT_WIDTH := 2.0
+const FOOT_DECK_DEPTH := 0.5
+const FOOT_PIER_WIDTH := 0.8
+## Road classes up to this one (motorway, trunk) have no pavements.
+const LAST_FAST_ROAD := 1
+
+## Bits of a run's flags, and of each point's marks.
+const BRIDGE := 1
+const TUNNEL := 2
+const STEPS := 4
+const FOOT := 8
+const TWO_WAY := 16
+const OPEN := 1
+const TUBE := 2
+const ROOFED := 4
+
+## What the shader paints on a surface, carried in vertex alpha.
+const PAINT_NONE := 0.0
+const PAINT_STEPS := 0.25
+const PAINT_ONE_WAY := 0.5
+const PAINT_TWO_WAY := 1.0
+
 const COLOR_ASPHALT := Color(0.15, 0.15, 0.17)
 const COLOR_DECK := Color(0.2, 0.2, 0.22)
 const COLOR_CONCRETE := Color(0.5, 0.5, 0.48)
+const COLOR_PAVING := Color(0.46, 0.45, 0.42)
+const COLOR_KERB := Color(0.58, 0.58, 0.56)
+const COLOR_TUBE := Color(0.34, 0.33, 0.31)
 
 static var _bytes := PackedByteArray()
 ## Chunk key -> [offset, run count].
 static var _table := {}
-static var _material: StandardMaterial3D
+static var _material: ShaderMaterial
 
 
 ## A body holding every road in a terrain chunk, or null if it has none.
@@ -83,7 +115,8 @@ static func runs(key: Vector2i) -> Array[Dictionary]:
 		for index in count:
 			var point := at + 8 + index * POINT_BYTES
 			points.append(Vector3(_bytes.decode_float(point), _bytes.decode_float(point + 4), _bytes.decode_float(point + 8)))
-		found.append({"bridge": _bytes[at + 1] & 1 == 1, "half_width": _bytes.decode_float(at + 2), "points": points})
+		found.append({"bridge": _bytes[at + 1] & BRIDGE != 0, "tunnel": _bytes[at + 1] & TUNNEL != 0,
+			"foot": _bytes[at + 1] & FOOT != 0, "half_width": _bytes.decode_float(at + 2), "points": points})
 		at += 8 + count * POINT_BYTES
 	return found
 
@@ -92,10 +125,35 @@ static func _load() -> void:
 	if not _bytes.is_empty():
 		return
 	_bytes = FileAccess.get_file_as_bytes(DATA)
-	_material = StandardMaterial3D.new()
-	_material.vertex_color_use_as_albedo = true
-	_material.roughness = 0.95
-	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var shader := Shader.new()
+	# UV is metres from the middle of the road and metres along it.
+	shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+void fragment() {
+	vec3 color = COLOR.rgb;
+	float paint = COLOR.a;
+	float side = abs(UV.x);
+	if (paint > 0.4) {
+		float dash = step(fract(UV.y / 9.0), 0.45);
+		float nearest_lane = abs(mod(side + 1.75, 3.5) - 1.75);
+		if (paint > 0.9) {
+			// Two-way: a solid yellow middle line and dashed lane lines.
+			color = mix(color, vec3(0.8, 0.68, 0.2), step(side, 0.09));
+			color = mix(color, vec3(0.78), step(nearest_lane, 0.07) * step(2.0, side) * dash);
+		} else {
+			// One-way: a dashed line down the middle.
+			color = mix(color, vec3(0.78), step(side, 0.07) * dash);
+		}
+	} else if (paint > 0.1) {
+		color *= mix(1.0, 0.55, step(fract(UV.y / 0.45), 0.2));
+	}
+	ALBEDO = color;
+	ROUGHNESS = 0.95;
+}
+"""
+	_material = ShaderMaterial.new()
+	_material.shader = shader
 	if _bytes.size() < 8:
 		push_error("Streets: %s is missing; run tools/make_chongqing.py" % DATA)
 		_bytes = PackedByteArray([0])
@@ -110,81 +168,164 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
 	var at: int = _table[key][0]
 	for run in _table[key][1]:
-		var bridge := _bytes[at + 1] & 1 == 1
+		var kind := _bytes[at]
+		var flags := _bytes[at + 1]
+		var bridge := flags & BRIDGE != 0
+		var foot := flags & FOOT != 0
 		var half_width := _bytes.decode_float(at + 2)
 		var count := _bytes.decode_u16(at + 6)
+		# What the road shader paints on the surface, carried in alpha.
+		var paint := PAINT_NONE
+		if flags & STEPS != 0:
+			paint = PAINT_STEPS
+		elif not foot:
+			paint = PAINT_TWO_WAY if flags & TWO_WAY != 0 else PAINT_ONE_WAY
+		var surface := COLOR_PAVING if foot else (COLOR_DECK if bridge else COLOR_ASPHALT)
+		surface.a = paint
+		var paved := detailed and not foot and not bridge and kind > LAST_FAST_ROAD and half_width >= 3.0
+		var tube_height := TUBE_HEIGHT
 		# A wider road sits a hair higher, so overlapping roads never flicker.
 		var lift := LIFT + half_width * 0.004
 		var left := Vector3.ZERO
 		var right := Vector3.ZERO
-		var was_open := true
+		var out := Vector3.ZERO
+		var was := 0
+		var along := 0.0
 		for index in count:
 			var point := at + 8 + index * POINT_BYTES
 			var middle := Vector3(_bytes.decode_float(point), _bytes.decode_float(point + 4) + lift, _bytes.decode_float(point + 8))
-			var across := Vector3(_bytes.decode_float(point + 12), 0.0, _bytes.decode_float(point + 16)) * half_width
-			var open := _bytes.decode_float(point + 20) > 0.5
-			var next_left := middle - across
-			var next_right := middle + across
+			var next_out := Vector3(_bytes.decode_float(point + 12), 0.0, _bytes.decode_float(point + 16))
+			var marks := int(_bytes.decode_float(point + 20))
+			var next_left := middle - next_out * half_width
+			var next_right := middle + next_out * half_width
 			if index > 0:
-				_quad(vertices, normals, colors, left, right, next_right, next_left, COLOR_DECK if bridge else COLOR_ASPHALT)
-				if not bridge and detailed:
+				var step := ((left + right) / 2).distance_to(middle)
+				_strip(vertices, normals, colors, uvs, left, right, next_right, next_left, surface, half_width, along, step)
+				var open := (marks | was) & OPEN != 0
+				var tube := marks & was & TUBE != 0
+				if tube:
+					var up := Vector3.UP * tube_height
+					_quad(vertices, normals, colors, uvs, left, left + up, next_left + up, next_left, COLOR_TUBE)
+					_quad(vertices, normals, colors, uvs, right + up, right, next_right, next_right + up, COLOR_TUBE)
+					_quad(vertices, normals, colors, uvs, left + up, right + up, next_right + up, next_left + up, COLOR_TUBE)
+					if marks & was & ROOFED != 0:
+						# Over a tunnel mouth the land is holed; this is what is stood on there.
+						var over := up + Vector3.UP * 0.4
+						var wide := ROOF_REACH
+						_quad(vertices, normals, colors, uvs, left - out * wide + over, right + out * wide + over,
+							next_right + next_out * wide + over, next_left - next_out * wide + over, COLOR_CONCRETE)
+				elif (marks ^ was) & TUBE != 0 and detailed:
+					_portal(vertices, normals, colors, uvs, middle if marks & TUBE != 0 else (left + right) / 2,
+						next_out if marks & TUBE != 0 else out, half_width, tube_height)
+				if not bridge and not tube and detailed and not open:
 					# Where the land falls away beside a road, a retaining wall.
-					_wall(vertices, normals, colors, left, next_left)
-					_wall(vertices, normals, colors, next_right, right)
+					_wall(vertices, normals, colors, uvs, left, next_left)
+					_wall(vertices, normals, colors, uvs, next_right, right)
+				if paved and not open and not tube:
+					_pavement(vertices, normals, colors, uvs, left, next_left, -out, -next_out)
+					_pavement(vertices, normals, colors, uvs, right, next_right, out, next_out)
 				if bridge:
-					var drop := Vector3.DOWN * DECK_DEPTH
-					_quad(vertices, normals, colors, left + drop, left, next_left, next_left + drop, COLOR_CONCRETE)
-					_quad(vertices, normals, colors, right, right + drop, next_right + drop, next_right, COLOR_CONCRETE)
-					_quad(vertices, normals, colors, right + drop, left + drop, next_left + drop, next_right + drop, COLOR_CONCRETE)
-					if detailed and not (open or was_open):
+					var drop := Vector3.DOWN * (DECK_DEPTH if not foot else FOOT_DECK_DEPTH)
+					_quad(vertices, normals, colors, uvs, left + drop, left, next_left, next_left + drop, COLOR_CONCRETE)
+					_quad(vertices, normals, colors, uvs, right, right + drop, next_right + drop, next_right, COLOR_CONCRETE)
+					_quad(vertices, normals, colors, uvs, right + drop, left + drop, next_left + drop, next_right + drop, COLOR_CONCRETE)
+					if detailed and not open:
 						var rise := Vector3.UP * PARAPET_HEIGHT
-						_quad(vertices, normals, colors, left, left + rise, next_left + rise, next_left, COLOR_CONCRETE)
-						_quad(vertices, normals, colors, right + rise, right, next_right, next_right + rise, COLOR_CONCRETE)
+						_quad(vertices, normals, colors, uvs, left, left + rise, next_left + rise, next_left, COLOR_CONCRETE)
+						_quad(vertices, normals, colors, uvs, right + rise, right, next_right, next_right + rise, COLOR_CONCRETE)
+				along += step
 			if bridge and index % PIER_EVERY == PIER_EVERY / 2:
-				_pier(vertices, normals, colors, middle + Vector3.DOWN * DECK_DEPTH)
+				_pier(vertices, normals, colors, uvs, middle + Vector3.DOWN * DECK_DEPTH, PIER_WIDTH if not foot else FOOT_PIER_WIDTH)
 			left = next_left
 			right = next_right
-			was_open = open
+			out = next_out
+			was = marks
 		at += 8 + count * POINT_BYTES
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
 
-static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, a: Vector3, b: Vector3) -> void:
+## A length of road surface. UV carries metres from the middle and metres
+## along, for the shader to paint lines by.
+static func _strip(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		left: Vector3, right: Vector3, next_right: Vector3, next_left: Vector3, color: Color,
+		half_width: float, along: float, step: float) -> void:
+	var normal := (next_left - left).cross(right - left).normalized()
+	if normal.y < 0.0:
+		normal = -normal
+	var corners := [left, right, next_right, left, next_right, next_left]
+	var across := [-half_width, half_width, half_width, -half_width, half_width, -half_width]
+	var run := [along, along, along + step, along, along + step, along + step]
+	for index in 6:
+		vertices.append(corners[index])
+		normals.append(normal)
+		colors.append(color)
+		uvs.append(Vector2(across[index], run[index]))
+
+
+## A raised pavement along one edge of a road.
+static func _pavement(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		edge: Vector3, next_edge: Vector3, out: Vector3, next_out: Vector3) -> void:
+	var up := Vector3.UP * KERB_HEIGHT
+	var far := edge + out * PAVEMENT_WIDTH
+	var next_far := next_edge + next_out * PAVEMENT_WIDTH
+	_quad(vertices, normals, colors, uvs, edge, edge + up, next_edge + up, next_edge, COLOR_KERB)
+	_quad(vertices, normals, colors, uvs, edge + up, far + up, next_far + up, next_edge + up, COLOR_PAVING)
+	_quad(vertices, normals, colors, uvs, far + up, far, next_far, next_far + up, COLOR_KERB)
+
+
+## The concrete face around a tunnel mouth: a panel either side and one above.
+static func _portal(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		middle: Vector3, out: Vector3, half_width: float, tube_height: float) -> void:
+	var low := Vector3.DOWN * 2.0
+	var high := Vector3.UP * (tube_height + PORTAL_RISE)
+	var lintel := Vector3.UP * tube_height
+	for side: float in [-1.0, 1.0]:
+		var inner: Vector3 = middle + out * half_width * side
+		var outer: Vector3 = middle + out * (half_width + PORTAL_REACH) * side
+		_quad(vertices, normals, colors, uvs, inner + low, inner + high, outer + high, outer + low, COLOR_CONCRETE)
+	var a := middle - out * half_width
+	var b := middle + out * half_width
+	_quad(vertices, normals, colors, uvs, a + lintel, a + high, b + high, b + lintel, COLOR_CONCRETE)
+
+
+static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, a: Vector3, b: Vector3) -> void:
 	var foot_a := Terrain.height_at(a.x, a.z)
 	var foot_b := Terrain.height_at(b.x, b.z)
 	if a.y - foot_a < WALL_FROM and b.y - foot_b < WALL_FROM:
 		return
-	_quad(vertices, normals, colors, a, b, Vector3(b.x, foot_b - 0.5, b.z), Vector3(a.x, foot_a - 0.5, a.z), COLOR_CONCRETE)
+	_quad(vertices, normals, colors, uvs, a, b, Vector3(b.x, foot_b - 0.5, b.z), Vector3(a.x, foot_a - 0.5, a.z), COLOR_CONCRETE)
 
 
 ## A square column from under the deck down into the ground or the river bed.
-static func _pier(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, top: Vector3) -> void:
+static func _pier(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, top: Vector3, width: float) -> void:
 	var foot := Terrain.height_at(top.x, top.z) - 1.0
 	if top.y - foot < PIER_MIN_HEIGHT:
 		return
-	var half := PIER_WIDTH / 2
+	var half := width / 2
 	var corners := [Vector3(-half, 0, -half), Vector3(half, 0, -half), Vector3(half, 0, half), Vector3(-half, 0, half)]
 	for side in 4:
 		var a: Vector3 = top + corners[side]
 		var b: Vector3 = top + corners[(side + 1) % 4]
-		_quad(vertices, normals, colors, a, b, Vector3(b.x, foot, b.z), Vector3(a.x, foot, a.z), COLOR_CONCRETE)
+		_quad(vertices, normals, colors, uvs, a, b, Vector3(b.x, foot, b.z), Vector3(a.x, foot, a.z), COLOR_CONCRETE)
 
 
-static func _quad(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray,
+static func _quad(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
 		a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	var normal := (c - a).cross(b - a).normalized()
-	if normal.y < -0.01 and color != COLOR_CONCRETE:
-		normal = -normal
+	var plain := Color(color, PAINT_NONE)
 	for corner: Vector3 in [a, b, c, a, c, d]:
 		vertices.append(corner)
 		normals.append(normal)
-		colors.append(color)
+		colors.append(plain)
+		uvs.append(Vector2.ZERO)
