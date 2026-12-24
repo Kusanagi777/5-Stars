@@ -62,7 +62,7 @@ func _run() -> void:
 	# --- Driving. ---
 	var start := car.global_position
 	var heading: float = car.rotation.y
-	Input.action_press("move_forward")
+	Input.action_press("accelerate")
 	await _physics_frames(150)
 	_check(car.speed > 10.0, "the car picks up speed (%.1f m/s)" % car.speed)
 	_check(car.global_position.x - start.x > 10.0, "it drives the way it is facing")
@@ -74,7 +74,7 @@ func _run() -> void:
 	Input.action_press("move_left")
 	await _physics_frames(20)
 	Input.action_release("move_left")
-	Input.action_release("move_forward")
+	Input.action_release("accelerate")
 	_check(car.rotation.y > heading + 0.2, "it steers")
 	car.speed = 0.0
 	await _physics_frames(5)
@@ -151,10 +151,72 @@ func _run() -> void:
 	car.rotation.y = -PI / 2  # Facing east along the south road.
 	var victim := _spawn_civilian(Vector3(0, 0, 35))
 	victim.flees = false
-	Input.action_press("move_forward")
+	Input.action_press("accelerate")
 	await _physics_frames(200)
-	Input.action_release("move_forward")
+	Input.action_release("accelerate")
 	_check(not is_instance_valid(victim) or victim.health < 100.0, "hitting someone at speed hurts them")
+
+	# --- Brakes, reverse and the handbrake. ---
+	for leftover in get_nodes_in_group("civilians") + get_nodes_in_group("bodies"):
+		leftover.free()
+	car.global_position = Vector3(-60, 0, 48)
+	car.rotation.y = -PI / 2  # Facing east along the highway.
+	car.speed = 0.0
+	Input.action_press("accelerate")
+	await _physics_frames(30)
+	_check(car.speed > 6.0, "the car pulls away hard (%.1f m/s in half a second)" % car.speed)
+	await _physics_frames(150)
+	Input.action_press("move_left")
+	await _physics_frames(30)
+	var grip_slide: float = absf(car.slip)
+	_check(grip_slide < 4.0, "the tyres hold in an ordinary corner (%.1f m/s sideways)" % grip_slide)
+	Input.action_release("move_left")
+	await _physics_frames(30)
+	var before_handbrake: float = car.speed
+	car.rotation.y = -PI / 2
+	Input.action_press("handbrake")
+	Input.action_press("move_left")
+	await _physics_frames(30)
+	_check(car.is_handbraking and absf(car.slip) > grip_slide + 2.0,
+			"the handbrake throws the car sideways (%.1f m/s sideways)" % absf(car.slip))
+	_check(car.speed < before_handbrake - 2.0, "and scrubs off speed")
+	Input.action_release("handbrake")
+	Input.action_release("move_left")
+	Input.action_release("accelerate")
+	await _physics_frames(60)
+	_check(absf(car.slip) < 0.5, "letting go lets the tyres bite again")
+	Input.action_press("brake")
+	await _physics_frames(240)
+	Input.action_release("brake")
+	_check(car.speed < -3.0 and car.speed >= -6.01, "the brake stops the car and then reverses it (%.1f m/s)" % car.speed)
+	car.speed = 0.0
+	car.slip = 0.0
+
+	# --- Shooting from the driver's seat. ---
+	var combat: Node = _player.get_node("Combat")
+	wallet.add_cash(10000)
+	for id: StringName in [&"pistol", &"rifle"]:
+		loadout.buy(id)
+		loadout.equip(id)
+	car.global_position = Vector3(-60, 0, 48)
+	car.rotation.y = -PI / 2
+	_player.get_node("CameraPivot").global_rotation.y = -PI / 2
+	_player.get_node("CameraPivot/SpringArm3D").rotation.x = 0.0
+	var target := _spawn_civilian(Vector3(-48, 0, 48))
+	target.flees = false
+	await _physics_frames(10)
+	_check(not combat.attack(), "nobody throws punches from the driver's seat")
+	combat.draw(&"rifle")
+	_check(not combat.attack(), "a heavy weapon cannot be used at the wheel")
+	combat.draw(&"pistol")
+	Input.action_press("drive_aim")
+	await _physics_frames(30)
+	_check(_player.is_aiming, "the driver can aim a side arm")
+	_check(combat.attack() and target.health < 100.0, "and shoot someone from the car (health %.0f)" % target.health)
+	Input.action_release("drive_aim")
+	combat.draw(&"")
+	target.free()
+	heat.reset()
 
 	# --- Busted at the wheel. ---
 	dispatch.bust()

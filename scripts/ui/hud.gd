@@ -18,7 +18,9 @@ var _district: Label
 @onready var _controls: Label = $Controls
 
 const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   G drop"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   LB/RB change weapon"
+const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   E get out"
+const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   D-pad left/right change weapon   X get out"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   LB/RB or D-pad left/right change weapon"
 
 ## True once the last thing the player touched was a controller.
 var using_controller := false
@@ -109,8 +111,13 @@ func _update_witnesses() -> void:
 		_crosshair.size = Vector2(size, size)
 		_crosshair.position = get_viewport().get_visible_rect().size / 2 - _crosshair.size / 2
 		_crosshair.color.a = 1.0 if player.is_aiming or not combat.is_armed else 0.45
+		_crosshair.visible = player.vehicle == null or combat.can_fire_from_car
 		if player.vehicle != null:
-			_weapon.text = "Driving   %d km/h" % roundi(absf(player.vehicle.speed) * 3.6)
+			_controls.text = CONTROLLER_DRIVING_HINT if using_controller else KEYBOARD_DRIVING_HINT
+		else:
+			_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
+		if player.vehicle != null:
+			_weapon.text = "Driving   %d km/h   %s" % [roundi(absf(player.vehicle.speed) * 3.6), _weapon.text]
 		elif player.carried != null:
 			_weapon.text = "Carrying a %s (%s to drop)" % [
 				"captive" if player.carried.alive else "body", "D-pad down" if using_controller else "G"]

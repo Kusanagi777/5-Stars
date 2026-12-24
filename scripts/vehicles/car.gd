@@ -10,10 +10,24 @@ const MAX_SPEED := 18.0
 const HIGHWAY_SPEED := 26.0
 const MAX_REVERSE := 6.0
 const ACCELERATION := 9.0
+## A driven car pulls hard off the line and eases off toward its top speed.
+const LAUNCH_ACCELERATION := 17.0
+const TOP_END_ACCELERATION := 5.0
 const BRAKING := 22.0
 const COASTING := 4.0
 ## Radians per second at full lock and speed.
 const TURN_RATE := 1.9
+## Share of the steering left at highway speed, so the car is steady there.
+const HIGH_SPEED_STEERING := 0.6
+## How fast sideways sliding dies away, per second. Higher grips harder.
+const GRIP := 11.0
+## With the handbrake on the back end lets go and the nose swings round.
+const HANDBRAKE_GRIP := 1.6
+const HANDBRAKE_STEERING := 1.7
+const HANDBRAKE_BRAKING := 8.0
+## How far the body leans in corners and squats under power, in radians.
+const MAX_ROLL := 0.07
+const MAX_PITCH := 0.045
 ## Below this speed the driver can get out.
 const EXIT_SPEED := 3.0
 ## Below this speed bumping into someone does not hurt them.
@@ -47,6 +61,9 @@ var window_broken := false
 var driver: Player
 ## Signed speed along the car's nose, in metres per second.
 var speed := 0.0
+## Speed sideways, to the car's right. Not zero while cornering or drifting.
+var slip := 0.0
+var is_handbraking := false
 var sale_value: int:
 	get:
 		return int(SALE_VALUE * (1.0 - DAMAGE_DISCOUNT)) if window_broken else SALE_VALUE
@@ -59,6 +76,7 @@ var _engine: AudioStreamPlayer3D
 ## Which city model the car is drawn with.
 var model := "car_sedan"
 var _hit_wait := 0.0
+var _chassis: Node3D
 
 
 static func create(color: Color, id: int) -> Car:
@@ -88,7 +106,10 @@ func _ready() -> void:
 
 	var body := Models.fitted(Models.CITY % model, MODEL_SIZE, MODEL_YAW)
 	body.position += Vector3(0, MODEL_SIZE.y / 2 + 0.02, 0)
-	add_child(body)
+	_chassis = Node3D.new()
+	_chassis.name = "Chassis"
+	add_child(_chassis)
+	_chassis.add_child(body)
 	# A dark hole where the driver's window was, once it has been smashed.
 	_window = Greybox.box(self, "BrokenWindow", Vector3(-SIZE.x / 2 - 0.02, 1.15, 0.15), Vector3(0.06, 0.35, 0.9), COLOR_BROKEN, false)
 	_window.visible = false
@@ -119,18 +140,24 @@ func _physics_process(delta: float) -> void:
 	var steer := 0.0
 	if driver != null:
 		if not driver.is_stunned:
-			throttle = Input.get_axis("move_back", "move_forward")
+			throttle = Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
 			steer = Input.get_axis("move_right", "move_left")
+			is_handbraking = Input.is_action_pressed("handbrake")
 			if Input.is_action_just_pressed("interact"):
 				_on_interact_pressed()
 				if driver == null:
 					return
 	else:
+		is_handbraking = false
 		_refresh_door()
 		if speed == 0.0:
+			_lean(0.0, 0.0, delta)
 			return
 
-	if throttle == 0.0:
+	var speed_at_start := speed
+	if is_handbraking:
+		speed = move_toward(speed, 0.0, HANDBRAKE_BRAKING * delta)
+	elif throttle == 0.0:
 		speed = move_toward(speed, 0.0, COASTING * delta)
 	elif signf(throttle) != signf(speed) and speed != 0.0:
 		speed = move_toward(speed, 0.0, BRAKING * delta)
@@ -141,23 +168,42 @@ func _physics_process(delta: float) -> void:
 			top = HIGHWAY_SPEED if Roads.on_highway(global_position) else MAX_SPEED
 			if driver != null:
 				top *= Upgrades.faster(&"driving")
-		speed = move_toward(speed, throttle * top, ACCELERATION * delta)
-	# Steering only bites when the car is rolling.
+		var pull := lerpf(LAUNCH_ACCELERATION, TOP_END_ACCELERATION, clampf(absf(speed) / top, 0.0, 1.0))
+		speed = move_toward(speed, throttle * top, pull * absf(throttle) * delta)
+	# Steering only bites when the car is rolling, and is calmer at speed.
 	var turn := steer * TURN_RATE * clampf(speed / 6.0, -1.0, 1.0) * delta
+	turn *= lerpf(1.0, HIGH_SPEED_STEERING, clampf(absf(speed) / HIGHWAY_SPEED, 0.0, 1.0))
+	if is_handbraking:
+		turn *= HANDBRAKE_STEERING
+	# The car keeps going the way it was going while the nose turns. Grip
+	# then pulls the slide back into line; the handbrake lets it run.
+	var moving := -global_basis.z * speed + global_basis.x * slip
 	rotation.y += turn
 	if driver != null:
 		driver.turn_camera(turn)
 
 	var forward := -global_basis.z
+	var right := global_basis.x
+	speed = moving.dot(forward)
+	slip = moving.dot(right) * exp(-(HANDBRAKE_GRIP if is_handbraking else GRIP) * delta)
 	var speed_before := speed
-	velocity = forward * speed
+	velocity = forward * speed + right * slip
 	move_and_slide()
 	# Whatever the car ran into takes its speed away.
 	speed = velocity.dot(forward)
+	slip = velocity.dot(right)
+	_lean(turn / delta * speed, (speed_before - speed_at_start) / delta, delta)
 	for index in get_slide_collision_count():
 		_hit(get_slide_collision(index).get_collider(), absf(speed_before))
 	if absf(speed_before) - absf(speed) > CRASH_SPEED_LOSS:
 		Sfx.play_at(&"crash", global_position)
+
+
+## Rolls the body out of a corner and tips it back under power.
+func _lean(cornering: float, pulling: float, delta: float) -> void:
+	var weight := minf(8.0 * delta, 1.0)
+	_chassis.rotation.z = lerpf(_chassis.rotation.z, clampf(-cornering * 0.004, -MAX_ROLL, MAX_ROLL), weight)
+	_chassis.rotation.x = lerpf(_chassis.rotation.x, clampf(pulling * 0.004, -MAX_PITCH, MAX_PITCH), weight)
 
 
 ## Where the car drop is, if the car is standing on one.
