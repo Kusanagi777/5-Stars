@@ -42,6 +42,7 @@ var _queue: Array[Vector2i] = []
 var _centre := Vector2i(999999, 999999)
 var _material: ShaderMaterial
 var _far_material: ShaderMaterial
+var _far_buildings: ShaderMaterial
 
 
 ## How high the ground is at a point, in metres. Works without a Terrain in
@@ -124,6 +125,8 @@ func build_around(point: Vector3) -> void:
 
 func _follow(point: Vector3, at_once: bool) -> void:
 	_far_material.set_shader_parameter(&"hole_centre", point)
+	if _far_buildings != null:
+		_far_buildings.set_shader_parameter(&"hole_centre", point)
 	var centre := Vector2i(floori((point.x / CELL + ORIGIN.x) / CHUNK_CELLS), floori((point.z / CELL + ORIGIN.y) / CHUNK_CELLS))
 	if centre == _centre and not at_once:
 		return
@@ -166,6 +169,9 @@ func _build_chunk(key: Vector2i) -> void:
 	var roads := Streets.build(key)
 	if roads != null:
 		body.add_child(roads)
+	var buildings := Buildings.build(key)
+	if buildings != null:
+		body.add_child(buildings)
 	add_child(body)
 	_chunks[key] = body
 
@@ -202,6 +208,9 @@ void fragment() {
 
 func _build_far() -> void:
 	add_child(Streets.build_far())
+	var skyline := Buildings.build_far(HOLE_RADIUS)
+	_far_buildings = skyline.material_override
+	add_child(skyline)
 	var instance := MeshInstance3D.new()
 	instance.name = "FarGround"
 	instance.mesh = _grid_mesh(0, 0, (_columns - 1) / FAR_STEP, (_rows - 1) / FAR_STEP, FAR_STEP)

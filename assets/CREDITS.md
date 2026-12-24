@@ -32,3 +32,7 @@ full packs are in the `From Jacob` folder, which is not committed.
 © OpenStreetMap contributors, Overture Maps Foundation. https://www.openstreetmap.org/copyright
 
 The data is under the Open Database License (ODbL) 1.0. A database derived from these files and distributed must stay under the ODbL. The game needs this credit in its own credits screen once it has one.
+
+## Buildings
+
+`chongqing/buildings.bin` and `tools/data/chongqing_buildings.json.gz` are building footprints from the Overture Maps 2026-12-16 release. About nine in ten come from the dataset at https://doi.org/10.5281/zenodo.8174931 and the rest from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0). The licence of the first dataset should be confirmed at its DOI before the game is distributed.
