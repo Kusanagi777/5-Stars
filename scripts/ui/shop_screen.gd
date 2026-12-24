@@ -14,6 +14,9 @@ var _summary: Label
 var _rows: VBoxContainer
 var _new_game: Button
 var _new_game_armed := false
+## True while the list is being rebuilt, so moving the focus back to where
+## it was does not sound like the player moving it.
+var _rebuilding := false
 
 
 func _ready() -> void:
@@ -46,6 +49,8 @@ func open_loadout() -> void:
 
 
 func close() -> void:
+	if is_open:
+		Sfx.play(&"ui_close", -6.0)
 	is_open = false
 	_panel.visible = false
 	get_tree().paused = false
@@ -59,11 +64,13 @@ func _open(shop_mode: bool) -> void:
 	_panel.visible = true
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Sfx.play(&"ui_open", -6.0)
 	_refresh()
 
 
 func _build() -> void:
 	_panel = PanelContainer.new()
+	_panel.theme = UiTheme.theme()
 	_panel.custom_minimum_size = Vector2(760, 520)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -80,7 +87,9 @@ func _build() -> void:
 	margin.add_child(column)
 
 	_title = Label.new()
-	_title.add_theme_font_size_override("font_size", 28)
+	_title.add_theme_font_size_override("font_size", 30)
+	_title.add_theme_color_override("font_color", UiTheme.GOLD)
+	_title.add_theme_font_override("font", UiTheme.FONT)
 	column.add_child(_title)
 
 	_summary = Label.new()
@@ -101,6 +110,7 @@ func _build() -> void:
 	# Starting again takes two presses, so it cannot happen by accident.
 	_new_game = Button.new()
 	_new_game.pressed.connect(_on_new_game_pressed)
+	_voice(_new_game)
 	footer.add_child(_new_game)
 	var hint := Label.new()
 	hint.text = "Progress saves by itself.   Tab or Esc to close      Controller: Y or B to close, A to choose"
@@ -119,6 +129,7 @@ func _refresh() -> void:
 		Wallet.cash, _item_name(Loadout.costume), _side_arm_names(),
 		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip),
 	]
+	_rebuilding = true
 	# Rebuild the rows, keeping the controller's place in the list.
 	var focused_row := 0
 	var focus_owner := get_viewport().gui_get_focus_owner()
@@ -137,6 +148,16 @@ func _refresh() -> void:
 	if _rows.get_child_count() > 0:
 		var row := _rows.get_child(mini(focused_row, _rows.get_child_count() - 1))
 		(row.get_child(1) as Button).grab_focus()
+	_rebuilding = false
+
+
+## Gives a button its sounds: a tick as the choice moves onto it, a click
+## when it is pressed.
+func _voice(button: Button) -> void:
+	button.focus_entered.connect(func() -> void:
+		if not _rebuilding:
+			Sfx.play(&"ui_move", -10.0))
+	button.pressed.connect(func() -> void: Sfx.play(&"ui_click", -4.0))
 
 
 func _on_new_game_pressed() -> void:
@@ -178,6 +199,7 @@ func _build_row(id: StringName) -> Control:
 	else:
 		button.text = "Equip"
 		button.pressed.connect(Loadout.equip.bind(id))
+	_voice(button)
 	row.add_child(button)
 	return row
 
@@ -208,6 +230,7 @@ func _build_upgrade_row(id: StringName) -> Control:
 		button.text = "Upgrade  $%d" % Upgrades.price(id)
 		button.disabled = Wallet.cash < Upgrades.price(id)
 		button.pressed.connect(Upgrades.buy.bind(id))
+	_voice(button)
 	row.add_child(button)
 	return row
 

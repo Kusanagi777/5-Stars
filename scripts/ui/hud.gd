@@ -38,6 +38,10 @@ var _verdict_left := 0.0
 var _wheel: Control
 var _wheel_labels: Array[Label] = []
 var _busted_text := ""
+var _weapon_icon: TextureRect
+var _health_icon: TextureRect
+var _plate := UiTheme.plate()
+var _plate_with_icon := UiTheme.plate(52.0)
 
 
 func _ready() -> void:
@@ -81,6 +85,63 @@ func _ready() -> void:
 	_district.add_theme_constant_override(&"outline_size", 6)
 	_district.modulate = Color(1, 1, 1, 0.8)
 	add_child(_district)
+	_dress()
+
+
+## Gives the display its look: the font, dark plates behind the text that
+## has to be read against the city, and icons for the weapon and health.
+func _dress() -> void:
+	for child in get_children():
+		if child is Control:
+			child.theme = UiTheme.theme()
+	for label: Label in [_money, _prompt, _notice, _weapon, _scanner]:
+		label.add_theme_stylebox_override(&"normal", _plate)
+	for label: Label in [_money, _weapon, _district]:
+		label.add_theme_font_override(&"font", UiTheme.FONT)
+	_money.add_theme_color_override(&"font_color", UiTheme.CASH_GREEN)
+	_controls.offset_left = 300.0
+	_controls.offset_right = -300.0
+	_district.position.y = 124.0
+	_scanner.position.y = 92.0
+	_health.add_theme_stylebox_override(&"fill", UiTheme.fill(UiTheme.DANGER))
+	_health.offset_left = 52.0
+	_health.offset_right = 272.0
+	_detection.add_theme_stylebox_override(&"fill", UiTheme.fill(Color(0.95, 0.95, 0.95)))
+	_health_icon = _icon(&"health", 28.0)
+	_health_icon.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_health_icon.position = Vector2(16, get_viewport().get_visible_rect().size.y - 40)
+	_weapon_icon = _icon(&"pistol", 34.0)
+	_weapon_icon.visible = false
+
+
+func _icon(icon: StringName, across: float) -> TextureRect:
+	var made := TextureRect.new()
+	made.texture = UiTheme.ICONS[icon]
+	made.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	made.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	made.size = Vector2(across, across)
+	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(made)
+	return made
+
+
+## Shrinks a plated label to its text and puts it where it belongs: `at`
+## is the point its `anchor` corner sits on, as fractions of its size.
+func _place(label: Label, at: Vector2, anchor: Vector2) -> void:
+	label.reset_size()
+	label.position = at - label.size * anchor
+
+
+## The picture for the weapon in hand, or none for fists and tools.
+func _weapon_picture(weapon_name: String) -> StringName:
+	var lower := weapon_name.to_lower()
+	if lower.contains("shotgun"):
+		return &"shotgun"
+	if lower.contains("rifle"):
+		return &"rifle"
+	if lower.contains("pistol"):
+		return &"pistol"
+	return &""
 
 
 func _input(event: InputEvent) -> void:
@@ -152,8 +213,20 @@ func _process(delta: float) -> void:
 
 
 func _update_money() -> void:
-	_money.text = "Cash $%d    Loot $%d (%d of %d)" % [
-		Wallet.cash, Wallet.loot_value, Wallet.loot_count, Loadout.loot_capacity]
+	_money.text = "$%s     Loot $%s  (%d of %d)" % [
+		_grouped(Wallet.cash), _grouped(Wallet.loot_value), Wallet.loot_count, Loadout.loot_capacity]
+	_money.reset_size()
+
+
+## A number with commas between the thousands.
+func _grouped(amount: int) -> String:
+	var digits := str(absi(amount))
+	var out := ""
+	for index in digits.length():
+		if index > 0 and (digits.length() - index) % 3 == 0:
+			out += ","
+		out += digits[index]
+	return ("-" if amount < 0 else "") + out
 
 
 func _update_witnesses() -> void:
@@ -217,6 +290,17 @@ func _update_witnesses() -> void:
 			_weapon.text = "Carrying a %s (%s to drop)" % [
 				"captive" if player.carried.alive else "body", "D-pad down" if using_controller else "G"]
 
+	if player != null:
+		var screen := get_viewport().get_visible_rect().size
+		var picture := _weapon_picture(player.combat.weapon_name) if player.vehicle == null and player.carried == null else &""
+		_weapon.add_theme_stylebox_override(&"normal", _plate_with_icon if picture != &"" else _plate)
+		_place(_weapon, screen - Vector2(16, 16), Vector2.ONE)
+		_weapon_icon.visible = picture != &""
+		if picture != &"":
+			_weapon_icon.texture = UiTheme.ICONS[picture]
+			_weapon_icon.position = _weapon.position + Vector2(10, (_weapon.size.y - _weapon_icon.size.y) / 2)
+		_health_icon.position = Vector2(16, screen.y - 40)
+
 	# Show the most urgent thing only.
 	var notice := ""
 	var alarm_left := 0.0
@@ -252,10 +336,11 @@ func _update_witnesses() -> void:
 
 	_notice.visible = notice != ""
 	_notice.text = notice
+	_place(_notice, Vector2(get_viewport().get_visible_rect().size.x / 2, 60), Vector2(0.5, 0))
 	_detection.visible = meter > 0.0
 	_detection.value = meter
 	# Under a notice the meter moves down a line so the two do not overlap.
-	_detection.position.y = 104.0 if notice != "" else 70.0
+	_detection.position.y = 112.0 if notice != "" else 70.0
 
 
 func _update_scanner(player: Player) -> void:
@@ -266,6 +351,7 @@ func _update_scanner(player: Player) -> void:
 	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
 		nearest = minf(nearest, officer.global_position.distance_to(player.global_position))
 	_scanner.text = "Scanner: nearest officer %d m" % int(nearest) if nearest < INF else "Scanner: no officers nearby"
+	_scanner.reset_size()
 
 
 func _on_busted(cash_lost: int, loot_lost: int, killed: bool) -> void:
@@ -302,3 +388,6 @@ func _update_prompt() -> void:
 		var action := player.vehicle.driver_prompt()
 		_prompt.visible = action != ""
 		_prompt.text = "Press %s to %s" % ["X" if using_controller else "E", action]
+	if _prompt.visible:
+		var screen := get_viewport().get_visible_rect().size
+		_place(_prompt, Vector2(screen.x / 2, screen.y - 92), Vector2(0.5, 1))
