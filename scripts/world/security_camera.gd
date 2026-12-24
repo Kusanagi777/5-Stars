@@ -1,8 +1,8 @@
 class_name SecurityCamera
 extends StaticBody3D
 ## A security camera. It sweeps from side to side, and a crime that stays
-## in its view for a moment is recorded and reported at once, like an
-## officer with a radio. Its light is green when idle, yellow while it is
+## in its view for a moment is recorded. The recording goes to its
+## building's recorder, or straight to the police if it has none. Its light is green when idle, yellow while it is
 ## working out what it is looking at, and red when it has recorded a crime.
 ## A camera can be shot out, or switched off for a while from the store's
 ## security box.
@@ -23,6 +23,8 @@ const COLOR_OFF := Color(0.3, 0.3, 0.3)
 var sweep_from := 0.0
 var sweep_to := 0.0
 var perception: Perception
+## Where the recordings go, if anywhere before the police.
+var recorder: Cctv
 ## Seconds since this camera last recorded a crime.
 var since_recorded := INF
 var is_destroyed := false
@@ -145,7 +147,10 @@ func destroy() -> void:
 func _record(crime: StringName, crime_id: int) -> void:
 	if crime == &"" or _player == null:
 		return
-	if Heat.report_crime(crime, crime_id, _player.global_position):
+	if recorder != null:
+		if recorder.record(crime, crime_id, _player.global_position):
+			since_recorded = 0.0
+	elif Heat.report_crime(crime, crime_id, _player.global_position):
 		since_recorded = 0.0
 
 

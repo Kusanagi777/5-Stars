@@ -25,6 +25,11 @@ const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"assault": 10.0,
 	&"vehicle_theft": 10.0,
 	&"theft": 10.0,
+	&"harassment": 5.0,
+	&"mugging": 15.0,
+	&"dog_killed": 15.0,
+	&"insulting_officer": 22.0,
+	&"atm_robbery": 25.0,
 	&"burglary": 15.0,
 	&"store_robbery": 25.0,
 	&"kidnapping": 35.0,
@@ -177,6 +182,11 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 	var district_heat: float = Districts.at(position)["heat"]
 	_set_heat(heat + CRIME_HEAT.get(crime, 0.0) * witness_heat_multiplier * district_heat)
 	return true
+
+
+## True once the police have heard about a crime.
+func is_reported(crime_id: int) -> bool:
+	return _reported_ids.has(crime_id)
 
 
 ## Called while police or a camera can see the player, so heat does not decay.

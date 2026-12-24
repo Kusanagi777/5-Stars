@@ -26,6 +26,7 @@ response climbs through five stars.
 | Duck down in a stopped car | Hold Ctrl or C | Hold B |
 | Attack | Left click | Right trigger |
 | Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers or D-pad left and right cycle |
+| Talk (no weapon drawn): greet, taunt | Hold right click, then E or R | Hold left trigger, then X or right-stick click |
 | Drop what you carry | G | D-pad down |
 | Drive: accelerate | W | Right trigger |
 | Drive: brake and reverse | S | Left trigger |
@@ -145,8 +146,8 @@ A city block dressed in free low-poly models, with animated characters and sound
   starts. Heat and the state of the city are not saved. To start again,
   open the loadout screen (Tab or Y) and press New game twice.
 - **Store security.** Two cameras sweep the store; the faint red cone shows
-  where each is looking. A crime that stays in view for a moment is recorded
-  and reported at once. Their light is green when idle, yellow when
+  where each is looking. A crime that stays in view for a moment is recorded,
+  and reported once the footage has uploaded. Their light is green when idle, yellow when
   noticing and red after recording. Cut the feed at the yellow CCTV box on
   the outside of the west wall to switch both off for a minute (lock picks
   make it quicker), or shoot a camera out. A security guard in a tan uniform
@@ -240,6 +241,37 @@ Every price, time and distance here is a first guess to tune.
 - **Expensive cars.** Some cars in traffic and at the kerb are low, glossy and faster, and sell for $3,200. Each hides a tracker. A plain one calls the police when you have stopped for six seconds; a live one when you have driven slowly for six. Nobody buys the car until a respray takes the tracker out.
 - **Street events.** Every minute or two something happens near you, marked ! on the map. A bag is snatched: stop the thief, then sell the bag or give it back for $250 and less heat. A deal has gone wrong: marked money on the ground, an armed survivor beside it, and a patrol on its way. Or someone has left their car running (`scripts/world/street_events.gd`).
 - **Safe codes.** Pawn shops, back offices and the Meridian Trust office have the code to the safe on a scrap of paper somewhere inside. A shopkeeper emptying the till at gunpoint gives it up too. With the code a safe opens in about a second.
+
+## Even more from GTA 6
+
+- **Mugging.** Aim a gun at someone from within five metres and they put
+  their hands up. Hold E (X) for a second and a half to take their cash, and
+  now and then a watch or the key to their car. A fighter who is close enough
+  will grab for the gun instead, so keep a couple of metres away. The victim
+  reports it afterwards.
+- **Words with people.** Hold aim with no weapon drawn to pick out whoever is
+  in front of you. E (X) greets them, and they are slower to suspect you for
+  a minute. R (right-stick click) taunts them: fighters swing at you, others
+  walk or call the police, and an officer arrests you after the third insult.
+  A witness on their way to report you will forget it for $150.
+- **Security footage.** The corner store's cameras, and those now in banks and
+  pawn shops, no longer call the police at once. The footage uploads after 40
+  seconds, or 12 once you have left. Hold E at the CCTV recorder to wipe it
+  first.
+- **Police dogs.** From three stars a dog comes after you on foot, two from
+  four stars. It outruns you, follows your scent round corners and into
+  hiding places, and holds you for the officers. Get into a car, climb out of
+  reach, or hit it and it backs off for a while. The tranquilliser puts it to
+  sleep. Killing one adds heat.
+- **Spike strips.** From three stars the police lay spikes ahead of a car they
+  recognise. Go round the end with the orange post or jump them. Burst tyres
+  halve your top speed and make the car wander until it is resprayed.
+- **Tearing out cash machines.** Buy the winch from the dealer ($450), park
+  with your back bumper within about eight metres of an ATM, and hold E at its
+  side to hook it up. Drive off, best with a run at it, and it comes out of the
+  wall with its alarm ringing. Knocks and a long drag break it open, or stop
+  and break it by hand. Three boxes of marked money spill out. Another
+  machine is put in after four minutes.
 
 ## Interiors and verticality
 

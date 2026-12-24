@@ -48,6 +48,24 @@ const FIGHT_REPORT_DELAY := 2.0
 ## Seconds of holding on from behind to knock this person out.
 @export var knock_out_time := 2.0
 
+## A mugging: from how near a gun stops someone in their tracks, how long
+## before a fighter makes a grab for it, and what that does.
+const MUG_DISTANCE := 5.0
+const GRAB_TIME := 1.3
+const GRAB_REACH := 2.4
+const GRAB_STUN := 0.8
+const GRAB_DAMAGE := 15.0
+## Now and then there is a watch or a phone to hand over as well.
+const VALUABLE_CHANCE := 0.3
+const VALUABLE_LEAST := 120
+const VALUABLE_MOST := 400
+## A greeting: how long they stop for, and how long after it they take
+## twice as long to think the worst of the player.
+const GREET_TIME := 2.5
+const GREET_LASTS := 60.0
+const SPEECH_TIME := 2.8
+const GREETINGS: Array[String] = ["Morning!", "All right?", "Hey there", "Nice to see you", "Hello!"]
+const BRUSH_OFFS: Array[String] = ["Leave me alone", "What is your problem?", "Charming", "Get lost"]
 ## Points to walk between, in world space, in a loop.
 ## The key id of this person's car, or 0. Whoever searches or carries them
 ## off gets the key.
@@ -129,6 +147,20 @@ var _gun_wait := 0.0
 var _gun_out := false
 var _wary_left := 0.0
 var _stagger_left := 0.0
+## True while this person stands with their hands up in front of a gun.
+var is_held_up := false
+## True once they have handed over what they had.
+var was_robbed := false
+## True for a witness who has not yet got word to the police.
+var is_reporting: bool:
+	get:
+		return state == State.ALARMED and not _witnessed.is_empty()
+var _held_time := 0.0
+var _resists := false
+var _taunts := 0
+var _friendly_left := 0.0
+var _speech := ""
+var _speech_left := 0.0
 var car_key := 0
 var waypoints := PackedVector3Array()
 ## Optional facing (rotation.y) to hold while paused at each waypoint.
@@ -242,8 +274,15 @@ func _physics_process(delta: float) -> void:
 	if _player == null:
 		_player = get_tree().get_first_node_in_group(&"player") as Player
 
+	_update_held_up(delta)
+	_speech_left = maxf(_speech_left - delta, 0.0)
+	if _friendly_left > 0.0:
+		_friendly_left -= delta
+		if _friendly_left <= 0.0:
+			perception.notice_time /= 2.0
+
 	var move := Vector3.ZERO
-	match state:
+	match -1 if is_held_up else int(state):
 		State.ROUTINE:
 			perception.update(delta, _player, Heat.active_crime != &"")
 			if perception.awareness >= 1.0:
@@ -323,8 +362,115 @@ func _physics_process(delta: float) -> void:
 	var cowering := state != State.ROUTINE and _reaction() == Temperament.FREEZER and not is_calling and not _gun_out
 	_model.hold_gun(_gun_out)
 	_model.idle = &"Idle_Talking" if is_calling or _chat_left > 0.0 else &"Idle"
-	_model.move(Vector2(velocity.x, velocity.z).length(), delta, false, cowering)
+	_model.move(Vector2(velocity.x, velocity.z).length(), delta, false, cowering and not is_held_up, false, false, false, is_held_up)
 	_update_indicator()
+
+
+## Someone with a gun on them from close by puts their hands up and stays
+## where they are, whatever they were doing, for as long as it is kept on
+## them. A fighter only waits for a chance to grab it.
+func _update_held_up(delta: float) -> void:
+	var was := is_held_up
+	is_held_up = _gun_in_face()
+	if not is_held_up:
+		_held_time = 0.0
+		if was and state == State.ROUTINE:
+			_noise_position = _player.global_position
+			_enter(State.PANIC)
+		return
+	_held_time += delta
+	var to_player := _player.global_position - global_position
+	rotation.y = lerp_angle(rotation.y, atan2(-to_player.x, -to_player.z), 8.0 * delta)
+	if temperament == Temperament.FIGHTER and _held_time > GRAB_TIME and to_player.length() < GRAB_REACH:
+		_resists = true
+		is_held_up = false
+		_speak("Not today!")
+		_model.punch()
+		Sfx.play_at(&"punch", global_position)
+		_player.stun(GRAB_STUN)
+		_player.take_damage(GRAB_DAMAGE)
+		_add_witnessed(&"mugging", Heat.new_crime_id(), _player.global_position)
+
+
+func _gun_in_face() -> bool:
+	if is_staff or is_thief or was_robbed or _resists or _player == null or not _player.is_aiming or _player.vehicle != null:
+		return false
+	var to_me := global_position - _player.global_position
+	if absf(to_me.y) > 2.0:
+		return false
+	to_me.y = 0.0
+	var ahead := _player.facing.dot(to_me)
+	var miss := to_me.length_squared() - ahead * ahead
+	return ahead > 0.0 and to_me.length() < MUG_DISTANCE and miss < CLOSE_MISS * CLOSE_MISS
+
+
+## Gives a mugger everything they have on them, and remembers who it was.
+func hand_over_valuables(crime_id: int) -> void:
+	was_robbed = true
+	is_held_up = false
+	var taken := randi_range(cash_min, cash_max)
+	cash_min = 0
+	cash_max = 0
+	Wallet.add_cash(taken)
+	var line := "They hand over $%d" % taken
+	if car_key != 0:
+		Wallet.add_key(car_key)
+		car_key = 0
+		line += " and the key to their car"
+	elif randf() < VALUABLE_CHANCE and Wallet.has_room():
+		var worth := randi_range(VALUABLE_LEAST / 10, VALUABLE_MOST / 10) * 10
+		Wallet.add_loot(worth)
+		line += " and a watch worth $%d to a fence" % worth
+	get_tree().call_group(&"hud", &"say", line)
+	_speak("Take it! Just go!")
+	_add_witnessed(&"mugging", crime_id, _player.global_position)
+
+
+## True if this person can be spoken to: they are going about their day, or
+## saw something the player would rather they had not.
+func will_talk() -> bool:
+	return not is_staff and not is_thief and not is_held_up and (state == State.ROUTINE or is_reporting)
+
+
+## A friendly word. They stop to answer, and for a while afterwards they
+## are slower to think the worst of the player.
+func greeted() -> void:
+	_speak(GREETINGS[randi() % GREETINGS.size()])
+	var to_player := _player.global_position - global_position
+	_wait_left = GREET_TIME
+	_wait_yaw = atan2(-to_player.x, -to_player.z)
+	_chat_left = GREET_TIME
+	if _friendly_left <= 0.0:
+		perception.notice_time *= 2.0
+	_friendly_left = GREET_LASTS
+
+
+## An insult. A fighter answers it with their fists, and starting it is
+## not a crime anyone can report. Others put up with it once.
+func taunted() -> void:
+	_taunts += 1
+	if temperament == Temperament.FIGHTER:
+		_speak("Say that again!")
+		_enter(State.ALARMED)
+	elif _taunts < 2:
+		_speak(BRUSH_OFFS[randi() % BRUSH_OFFS.size()])
+	elif temperament == Temperament.CALLER:
+		_speak("I am calling the police!")
+		_add_witnessed(&"harassment", Heat.new_crime_id(), _player.global_position)
+	else:
+		_noise_position = _player.global_position
+		_enter(State.PANIC)
+
+
+## Paid to forget what they saw.
+func take_hush_money() -> void:
+	calm()
+	_speak("I saw nothing")
+
+
+func _speak(line: String) -> void:
+	_speech = line
+	_speech_left = SPEECH_TIME
 
 
 ## What someone going about their day does about a gun in the player's
@@ -586,6 +732,16 @@ func _update_indicator() -> void:
 	_indicator.font_size = 64 if _handing > 0.0 else 160
 	_indicator.outline_size = 14 if _handing > 0.0 else 32
 	match state:
+		_ when _speech_left > 0.0:
+			_indicator.text = _speech
+			_indicator.font_size = 56
+			_indicator.outline_size = 14
+			_indicator.modulate = Color.WHITE
+		_ when is_held_up:
+			_indicator.text = "HANDS UP"
+			_indicator.font_size = 64
+			_indicator.outline_size = 14
+			_indicator.modulate = Color(0.6, 0.8, 1.0)
 		State.ALARMED when at_gunpoint:
 			_indicator.text = "EMPTYING THE TILL" if _handing > 0.0 else "HANDS UP"
 			_indicator.modulate = Color(0.6, 0.8, 1.0)

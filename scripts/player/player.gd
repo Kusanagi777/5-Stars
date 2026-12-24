@@ -194,6 +194,8 @@ var focused: Interactable
 ## How far through holding the interact key the player is, from 0 to 1.
 var interact_progress: float:
 	get:
+		if talk.is_busy:
+			return talk.progress
 		return _hold_time / _required_hold_time() if focused != null else 0.0
 
 var health := MAX_HEALTH
@@ -262,6 +264,8 @@ var _surrender_alone := 0.0
 @onready var _headroom: RayCast3D = $Headroom
 @onready var _interact_area: Area3D = $InteractArea
 @onready var combat: PlayerCombat = $Combat
+## Dealing with whoever the player is facing.
+var talk: PlayerTalk
 ## The animated figure. Combat tells it when to shoot and reload.
 var model: CharacterModel
 var _steps: AudioStreamPlayer
@@ -273,6 +277,9 @@ func _ready() -> void:
 	# The capsule is resized when crouching, so it must not be shared.
 	_collision.shape = _collision.shape.duplicate()
 	add_to_group(&"player")
+	talk = PlayerTalk.new()
+	talk.name = "Talk"
+	add_child(talk)
 	model = CharacterModel.create(&"player")
 	_visual.add_child(model)
 	_steps = AudioStreamPlayer.new()
@@ -419,6 +426,7 @@ func get_aim_point() -> Vector3:
 ## Locks the player in place for `duration` seconds.
 func stun(duration: float) -> void:
 	_stun_left = maxf(_stun_left, duration)
+	talk.cancel()
 	_cancel_interaction()
 
 
@@ -469,7 +477,13 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_crouch(delta)
 	if not is_stunned:
-		_update_interaction(delta)
+		if talk.update(delta):
+			_cancel_interaction()
+			focused = null
+			# The press that dealt with someone must not use what is by them.
+			_interact_latched = true
+		else:
+			_update_interaction(delta)
 
 	if not is_on_floor():
 		velocity += get_gravity() * delta
@@ -596,6 +610,7 @@ func _update_surrender(delta: float) -> bool:
 			return false
 		is_surrendering = true
 		_surrender_alone = 0.0
+		talk.cancel()
 		leave_cover()
 		_cancel_interaction()
 		focused = null
@@ -821,6 +836,7 @@ func enter_vehicle(car: Car) -> void:
 	drop_carried()
 	_cancel_interaction()
 	focused = null
+	talk.cancel()
 	vehicle = car
 	last_car = car
 	velocity = Vector3.ZERO

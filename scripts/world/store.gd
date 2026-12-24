@@ -3,7 +3,8 @@ extends Node3D
 ## A walk-in corner store with a clerk, a cash register and a display case,
 ## watched by two sweeping cameras and a security guard on his rounds. The
 ## cameras can be shot out, or switched off for a minute from the security
-## box on the outside of the west wall.
+## box on the outside of the west wall. What they record can be wiped from
+## the recorder in the back corner before it uploads.
 ## The register pays cash on the spot; the display case gives loot that has
 ## to be sold to the fence. The door is on the south wall.
 
@@ -28,6 +29,8 @@ const CAMERAS: Array[Dictionary] = [
 	# South-east corner: from the display case side to up the east aisle.
 	{"at": Vector3(6.7, 3.7, 6.7), "from": PI / 2, "to": 0.0},
 ]
+## The recorder's shelf: the corner behind the counter's far end.
+const RECORDER_AT := Vector3(-6.9, 0.0, -6.9)
 ## The guard's rounds, in the store's space.
 const GUARD_ROUNDS: Array[Vector3] = [
 	Vector3(0, 0, 6), Vector3(-5, 0, 6.3), Vector3(-5, 0, -1.8), Vector3(0, 0, -1.8),
@@ -47,6 +50,7 @@ var clerk: Civilian
 var guard: Officer
 var cameras: Array[SecurityCamera] = []
 var security_box: Interactable
+var cctv: Cctv
 
 
 ## Builds the store centred on this node, with its floor at this node's height.
@@ -104,6 +108,10 @@ func _build_interior() -> void:
 
 
 func _build_security() -> void:
+	Greybox.box(self, "RecorderShelf", RECORDER_AT + Vector3(0, 0.45, 0), Vector3(0.7, 0.9, 0.7), COLOR_SHELF)
+	cctv = Cctv.create()
+	cctv.position = RECORDER_AT + Vector3(0, 0.9, 0)
+	add_child(cctv)
 	for index in CAMERAS.size():
 		cameras.append(_hang_camera(index))
 
@@ -131,6 +139,7 @@ func _hang_camera(index: int) -> SecurityCamera:
 	var camera := SecurityCamera.create(spot["at"], spot["from"], spot["to"])
 	camera.name = "Camera"
 	add_child(camera, true)
+	cctv.connect_camera(camera)
 	return camera
 
 

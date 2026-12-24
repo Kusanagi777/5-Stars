@@ -68,6 +68,13 @@ const SALE_VALUE := 900
 ## Share of the price lost to a smashed window.
 const DAMAGE_DISCOUNT := 0.3
 
+## Driving on burst tyres: what is left of the car's top speed and grip,
+## how hard it pulls to one side, and how low it sits.
+const FLAT_PACE := 0.5
+const FLAT_GRIP := 0.35
+const FLAT_PULL := 0.22
+const FLAT_DROP := 0.09
+
 ## Expensive cars: what one sells for, how much faster it is, and how they
 ## are drawn.
 const LUXURY_VALUE := 3200
@@ -122,6 +129,12 @@ var tracker := &""
 var tracker_left := INF
 ## Left at the kerb with the engine on and nobody in it.
 var left_running := false
+## True once the tyres have been burst, until the car is resprayed.
+var tyres_flat := false
+var _pull := 0.0
+
+## What is left of the car's top speed with something in tow.
+var tow_drag := 1.0
 
 ## Loot stashed in the trunk: how many pieces, and their worth together.
 var trunk_count := 0
@@ -263,8 +276,14 @@ func _physics_process(delta: float) -> void:
 				top *= Upgrades.faster(&"driving")
 			if is_luxury:
 				top *= LUXURY_PACE
+			if tyres_flat:
+				top *= FLAT_PACE
+			top *= tow_drag
 		var pull := lerpf(LAUNCH_ACCELERATION, TOP_END_ACCELERATION, clampf(absf(speed) / top, 0.0, 1.0))
 		speed = move_toward(speed, throttle * top, pull * absf(throttle) * delta)
+	if tyres_flat:
+		# It wanders, more to one side than the other.
+		steer = clampf(steer + _pull * (0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.004)), -1.0, 1.0)
 	# Steering only bites when the car is rolling, and is calmer at speed.
 	var turn := steer * TURN_RATE * clampf(speed / 6.0, -1.0, 1.0) * delta
 	turn *= lerpf(1.0, HIGH_SPEED_STEERING, clampf(absf(speed) / HIGHWAY_SPEED, 0.0, 1.0))
@@ -280,7 +299,7 @@ func _physics_process(delta: float) -> void:
 	var forward := -global_basis.z
 	var right := global_basis.x
 	speed = moving.dot(forward)
-	slip = moving.dot(right) * exp(-(HANDBRAKE_GRIP if is_handbraking else GRIP) * delta)
+	slip = moving.dot(right) * exp(-(HANDBRAKE_GRIP if is_handbraking else GRIP * (FLAT_GRIP if tyres_flat else 1.0)) * delta)
 	var speed_before := speed
 	_drive(forward * speed + right * slip, delta)
 	# Whatever the car ran into takes its speed away.
@@ -378,7 +397,20 @@ func _land(falling: float) -> void:
 func _spring(delta: float) -> void:
 	_bounce_speed += (-SPRING * _bounce - DAMPING * _bounce_speed) * delta
 	_bounce = clampf(_bounce + _bounce_speed * delta, -0.22, 0.12)
-	_chassis.position.y = _bounce
+	_chassis.position.y = _bounce - (FLAT_DROP if tyres_flat else 0.0)
+
+
+## Bursts the tyres. The car can still be driven, badly.
+func puncture() -> void:
+	if tyres_flat:
+		return
+	tyres_flat = true
+	_pull = FLAT_PULL * (1.0 if randf() < 0.5 else -1.0)
+	_bounce_speed = -1.4
+	Sfx.play_at(&"smash", global_position, 2.0, 0.7)
+	if driver != null:
+		driver.kick_camera(0.08)
+		get_tree().call_group(&"hud", &"warn", "Your tyres have burst. Find another car, or a respray bay to fix them", 6.0)
 
 
 ## Parks the car somewhere else in the city, to settle onto the ground.
@@ -430,6 +462,7 @@ func empty_trunk() -> int:
 ## is changed by turning its hue; glass, tyres and chrome have none to turn.
 func repaint() -> void:
 	window_broken = false
+	tyres_flat = false
 	_window.visible = false
 	tracker = &""
 	tracker_left = INF

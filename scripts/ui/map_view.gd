@@ -338,6 +338,8 @@ func _draw_happenings() -> void:
 	for events: StreetEvents in get_tree().get_nodes_in_group(&"street_events"):
 		if events.place.is_finite():
 			_draw_badge(events.place, "!", UiTheme.GOLD)
+	for strip: SpikeStrip in get_tree().get_nodes_in_group(&"spike_strips"):
+		_draw_badge(strip.global_position, "x", UiTheme.DANGER)
 	for helicopter: PoliceHelicopter in get_tree().get_nodes_in_group(&"police_helicopters"):
 		if helicopter.state == PoliceHelicopter.State.WRECK:
 			continue
@@ -388,6 +390,11 @@ func _draw_police(player: Player) -> void:
 		if Rect2(Vector2.ZERO, size).grow(8).has_point(at):
 			_overlay.draw_circle(at, 5.5, Color.BLACK)
 			_overlay.draw_circle(at, 4.0, UiTheme.DANGER if hunting and flash else POLICE_COLOR)
+	for dog: PoliceDog in get_tree().get_nodes_in_group(&"police_dogs"):
+		var at := to_screen(CityMap.flat(dog.global_position))
+		if Rect2(Vector2.ZERO, size).grow(8).has_point(at):
+			_overlay.draw_circle(at, 4.5, Color.BLACK)
+			_overlay.draw_circle(at, 3.0, UiTheme.GOLD if flash else POLICE_COLOR)
 
 
 func _draw_marker(marker: CityMap.Marker) -> void:
