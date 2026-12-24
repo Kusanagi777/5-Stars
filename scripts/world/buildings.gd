@@ -103,6 +103,20 @@ static func build_far(hole_radius: float) -> MeshInstance3D:
 	return instance
 
 
+## The outline on the ground of every building in a chunk, for the map.
+static func outlines(key: Vector2i) -> Array[PackedVector2Array]:
+	load_data()
+	var found: Array[PackedVector2Array] = []
+	if not _table.has(key):
+		return found
+	var at: int = _table[key][0]
+	for building in _table[key][1]:
+		var bytes := _bytes[at + 9] * 8
+		found.append(_bytes.slice(at + HEADER_BYTES, at + HEADER_BYTES + bytes).to_vector2_array())
+		at += HEADER_BYTES + bytes
+	return found
+
+
 static func count(key: Vector2i) -> int:
 	load_data()
 	return _table[key][1] if _table.has(key) else 0

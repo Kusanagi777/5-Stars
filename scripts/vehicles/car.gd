@@ -70,6 +70,9 @@ const DAMAGE_DISCOUNT := 0.3
 
 const LAYER := 16  # Physics layer 5, "vehicle".
 const SIZE := Vector3(1.8, 1.1, 4.2)
+## Pieces of loot a trunk holds.
+const TRUNK_CAPACITY := 10
+const TRUNK_TIME := 0.8
 const COLOR_BROKEN := Color(0.03, 0.03, 0.04)
 const MODELS: Array[String] = ["car_sedan", "car_hatchback", "car_stationwagon", "car_taxi"]
 ## The models are stretched to this size and turned to face the car's nose.
@@ -93,7 +96,15 @@ var sale_value: int:
 	get:
 		return int(SALE_VALUE * (1.0 - DAMAGE_DISCOUNT)) if window_broken else SALE_VALUE
 
+## Loot stashed in the trunk: how many pieces, and their worth together.
+var trunk_count := 0
+var trunk_value := 0
+## True once the player has driven it, which is when the trunk is theirs.
+var was_driven := false
+
 var _color := Color.WHITE
+var _hue := 0.0
+var _trunk: Interactable
 var _crime_id := 0
 var _door: Interactable
 var _window: Node3D
@@ -152,6 +163,14 @@ func _ready() -> void:
 	_door.add_to_group(&"car_doors")
 	add_child(_door)
 	_refresh_door()
+
+	_trunk = Interactable.create("open the trunk", TRUNK_TIME, &"", false, 1.0)
+	_trunk.position = Vector3(0, 0.9, SIZE.z / 2 + 0.4)
+	_trunk.usable_when = func(_player: Player) -> bool:
+		return was_driven and driver == null and _trunk_prompt() != ""
+	_trunk.dynamic_prompt = func(_player: Player) -> String: return _trunk_prompt()
+	_trunk.completed.connect(func(_player: Player) -> void: _use_trunk())
+	add_child(_trunk)
 
 
 ## The engine note rises with speed and stops when the car is left parked.
@@ -302,6 +321,80 @@ func _spring(delta: float) -> void:
 	_chassis.position.y = _bounce
 
 
+## What can be done at the trunk right now, or nothing.
+func _trunk_prompt() -> String:
+	if Wallet.loot_count > 0 and trunk_count < TRUNK_CAPACITY:
+		return "stash your loot in the trunk (%d of %d)" % [trunk_count, TRUNK_CAPACITY]
+	if trunk_count > 0 and Wallet.has_room():
+		return "take loot out of the trunk (%d of %d)" % [trunk_count, TRUNK_CAPACITY]
+	return ""
+
+
+## Stashes what the player carries or, if they carry nothing, hands back as
+## much as the bag will hold.
+func _use_trunk() -> void:
+	if Wallet.loot_count > 0 and trunk_count < TRUNK_CAPACITY:
+		var stowed := mini(Wallet.loot_count, TRUNK_CAPACITY - trunk_count)
+		trunk_count += stowed
+		trunk_value += Wallet.take_loot(stowed)
+	elif trunk_count > 0:
+		var count := mini(trunk_count, Loadout.loot_capacity - Wallet.loot_count)
+		var value := trunk_value * count / trunk_count
+		trunk_count -= count
+		trunk_value -= value
+		Wallet.return_loot(count, value)
+	Sfx.play_at(&"click", global_position)
+
+
+## Clears the trunk out and returns what was in it, in dollars.
+func empty_trunk() -> int:
+	var value := trunk_value
+	trunk_count = 0
+	trunk_value = 0
+	return value
+
+
+## A new colour and a mended window. The body is one texture, so the paint
+## is changed by turning its hue; glass, tyres and chrome have none to turn.
+func repaint() -> void:
+	_hue = fposmod(_hue + randf_range(0.25, 0.75), 1.0)
+	window_broken = false
+	_window.visible = false
+	for mesh: MeshInstance3D in _chassis.find_children("*", "MeshInstance3D", true, false):
+		var base := mesh.mesh.surface_get_material(0) as BaseMaterial3D
+		if base == null:
+			continue
+		var paint := mesh.material_override as ShaderMaterial
+		if paint == null:
+			paint = ShaderMaterial.new()
+			paint.shader = _paint_shader()
+			paint.set_shader_parameter(&"picture", base.albedo_texture)
+			mesh.material_override = paint
+		paint.set_shader_parameter(&"turn", _hue)
+
+
+static var _paint: Shader
+
+static func _paint_shader() -> Shader:
+	if _paint == null:
+		_paint = Shader.new()
+		_paint.code = """
+shader_type spatial;
+uniform sampler2D picture : source_color, filter_linear_mipmap;
+uniform float turn;
+void fragment() {
+	vec3 color = texture(picture, UV).rgb;
+	// Turning about the grey axis changes the hue and nothing else.
+	vec3 grey = vec3(0.57735);
+	float angle = turn * 6.28319;
+	color = color * cos(angle) + cross(grey, color) * sin(angle) + grey * dot(grey, color) * (1.0 - cos(angle));
+	ALBEDO = clamp(color, 0.0, 1.0);
+	ROUGHNESS = 0.4;
+}
+"""
+	return _paint
+
+
 ## Where the car drop is, if the car is standing on one.
 func car_drop() -> Node:
 	for drop: Area3D in get_tree().get_nodes_in_group(&"car_drops"):
@@ -315,7 +408,9 @@ func driver_prompt() -> String:
 	if absf(speed) > EXIT_SPEED:
 		return ""
 	if car_drop() != null:
-		return "sell the car for $%d" % sale_value
+		return "sell the car for $%d" % (sale_value + trunk_value)
+	if SprayShop.under(self) != null:
+		return SprayShop.prompt(get_tree())
 	return "get out"
 
 
@@ -333,11 +428,14 @@ func exit_point() -> Vector3:
 func _on_interact_pressed() -> void:
 	if absf(speed) > EXIT_SPEED:
 		return
-	var leaving := driver
 	var drop := car_drop()
+	if drop == null and SprayShop.respray(self):
+		return
+	var leaving := driver
 	leaving.leave_vehicle()
 	if drop != null:
-		Wallet.add_cash(sale_value)
+		# Whatever is in the trunk goes with the car, and is paid for.
+		Wallet.add_cash(sale_value + empty_trunk())
 		queue_free()
 
 
@@ -371,6 +469,7 @@ func _on_door_used(player: Player) -> void:
 	if is_started or (Wallet.has_key(key_id) and not is_locked):
 		is_started = true
 		driver = player
+		was_driven = true
 		player.enter_vehicle(self)
 	elif Wallet.has_key(key_id):
 		is_locked = false

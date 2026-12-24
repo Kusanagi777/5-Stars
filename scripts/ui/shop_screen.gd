@@ -125,8 +125,8 @@ func _refresh() -> void:
 	_title.text = "Black market" if _shop_mode else "Loadout"
 	_new_game.visible = not _shop_mode
 	_new_game.text = "Press again to erase everything" if _new_game_armed else "New game"
-	_summary.text = "Cash $%d\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s" % [
-		Wallet.cash, _item_name(Loadout.costume), _side_arm_names(),
+	_summary.text = "Cash $%d    Bank $%d\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s" % [
+		Wallet.cash, Wallet.banked, _item_name(Loadout.costume), _side_arm_names(),
 		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip),
 	]
 	_rebuilding = true
@@ -187,7 +187,7 @@ func _build_row(id: StringName) -> Control:
 	button.focus_mode = Control.FOCUS_ALL
 	if not Loadout.owns(id):
 		button.text = "Buy  $%d" % item["price"]
-		button.disabled = Wallet.cash < item["price"]
+		button.disabled = Wallet.funds < item["price"]
 		button.pressed.connect(Loadout.buy.bind(id))
 	elif item["kind"] == "tool":
 		button.text = "Owned"
@@ -228,7 +228,7 @@ func _build_upgrade_row(id: StringName) -> Control:
 		button.disabled = true
 	else:
 		button.text = "Upgrade  $%d" % Upgrades.price(id)
-		button.disabled = Wallet.cash < Upgrades.price(id)
+		button.disabled = Wallet.funds < Upgrades.price(id)
 		button.pressed.connect(Upgrades.buy.bind(id))
 	_voice(button)
 	row.add_child(button)

@@ -1,6 +1,6 @@
 extends Node
 ## Autoload "SaveGame". Keeps the one persistent save: cash, carried loot,
-## and everything owned and equipped. It loads when the game starts and
+## everything owned and equipped, and the map as far as it is explored. It loads when the game starts and
 ## saves by itself a moment after anything changes, and again on quitting.
 ## Heat, the police and the state of the city are not saved: every session
 ## starts fresh on the street.
@@ -28,6 +28,7 @@ func _ready() -> void:
 	Wallet.changed.connect(_mark_dirty)
 	Loadout.changed.connect(_mark_dirty)
 	Upgrades.changed.connect(_mark_dirty)
+	CityMap.changed.connect(_mark_dirty)
 
 
 func _process(delta: float) -> void:
@@ -39,7 +40,7 @@ func _process(delta: float) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and enabled and _dirty:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and enabled and (_dirty or CityMap.unsaved):
 		save_game()
 
 
@@ -55,6 +56,7 @@ func save_game() -> bool:
 		"wallet": Wallet.to_save(),
 		"loadout": Loadout.to_save(),
 		"upgrades": Upgrades.to_save(),
+		"map": CityMap.to_save(),
 	}, "\t"))
 	return true
 
@@ -75,6 +77,9 @@ func load_game() -> bool:
 	# Saves from before upgrades existed have none.
 	var upgrades: Variant = data.get("upgrades")
 	Upgrades.from_save(upgrades if upgrades is Dictionary else {})
+	# Nor a map, from before there was one.
+	var map: Variant = data.get("map")
+	CityMap.from_save(map if map is Dictionary else {})
 	_dirty = false
 	return true
 
@@ -85,6 +90,7 @@ func new_game() -> void:
 	Wallet.reset()
 	Loadout.reset()
 	Upgrades.reset()
+	CityMap.reset()
 	if enabled:
 		save_game()
 	var tree := get_tree()

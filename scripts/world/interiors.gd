@@ -28,6 +28,8 @@ const HATCH_ASIDE := 1.9
 const CAR_DROP_SIZE := Vector3(9.0, 4.0, 10.0)
 ## What a dealer pays for a captive delivered alive, as in the old centre.
 const CAPTIVE_PAYOUT := 1500
+## What is in an ordinary shop's till for a robber with a gun.
+const HOLD_UP_CASH := 160
 
 enum { FLAT, CORNER_SHOP, NOODLE_SHOP, TEAHOUSE, MAHJONG_PARLOUR, PAWN_SHOP, PHARMACY, NET_CAFE, WORKSHOP, OFFICE,
 	TOWER_LOBBY, WAREHOUSE, CLINIC, BANK }
@@ -176,6 +178,12 @@ func _hang_sign(front: Dictionary) -> Node3D:
 		_fence_counter(holder)
 	elif front.occupant == WAREHOUSE:
 		_dealer_hatch(holder)
+	elif front.occupant == WORKSHOP:
+		_spray_bay(holder)
+	elif front.occupant == BANK or front.occupant == CORNER_SHOP:
+		var atm := Atm.create()
+		atm.position = Vector3(HATCH_ASIDE, 0, 0)
+		holder.add_child(atm)
 	return holder
 
 
@@ -184,7 +192,7 @@ func _hang_sign(front: Dictionary) -> Node3D:
 func _fence_counter(holder: Node3D) -> void:
 	var counter := Greybox.box(holder, "FenceCounter", Vector3(HATCH_ASIDE, 0.6, 0.3), Vector3(1.4, 1.2, 0.6), Color(0.3, 0.22, 0.1))
 	var sale := Interactable.create("sell your loot", 1.0, &"", false, 1.0)
-	sale.completed.connect(func(_player: Player) -> void: Wallet.sell_loot())
+	sale.completed.connect(func(player: Player) -> void: Wallet.sell_loot(player.global_position))
 	sale.add_to_group(&"fence_counter")
 	counter.add_child(sale)
 	_tag(holder, "WE BUY ANYTHING", Vector3(HATCH_ASIDE, 1.6, 0.1))
@@ -219,6 +227,14 @@ func _dealer_hatch(holder: Node3D) -> void:
 	drop.position = Vector3(0, 1.0, CAR_DROP_SIZE.z / 2 + 0.5)
 	drop.add_to_group(&"car_drops")
 	holder.add_child(drop)
+
+
+## Repair shops respray cars, no questions asked, in the space out front.
+func _spray_bay(holder: Node3D) -> void:
+	var bay := SprayShop.create(CAR_DROP_SIZE, false)
+	bay.position = Vector3(0, -1.0, CAR_DROP_SIZE.z / 2 + 0.5)
+	holder.add_child(bay)
+	_tag(holder, "RESPRAYS", Vector3(0, 3.4, 0.1))
 
 
 func _tag(holder: Node3D, text: String, at: Vector3) -> void:
@@ -840,6 +856,8 @@ func _person(plan: Dictionary, person_name: String, spots: Array, wait: float, c
 	var rng: RandomNumberGenerator = plan.rng
 	var roll := rng.randf() - float(plan.wealth) * 0.1
 	person.nerve = Civilian.Nerve.ARMED if roll < 0.15 else (Civilian.Nerve.BUTTON if roll < 0.5 else Civilian.Nerve.COMPLIES)
+	if person.is_staff and plan.shop:
+		_fill_till(plan, person)
 	person.wait_time = wait
 	person.body_color = clothes
 	var room: Node3D = plan.room
@@ -850,6 +868,20 @@ func _person(plan: Dictionary, person_name: String, spots: Array, wait: float, c
 	person.rotation.y = plan.rng.randf() * TAU if flees else atan2(-out.x, -out.z)
 	for spot: Vector3 in spots:
 		person.waypoints.append(room.to_global(spot))
+
+
+## What whoever is behind the counter hands over to a robber, once.
+func _fill_till(plan: Dictionary, person: Civilian) -> void:
+	var key := "%s/till" % plan.id
+	if _taken.has(key):
+		return
+	var worth := int(HOLD_UP_CASH * plan.worth)
+	person.hand_over = func() -> void:
+		# Someone else behind the same counter may have got there first.
+		if _taken.has(key):
+			return
+		_taken[key] = true
+		Wallet.add_cash(worth)
 
 
 ## A security guard who walks between `spots`, given in the room's own

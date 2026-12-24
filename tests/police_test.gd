@@ -52,7 +52,7 @@ func _run() -> void:
 		await physics_frame
 		frames += 1
 	_check(wallet.loot_value == 0, "a player who stands still is arrested (after %.0f s)" % (frames / 60.0))
-	_check(wallet.cash == 800, "being caught costs a fifth of your cash (cash %d)" % wallet.cash)
+	_check(wallet.cash == 500, "being caught costs half the cash you carry (cash %d)" % wallet.cash)
 	_check(heat.heat == 0.0, "being caught clears heat")
 	await _physics_frames(5)
 	_check(player.global_position.distance_to(zone.global_position) < 3.0, "the player restarts at the hideout")

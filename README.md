@@ -18,6 +18,7 @@ response climbs through five stars.
 | Jump | Space | A |
 | Interact | Hold E | Hold X |
 | Loadout | Tab | Y |
+| Map | M | View |
 | Attack | Left click | Right trigger |
 | Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers or D-pad left and right cycle |
 | Drop what you carry | G | D-pad down |
@@ -54,8 +55,26 @@ A city block dressed in free low-poly models, with animated characters and sound
 - **Losing them.** Break line of sight and stay unseen; after a few seconds
   the heat starts to fall. The hideout pad only works once nobody has seen
   you for two seconds.
-- **Busted.** You lose your loot and a fifth of your cash and restart at the
-  hideout.
+- **Busted.** You lose the loot in your bag and half the cash in your pocket
+  and restart at the hideout. Money in the bank and loot in a car's trunk are
+  safe.
+- **Hold-ups.** Aim a gun at the clerk, or at staff in any shop with a till,
+  and keep it on them for 3.5 seconds: they empty the till for you ($350 at
+  the corner store). It counts as a store robbery the moment they see the
+  gun. They cannot phone while you hold them there, but they will afterwards.
+- **ATMs.** Hold E at a cash machine to bank all your cash. There is one in
+  each district of the old centre and one by the door of open banks and
+  corner shops in the rest of the city. Shops take your pocket money first
+  and then the bank's.
+- **Trunks.** The trunk of any car you have driven holds ten pieces of loot
+  on top of your bag. The fence also buys what is in cars parked within 20 m,
+  and the map marks a car with loot in it with a T.
+- **Resprays.** Drive into the orange bay outside the warehouse, or up to an
+  open workshop, and press E. For $150 the car gets a new colour and the
+  police stop looking for it, as long as none of them can see you.
+- **Heat zones.** After you shake off a chase of two stars or more, the
+  area you were last seen in stays red on the map for a minute per star. Police
+  there recognise you and the chase resumes, unless you change clothes.
 
 - **Black market.** The dealer trades from the hatch on the warehouse's east
   wall. Costumes change how witnesses react, tools make crimes quicker, and
@@ -116,7 +135,7 @@ A city block dressed in free low-poly models, with animated characters and sound
 - **Roadblocks.** At four stars two police cars and two officers block the
   ring road on the far side of the block, and at five stars a second side
   is blocked. A car cannot get through, though the pavements stay open.
-- **Saving.** Cash, carried loot, and everything you own and have equipped
+- **Saving.** Cash, carried loot, the explored map, and everything you own and have equipped
   save by themselves a moment after they change, and load when the game
   starts. Heat and the state of the city are not saved. To start again,
   open the loadout screen (Tab or Y) and press New game twice.
@@ -183,6 +202,17 @@ swing out to either side and aim ahead of where you are running. Against an
 armed player they hold about ten metres off and duck behind cover to reload.
 When they lose you, each officer searches their own slice of ground, starting
 the way you were heading, and the searched area grows over time.
+
+## Map
+
+A minimap sits over the health bar and turns with the view. M, or View on a controller, opens the full map, which pauses the game.
+
+- **Fog of war.** Streets and buildings show only where you have been: the fog lifts for about 110 metres around you on foot or in a car. The rivers show faintly through it. Shops, dealers, car drops and the hideout appear once you have been near them.
+- **Markers.** Click the map (A on a controller) to place one, on explored ground or in the fog. There are six kinds and room for fifty. Click a marker to track it or stop, and right-click (X) to remove it. The tracked marker floats over the street with its distance, sits on the edge of the minimap when it is further off, and stops being tracked when you reach it.
+- **Police.** Officers hunting you show on both maps, and with the scanner so does any officer within 150 metres.
+- Explored ground, places and markers are saved with the game, and New game clears them.
+
+What the player knows is kept in `scripts/core/city_map.gd`. The map itself is drawn from the same street and building data as the city (`scripts/ui/map_chart.gd`), so it follows any change to it.
 
 ## Interiors and verticality
 

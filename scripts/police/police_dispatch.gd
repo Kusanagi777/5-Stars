@@ -17,8 +17,9 @@ const CARS_BY_STARS: Array[int] = [0, 0, 1, 1, 2, 3]
 const ROADBLOCKS_BY_STARS: Array[int] = [0, 0, 0, 0, 1, 2]
 ## Seconds an emptied police car stays where its crew left it.
 const EMPTY_CAR_TIME := 20.0
-## Share of cash taken when the player is caught.
-const CASH_PENALTY := 0.2
+## Share of the cash carried that is taken when the player is caught. What
+## is in the bank is safe.
+const CASH_PENALTY := 0.5
 ## Seconds between checks that replace officers who have been killed.
 const TOP_UP_INTERVAL := 10.0
 

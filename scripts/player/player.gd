@@ -713,6 +713,11 @@ func enter_vehicle(car: Car) -> void:
 	_look_idle = CHASE_DELAY  # Settle behind the car as soon as it moves.
 
 
+## Which way the camera faces, for the maps.
+func camera_yaw() -> float:
+	return _pivot.global_rotation.y
+
+
 ## Swings the camera round with the car as it turns.
 func turn_camera(yaw: float) -> void:
 	_pivot.rotation.y += yaw

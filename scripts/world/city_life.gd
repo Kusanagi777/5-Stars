@@ -55,7 +55,7 @@ func tend(centre: Vector3) -> void:
 		if child is TrafficCar:
 			var car := child as TrafficCar
 			var abandoned := car.has_driver and (car.is_lost or car.held_up > TrafficCar.STUCK_TIME)
-			if car.driver == null and (far or (abandoned and car.global_position.distance_to(centre) > APPEAR_NEAR)):
+			if car.driver == null and car.trunk_count == 0 and (far or (abandoned and car.global_position.distance_to(centre) > APPEAR_NEAR)):
 				car.queue_free()
 			elif car.has_driver:
 				cars += 1

@@ -57,6 +57,17 @@ const CAR_REPLACE_TIME := 120.0
 ## Where stolen cars are sold: on the east road, outside the dealer.
 const CAR_DROP := Rect2(30.4, -12.5, 4.2, 8)
 
+## Where cars are resprayed: on the east road, outside the garage.
+const SPRAY_BAY := Rect2(30.4, 1.0, 4.2, 8)
+## Cash machines, against the front walls of buildings: where, and the side
+## they face. One in the main block of each district.
+const ATMS: Array[Dictionary] = [
+	{"at": Vector2(13.3, -27.0), "side": "north"},
+	{"at": Vector2(92.0, -27.0), "side": "north"},
+	{"at": Vector2(4.0, 111.0), "side": "south"},
+	{"at": Vector2(80.0, 57.0), "side": "north"},
+]
+
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const PEDESTRIAN_TEMPERAMENTS: Array[Civilian.Temperament] = [
 	Civilian.Temperament.RUNNER, Civilian.Temperament.CALLER, Civilian.Temperament.RUNNER,
@@ -66,6 +77,9 @@ const PEDESTRIAN_TEMPERAMENTS: Array[Civilian.Temperament] = [
 const CAPTIVE_PAYOUT := 1500
 ## Seconds between checks that replace pedestrians who have been killed.
 const PEDESTRIAN_REPLACE_TIME := 30.0
+
+## The outline of every building here on the ground, for the map to draw.
+var footprints: Array[Rect2] = []
 
 var _hideout_spawn := Vector3.ZERO
 var _parked: Array[Car] = []
@@ -180,11 +194,13 @@ const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south
 
 
 func _ready() -> void:
+	add_to_group(&"city_block")
 	_build_sky()
 	_build_ground()
 	_build_buildings()
 	_build_dumpsters()
 	_build_billboards()
+	_build_atms()
 	_spawn_pedestrians()
 	_bake_navigation()
 	# Doors go on after the bake so the doorways stay walkable for police.
@@ -195,6 +211,7 @@ func _ready() -> void:
 		office.hire_guard()
 	_spawn_police()
 	_build_car_drop()
+	_build_spray_bay()
 	for store: Store in get_tree().get_nodes_in_group(&"store"):
 		store.hire_guard()
 	_spawn_cars()
@@ -373,6 +390,7 @@ func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void
 	var height: float = building["height"]
 	var local_centre := rect.get_center()
 	var centre := local_centre + origin
+	footprints.append(Rect2(rect.position + origin, rect.size))
 	var body: Node3D
 	if building.get("group") == "store":
 		body = _build_store(centre, Vector3(rect.size.x, height, rect.size.y), building["color"])
@@ -474,7 +492,7 @@ func _add_fence_counter(centre: Vector2, footprint: Vector2) -> void:
 	var counter := _add_box("FenceCounter",
 		Vector3(centre.x, KERB_HEIGHT + 0.6, centre.y - footprint.y / 2 - 0.3), Vector3(2.0, 1.2, 0.6), COLOR_FENCE_COUNTER)
 	var sale := Interactable.create("sell your loot", 1.0, &"", false, 1.0)
-	sale.completed.connect(func(_player: Player) -> void: Wallet.sell_loot())
+	sale.completed.connect(func(player: Player) -> void: Wallet.sell_loot(player.global_position))
 	sale.add_to_group(&"fence_counter")
 	counter.add_child(sale)
 
@@ -562,6 +580,28 @@ func _spawn_pedestrian(origin: Vector2, index: int) -> void:
 	pedestrian.add_to_group(&"pedestrians")
 	pedestrian.add_to_group(_pedestrian_group(origin))
 	add_child(pedestrian, true)
+
+
+func _build_atms() -> void:
+	for spot in ATMS:
+		var atm := Atm.create()
+		atm.position = Vector3(spot["at"].x, KERB_HEIGHT, spot["at"].y)
+		atm.rotation.y = SIDE_YAW[spot["side"]]
+		add_child(atm, true)
+
+
+func _build_spray_bay() -> void:
+	var centre := SPRAY_BAY.get_center()
+	var bay := SprayShop.create(Vector3(SPRAY_BAY.size.x, 2, SPRAY_BAY.size.y), true)
+	bay.position = Vector3(centre.x, 0, centre.y)
+	add_child(bay)
+	var label := Label3D.new()
+	label.text = "RESPRAYS"
+	label.font_size = 96
+	label.position = Vector3(SPRAY_BAY.position.x - 0.3, 2.6, centre.y)
+	label.rotation.y = PI / 2
+	label.double_sided = true
+	add_child(label)
 
 
 ## A painted bay where the dealer takes stolen cars.

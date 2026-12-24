@@ -80,7 +80,12 @@ func cancel() -> void:
 func complete(player: Player) -> void:
 	cancel()
 	if one_shot:
-		enabled = false
-		if restock_time > 0.0:
-			get_tree().create_timer(restock_time, false).timeout.connect(func() -> void: enabled = true)
+		use_up()
 	completed.emit(player)
+
+
+## Takes this out of use until it restocks, if it ever does.
+func use_up() -> void:
+	enabled = false
+	if restock_time > 0.0:
+		get_tree().create_timer(restock_time, false).timeout.connect(func() -> void: enabled = true)
