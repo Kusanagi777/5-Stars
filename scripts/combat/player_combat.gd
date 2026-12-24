@@ -404,13 +404,19 @@ func attack() -> bool:
 
 
 func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
-	var is_officer := victim is Officer
+	if victim is Civilian and victim.is_thief and not victim.would_die_of(damage):
+		# Nobody minds a bag snatcher being stopped, short of killing them.
+		victim.take_damage(damage)
+		hit_landed.emit(false, headshot)
+		return
+	var is_officer := victim is Officer or victim is PoliceHelicopter
 	var killed: bool = victim.take_damage(damage)
 	hit_landed.emit(killed, headshot)
 	var crime := &"assault"
 	if killed:
 		crime = &"murder_officer" if is_officer else &"murder"
-	var crime_id := _commit(crime)
+	# However many shots it takes, attacking one vehicle is one crime.
+	var crime_id := _commit(crime, victim.attack_id if not killed and &"attack_id" in victim else 0)
 	if is_officer:
 		# Officers have radios: an attack on one is always reported.
 		Heat.report_crime(crime, crime_id, _player.global_position)
@@ -444,9 +450,10 @@ func _show_tracer(from: Vector3, to: Vector3) -> void:
 	get_tree().create_timer(TRACER_TIME).timeout.connect(tracer.queue_free)
 
 
-## Registers a crime that happens in an instant with everyone who can see it.
-func _commit(crime: StringName) -> int:
-	var crime_id := Heat.new_crime_id()
+## Registers a crime that happens in an instant with everyone who can see
+## it, as a new one unless it is part of one with an id already.
+func _commit(crime: StringName, known_id := 0) -> int:
+	var crime_id := known_id if known_id != 0 else Heat.new_crime_id()
 	get_tree().call_group(&"witnesses", &"witness_instant_crime", crime, crime_id)
 	return crime_id
 

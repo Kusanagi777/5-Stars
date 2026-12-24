@@ -68,6 +68,22 @@ const SALE_VALUE := 900
 ## Share of the price lost to a smashed window.
 const DAMAGE_DISCOUNT := 0.3
 
+## Expensive cars: what one sells for, how much faster it is, and how they
+## are drawn.
+const LUXURY_VALUE := 3200
+const LUXURY_PACE := 1.2
+const LUXURY_SIZE := Vector3(1.98, 1.32, 4.6)
+const LACQUERS: Array[Color] = [Color(0.75, 0.05, 0.06), Color(0.95, 0.62, 0.05), Color(0.06, 0.06, 0.08), Color(0.93, 0.93, 0.95),
+	Color(0.05, 0.3, 0.65)]
+## Trackers. The plain kind calls the police when the car has stood still
+## this long; the live kind when it has been going slowly this long. Either
+## then calls again every so often while it lasts.
+const PLAIN_TRACKER_TIME := 6.0
+const LIVE_TRACKER_TIME := 6.0
+const LIVE_TRACKER_SPEED := 8.0
+const TRACKER_EVERY := 12.0
+const LIVE_TRACKER_CHANCE := 0.4
+
 const LAYER := 16  # Physics layer 5, "vehicle".
 const SIZE := Vector3(1.8, 1.1, 4.2)
 ## Pieces of loot a trunk holds.
@@ -94,7 +110,18 @@ var is_handbraking := false
 var is_grounded := true
 var sale_value: int:
 	get:
-		return int(SALE_VALUE * (1.0 - DAMAGE_DISCOUNT)) if window_broken else SALE_VALUE
+		var value := LUXURY_VALUE if is_luxury else SALE_VALUE
+		return int(value * (1.0 - DAMAGE_DISCOUNT)) if window_broken else value
+
+## An expensive car, faster and worth more, with a tracker hidden in it.
+## Set before it is put in the world.
+var is_luxury := false
+## &"plain", &"live", or &"" for none.
+var tracker := &""
+## Seconds until the tracker calls the police, or INF if it is content.
+var tracker_left := INF
+## Left at the kerb with the engine on and nobody in it.
+var left_running := false
 
 ## Loot stashed in the trunk: how many pieces, and their worth together.
 var trunk_count := 0
@@ -145,12 +172,20 @@ func _ready() -> void:
 	_collision.position.y = 0.25 + SIZE.y / 2
 	add_child(_collision)
 
-	var body := Models.fitted(Models.CITY % model, MODEL_SIZE, MODEL_YAW)
-	body.position += Vector3(0, MODEL_SIZE.y / 2 + 0.02, 0)
+	var size := MODEL_SIZE
+	if is_luxury:
+		model = "car_sedan"
+		size = LUXURY_SIZE
+		tracker = &"live" if randf() < LIVE_TRACKER_CHANCE else &"plain"
+	var body := Models.fitted(Models.CITY % model, size, MODEL_YAW)
+	body.position += Vector3(0, size.y / 2 + 0.02, 0)
 	_chassis = Node3D.new()
 	_chassis.name = "Chassis"
 	add_child(_chassis)
 	_chassis.add_child(body)
+	if is_luxury:
+		_paint_body()
+		Greybox.box(_chassis, "Spoiler", Vector3(0, 1.08, size.z / 2 - 0.25), Vector3(1.6, 0.06, 0.35), COLOR_BROKEN, false)
 	# A dark hole where the driver's window was, once it has been smashed.
 	_window = Greybox.box(self, "BrokenWindow", Vector3(-SIZE.x / 2 - 0.02, 1.15, 0.15), Vector3(0.06, 0.35, 0.9), COLOR_BROKEN, false)
 	_window.visible = false
@@ -175,7 +210,7 @@ func _ready() -> void:
 
 ## The engine note rises with speed and stops when the car is left parked.
 func _process(_delta: float) -> void:
-	var running := driver != null or absf(speed) > 0.5
+	var running := driver != null or absf(speed) > 0.5 or left_running
 	if running and not _engine.playing:
 		_engine.play()
 	elif not running and _engine.playing:
@@ -188,6 +223,7 @@ func _physics_process(delta: float) -> void:
 	var throttle := 0.0
 	var steer := 0.0
 	if driver != null:
+		_update_tracker(delta)
 		if not driver.is_stunned:
 			throttle = Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
 			steer = Input.get_axis("move_right", "move_left")
@@ -225,6 +261,8 @@ func _physics_process(delta: float) -> void:
 			top = HIGHWAY_SPEED if Roads.on_highway(global_position) else MAX_SPEED
 			if driver != null:
 				top *= Upgrades.faster(&"driving")
+			if is_luxury:
+				top *= LUXURY_PACE
 		var pull := lerpf(LAUNCH_ACCELERATION, TOP_END_ACCELERATION, clampf(absf(speed) / top, 0.0, 1.0))
 		speed = move_toward(speed, throttle * top, pull * absf(throttle) * delta)
 	# Steering only bites when the car is rolling, and is calmer at speed.
@@ -253,6 +291,25 @@ func _physics_process(delta: float) -> void:
 		_hit(get_slide_collision(index).get_collider(), absf(speed_before))
 	if absf(speed_before) - absf(speed) > CRASH_SPEED_LOSS:
 		Sfx.play_at(&"crash", global_position)
+
+
+## Counts down to the tracker calling the police while the car stands
+## still, or for the live kind while it dawdles.
+func _update_tracker(delta: float) -> void:
+	if tracker == &"":
+		return
+	var idle := absf(speed) < (LIVE_TRACKER_SPEED if tracker == &"live" else 0.5)
+	if not idle:
+		tracker_left = INF
+		return
+	if tracker_left == INF:
+		tracker_left = LIVE_TRACKER_TIME if tracker == &"live" else PLAIN_TRACKER_TIME
+	tracker_left -= delta
+	if tracker_left <= 0.0:
+		tracker_left = TRACKER_EVERY
+		Heat.track_car(get_instance_id(), global_position)
+		Sfx.play(&"click", 0.0)
+		get_tree().call_group(&"hud", &"say", "The tracker in this car has called the police")
 
 
 ## Rolls the body out of a corner and tips it back under power.
@@ -372,9 +429,18 @@ func empty_trunk() -> int:
 ## A new colour and a mended window. The body is one texture, so the paint
 ## is changed by turning its hue; glass, tyres and chrome have none to turn.
 func repaint() -> void:
-	_hue = fposmod(_hue + randf_range(0.25, 0.75), 1.0)
 	window_broken = false
 	_window.visible = false
+	tracker = &""
+	tracker_left = INF
+	_paint_body()
+
+
+## Puts a new coat of paint on: another hue, or for an expensive car
+## another lacquer.
+func _paint_body() -> void:
+	_hue = fposmod(_hue + randf_range(0.25, 0.75), 1.0)
+	var lacquer := LACQUERS[int(_hue * LACQUERS.size())]
 	for mesh: MeshInstance3D in _chassis.find_children("*", "MeshInstance3D", true, false):
 		var base := mesh.mesh.surface_get_material(0) as BaseMaterial3D
 		if base == null:
@@ -386,6 +452,8 @@ func repaint() -> void:
 			paint.set_shader_parameter(&"picture", base.albedo_texture)
 			mesh.material_override = paint
 		paint.set_shader_parameter(&"turn", _hue)
+		paint.set_shader_parameter(&"lacquer", lacquer)
+		paint.set_shader_parameter(&"shine", 1.0 if is_luxury else 0.0)
 
 
 static var _paint: Shader
@@ -397,14 +465,22 @@ static func _paint_shader() -> Shader:
 shader_type spatial;
 uniform sampler2D picture : source_color, filter_linear_mipmap;
 uniform float turn;
+uniform vec3 lacquer : source_color;
+uniform float shine;
 void fragment() {
 	vec3 color = texture(picture, UV).rgb;
 	// Turning about the grey axis changes the hue and nothing else.
 	vec3 grey = vec3(0.57735);
 	float angle = turn * 6.28319;
+	float most = max(color.r, max(color.g, color.b));
+	float vivid = (most - min(color.r, min(color.g, color.b))) / max(most, 0.001);
+	// Only the bodywork has any colour in it to paint over.
+	float body = shine * smoothstep(0.3, 0.45, vivid);
+	vec3 coat = lacquer * mix(0.7, 1.15, clamp(most, 0.0, 1.0));
 	color = color * cos(angle) + cross(grey, color) * sin(angle) + grey * dot(grey, color) * (1.0 - cos(angle));
-	ALBEDO = clamp(color, 0.0, 1.0);
-	ROUGHNESS = 0.4;
+	ALBEDO = clamp(mix(color, coat, body), 0.0, 1.0);
+	ROUGHNESS = mix(0.4, 0.12, body);
+	METALLIC = 0.35 * body;
 }
 """
 	return _paint
@@ -423,9 +499,11 @@ func driver_prompt() -> String:
 	if absf(speed) > EXIT_SPEED:
 		return ""
 	if car_drop() != null:
+		if tracker != &"":
+			return "get out (nobody buys a car with a tracker: respray it first)"
 		return "sell the car for $%d" % (sale_value + trunk_value)
 	if SprayShop.under(self) != null:
-		return SprayShop.prompt(get_tree())
+		return SprayShop.prompt(get_tree(), tracker != &"")
 	return "get out"
 
 
@@ -444,7 +522,9 @@ func _on_interact_pressed() -> void:
 	if absf(speed) > EXIT_SPEED:
 		return
 	var drop := car_drop()
-	if drop == null and SprayShop.respray(self):
+	if drop != null and tracker != &"":
+		drop = null
+	elif drop == null and SprayShop.respray(self):
 		return
 	var leaving := driver
 	leaving.leave_vehicle()
@@ -460,7 +540,10 @@ func _refresh_door() -> void:
 	_door.crime = &"vehicle_theft"
 	_door.crime_id = _crime_id
 	_door.tool_tag = &""
-	if is_started or (has_key and not is_locked):
+	if left_running:
+		_door.prompt = "take the car while its engine is running"
+		_door.hold_time = GET_IN_TIME
+	elif is_started or (has_key and not is_locked):
 		_door.prompt = "get in"
 		_door.hold_time = GET_IN_TIME
 		_door.crime = &""
@@ -482,10 +565,16 @@ func _refresh_door() -> void:
 
 func _on_door_used(player: Player) -> void:
 	if is_started or (Wallet.has_key(key_id) and not is_locked):
+		if left_running:
+			left_running = false
+			get_tree().call_group(&"witnesses", &"witness_instant_crime", &"vehicle_theft", _crime_id)
 		is_started = true
 		driver = player
 		was_driven = true
 		player.enter_vehicle(self)
+		if tracker != &"":
+			get_tree().call_group(&"hud", &"say", "This car has a live tracker: keep your speed up until you can respray it" if tracker == &"live" \
+				else "This car has a tracker: do not stop for long until you can respray it", 7.0)
 	elif Wallet.has_key(key_id):
 		is_locked = false
 		Sfx.play_at(&"keys", global_position)
@@ -511,6 +600,8 @@ func _hit(victim: Object, impact_speed: float) -> void:
 	if victim is Car and victim != self:
 		_hit_wait = 0.5
 		var other := victim as Car
+		if driver != null and other is ArmouredTruck:
+			(other as ArmouredTruck).rammed(impact_speed)
 		var blow := heading * impact_speed * SHUNT
 		other.speed += blow.dot(-other.global_basis.z)
 		other.slip += blow.dot(other.global_basis.x)

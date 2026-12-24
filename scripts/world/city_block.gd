@@ -25,6 +25,8 @@ const CROSSING_SETBACK := 2.6
 const CROSSING_DEPTH := 3.2
 ## Turn that lines a straight road tile up with each pair of streets.
 const ROAD_YAW_EAST_WEST := PI / 2
+## How often an unattended parked car is an expensive one.
+const LUXURY_CHANCE := 0.3
 const ROAD_YAW_NORTH_SOUTH := 0.0
 ## Length of one road tile along the road.
 const ROAD_TILE := 10.0
@@ -223,6 +225,7 @@ func _ready() -> void:
 	var life := CityLife.new()
 	life.name = "CityLife"
 	add_child(life)
+	add_child(StreetEvents.new())
 
 
 func _build_ground() -> void:
@@ -492,6 +495,7 @@ func _add_fence_counter(centre: Vector2, footprint: Vector2) -> void:
 	var counter := _add_box("FenceCounter",
 		Vector3(centre.x, KERB_HEIGHT + 0.6, centre.y - footprint.y / 2 - 0.3), Vector3(2.0, 1.2, 0.6), COLOR_FENCE_COUNTER)
 	var sale := Interactable.create("sell your loot", 1.0, &"", false, 1.0)
+	sale.dynamic_prompt = func(_player: Player) -> String: return Wallet.fence_prompt()
 	sale.completed.connect(func(player: Player) -> void: Wallet.sell_loot(player.global_position))
 	sale.add_to_group(&"fence_counter")
 	counter.add_child(sale)
@@ -653,6 +657,8 @@ func _park_car(index: int) -> void:
 	var at: Vector2 = spot["at"]
 	var car := Car.create(spot["color"], Heat.new_crime_id())
 	car.model = Car.MODELS[index % Car.MODELS.size()]
+	# Only a car that nobody is minding has anything special about it.
+	car.is_luxury = not spot["owner"] and randf() < LUXURY_CHANCE
 	car.name = "Car"
 	car.position = Vector3(at.x, 0, at.y)
 	car.rotation.y = spot["yaw"]

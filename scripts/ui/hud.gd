@@ -313,8 +313,9 @@ func _process(delta: float) -> void:
 
 func _update_money() -> void:
 	var bank := "     Bank $%s" % _grouped(Wallet.banked) if Wallet.banked > 0 else ""
-	_money.text = "$%s%s     Loot $%s  (%d of %d)" % [
-		_grouped(Wallet.cash), bank, _grouped(Wallet.loot_value), Wallet.loot_count, Loadout.loot_capacity]
+	var marked := "     Marked $%s" % _grouped(Wallet.marked) if Wallet.marked > 0 else ""
+	_money.text = "$%s%s%s     Loot $%s  (%d of %d)" % [
+		_grouped(Wallet.cash), bank, marked, _grouped(Wallet.loot_value), Wallet.loot_count, Loadout.loot_capacity]
 	_money.reset_size()
 
 
@@ -416,7 +417,8 @@ func _update_witnesses() -> void:
 		else:
 			_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
 		if player.vehicle != null:
-			_weapon.text = "Driving   %d km/h   %s" % [roundi(absf(player.vehicle.speed) * 3.6), _weapon.text]
+			_weapon.text = "Driving   %d km/h   %s%s" % [roundi(absf(player.vehicle.speed) * 3.6),
+				{&"plain": "Tracker   ", &"live": "Live tracker   "}.get(player.vehicle.tracker, ""), _weapon.text]
 		elif player.carried != null:
 			_weapon.text = "Carrying a %s (%s to drop)" % [
 				"captive" if player.carried.alive else "body", "D-pad down" if using_controller else "G"]
@@ -456,6 +458,11 @@ func _update_witnesses() -> void:
 		notice = "An officer is aiming a taser. Break line of sight!"
 	elif player != null and player.is_ducking and not player.is_hidden:
 		notice = "They know you are in the car!"
+	elif _in_helicopter_light():
+		notice = "The helicopter has you in its light. Get under cover!"
+	elif player != null and player.vehicle != null and player.vehicle.tracker_left < 6.0:
+		notice = "%s The tracker calls the police in %d s" % [
+			"Speed up!" if player.vehicle.tracker == &"live" else "Keep moving!", ceili(player.vehicle.tracker_left)]
 	elif dispatch != null and dispatch.player_spotted:
 		notice = "The police can see you"
 	elif player != null and player.is_hidden:
@@ -486,6 +493,13 @@ func _update_witnesses() -> void:
 	_detection.value = meter
 	# Under a notice the meter moves down a line so the two do not overlap.
 	_detection.position.y = 112.0 if notice != "" else 70.0
+
+
+func _in_helicopter_light() -> bool:
+	for helicopter: PoliceHelicopter in get_tree().get_nodes_in_group(&"police_helicopters"):
+		if helicopter.sees_player:
+			return true
+	return false
 
 
 func _update_scanner(player: Player) -> void:

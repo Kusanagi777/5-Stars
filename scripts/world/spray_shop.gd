@@ -46,12 +46,12 @@ static func is_watched(tree: SceneTree) -> bool:
 
 
 ## What pressing interact in the bay does, for the HUD.
-static func prompt(tree: SceneTree) -> String:
+static func prompt(tree: SceneTree, has_tracker := false) -> String:
 	if is_watched(tree):
 		return "get out (lose the police to respray)"
 	if Wallet.funds < PRICE:
 		return "get out (a respray costs $%d)" % PRICE
-	return "respray the car for $%d" % PRICE
+	return "respray the car%s for $%d" % [" and lose its tracker" if has_tracker else "", PRICE]
 
 
 ## Resprays a car if it can be done. Returns false if not.

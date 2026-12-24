@@ -109,6 +109,10 @@ var _wait := 0.0
 var _signs := {}
 ## Front id -> the furnished inside of its room.
 var _rooms := {}
+## Front id -> the safes in its room, and the ids of those whose code the
+## player has.
+var _safes := {}
+var _codes := {}
 
 
 func _init(terrain: Terrain) -> void:
@@ -142,6 +146,8 @@ func refresh(point: Vector3) -> void:
 			if node.global_position.distance_to(point) > FORGET_RANGE:
 				node.queue_free()
 				made.erase(id)
+				if made == _rooms:
+					_safes.erase(id)
 
 
 func room_count() -> int:
@@ -192,6 +198,7 @@ func _hang_sign(front: Dictionary) -> Node3D:
 func _fence_counter(holder: Node3D) -> void:
 	var counter := Greybox.box(holder, "FenceCounter", Vector3(HATCH_ASIDE, 0.6, 0.3), Vector3(1.4, 1.2, 0.6), Color(0.3, 0.22, 0.1))
 	var sale := Interactable.create("sell your loot", 1.0, &"", false, 1.0)
+	sale.dynamic_prompt = func(_player: Player) -> String: return Wallet.fence_prompt()
 	sale.completed.connect(func(player: Player) -> void: Wallet.sell_loot(player.global_position))
 	sale.add_to_group(&"fence_counter")
 	counter.add_child(sale)
@@ -500,7 +507,8 @@ func _pawn_shop(plan: Dictionary) -> void:
 	_box(plan, "Counter", Vector3(0, 0.55, depth - 1.6), Vector3(half * 2 - 0.2, 1.1, 0.5), DARK_WOOD)
 	_box(plan, "Grille", Vector3(0, 1.9, depth - 1.6), Vector3(half * 2 - 0.2, 1.4, 0.06), STEEL.darkened(0.4), false)
 	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
-	_loot(plan, "SafeCash", "crack the safe", Vector3(half - 0.5, 1.05, depth - 0.5), GOLD, 9.0, 1200, false)
+	_safe(plan, "crack the safe", Vector3(half - 0.5, 1.05, depth - 0.5), 9.0, 1200)
+	_code_note(plan, Vector3(-half * 0.5, 1.1, depth - 1.6))
 	_person(plan, "Broker", [Vector3(-0.3, 0, depth - 0.7)], 5.0, STAFF_COLORS[plan.occupant], false)
 
 
@@ -622,8 +630,8 @@ func _bank(plan: Dictionary) -> void:
 		_model(plan, "cactus_medium_A", Vector3(half - 0.45, 0, depth * 0.3), 0.0, MODEL_SCALE * 1.4, false)
 	_box(plan, "Vault", Vector3(0, 1.1, depth - 0.3), Vector3(1.8, 2.2, 0.5), STEEL.darkened(0.3))
 	_box(plan, "VaultWheel", Vector3(0, 1.2, depth - 0.6), Vector3(0.6, 0.6, 0.1), GOLD, false)
-	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 600, false)
-	_loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, 14.0, 4000, false)
+	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 900, false, true)
+	_loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, 14.0, 6000, false, true)
 	_person(plan, "Teller", [Vector3(half * 0.4, 0, depth * 0.55 + 0.9)], 5.0, STAFF_COLORS[plan.occupant], false)
 	_person(plan, "Customer", [Vector3(0, 0, depth * 0.55 - 1.0), Vector3(0, 0, 1.2)], 10.0, _pick(plan, PLAIN_CLOTHES), true)
 
@@ -674,7 +682,8 @@ func _back_office(plan: Dictionary) -> void:
 	_model(plan, "couch", Vector3(half - 1.4, 0, 0.6), FROM_FRONT)
 	_model(plan, _pick(plan, PICTURES), Vector3(half - 1.6, 1.8, depth - 0.03), FROM_BACK, MODEL_SCALE, false)
 	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
-	_loot(plan, "SafeCash", "crack the office safe", Vector3(half - 0.5, 1.05, depth - 0.5), GOLD, 8.0, 900, false)
+	_safe(plan, "crack the office safe", Vector3(half - 0.5, 1.05, depth - 0.5), 8.0, 900)
+	_code_note(plan, Vector3(half - 2.2, 0.77, depth - 1.7))
 	_loot(plan, "Laptop", "take the boss's laptop", Vector3(half - 1.6, 0.84, depth - 1.7), Color(0.6, 0.6, 0.62), 2.0, 400, true)
 
 
@@ -882,6 +891,9 @@ func _fill_till(plan: Dictionary, person: Civilian) -> void:
 			return
 		_taken[key] = true
 		Wallet.add_cash(worth)
+		if _safes.has(plan.id) and not _codes.has(plan.id):
+			_learn_code(plan.id)
+			get_tree().call_group(&"hud", &"say", "They told you the code to the safe as well")
 
 
 ## A security guard who walks between `spots`, given in the room's own
@@ -920,12 +932,40 @@ func _crates(plan: Dictionary, at: Vector3, count: int) -> void:
 		height += size
 
 
+## A safe of cash. It can be cracked, which takes a while, or opened with
+## its code: from a note left lying about, or from whoever works here.
+func _safe(plan: Dictionary, prompt: String, at: Vector3, hold: float, value: int) -> void:
+	var take := _loot(plan, "SafeCash", prompt, at, GOLD, hold, value, false)
+	if take == null:
+		return
+	_safes.get_or_add(plan.id, []).append(take)
+	if _codes.has(plan.id):
+		SafeCode.unlock(take)
+
+
+## The code to the safe, on a scrap of paper.
+func _code_note(plan: Dictionary, at: Vector3) -> void:
+	if _codes.has(plan.id) or not _safes.has(plan.id):
+		return
+	var note := SafeCode.create()
+	note.learned.connect(_learn_code.bind(plan.id))
+	_prop(plan, note, at)
+
+
+func _learn_code(id: Vector3i) -> void:
+	_codes[id] = true
+	for safe: Interactable in _safes.get(id, []):
+		SafeCode.unlock(safe)
+
+
 ## Something worth taking. Cash goes straight in the pocket; goods take bag
-## space and have to be fenced.
-func _loot(plan: Dictionary, item_name: String, prompt: String, at: Vector3, color: Color, hold: float, value: int, goods: bool) -> void:
+## space and have to be fenced. Marked cash has to be fenced as well. Gives
+## back what is used to take it, or null if it is already gone.
+func _loot(plan: Dictionary, item_name: String, prompt: String, at: Vector3, color: Color, hold: float, value: int, goods: bool,
+		is_marked := false) -> Interactable:
 	var key := "%s/%s%s" % [plan.id, plan.floor, item_name]
 	if _taken.has(key):
-		return
+		return null
 	var item := _box(plan, item_name, at, Vector3(0.3, 0.16, 0.24), color, false)
 	var worth := int(value * plan.worth)
 	var take := Interactable.create(prompt, hold, &"store_robbery" if plan.shop else &"burglary", true, 0.9)
@@ -934,9 +974,12 @@ func _loot(plan: Dictionary, item_name: String, prompt: String, at: Vector3, col
 	take.completed.connect(func(_player: Player) -> void:
 		if goods:
 			Wallet.add_loot(worth)
+		elif is_marked:
+			Wallet.add_marked(worth)
 		else:
 			Wallet.add_cash(worth)
 		_taken[key] = true
 		item.visible = false)
 	take.add_to_group(&"valuables")
 	item.add_child(take)
+	return take

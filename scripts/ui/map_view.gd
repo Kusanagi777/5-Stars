@@ -270,6 +270,7 @@ func _draw_overlay() -> void:
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):
 		if car.trunk_count > 0:
 			_draw_stash(to_screen(CityMap.flat(car.global_position)))
+	_draw_happenings()
 	if player != null:
 		_draw_last_car(player)
 		_draw_police(player)
@@ -326,6 +327,36 @@ func _draw_last_car(player: Player) -> void:
 	_overlay.draw_circle(at, 9.5, Color.BLACK)
 	_overlay.draw_circle(at, 8.0, CityMap.MARKER_KINDS[&"vehicle"]["color"])
 	draw_sign(_overlay, at, "V", 13, Color.BLACK, false)
+
+
+## Armoured trucks, police helicopters and whatever is going on in the
+## street.
+func _draw_happenings() -> void:
+	for truck: ArmouredTruck in get_tree().get_nodes_in_group(&"armoured_trucks"):
+		if truck.bags_left > 0:
+			_draw_badge(truck.global_position, "$", CityMap.MARKER_KINDS[&"money"]["color"])
+	for events: StreetEvents in get_tree().get_nodes_in_group(&"street_events"):
+		if events.place.is_finite():
+			_draw_badge(events.place, "!", UiTheme.GOLD)
+	for helicopter: PoliceHelicopter in get_tree().get_nodes_in_group(&"police_helicopters"):
+		if helicopter.state == PoliceHelicopter.State.WRECK:
+			continue
+		var light := to_screen(CityMap.flat(helicopter.light_at))
+		var at := to_screen(CityMap.flat(helicopter.global_position))
+		_overlay.draw_line(at, light, Color(PoliceHelicopter.COLOR_BEAM, 0.5), 2.0, true)
+		_overlay.draw_circle(light, maxf(PoliceHelicopter.BEAM_RADIUS * zoom, 4.0), Color(PoliceHelicopter.COLOR_BEAM, 0.35))
+		var turned := Transform2D(Time.get_ticks_msec() / 150.0, at)
+		for blade: Vector2 in [Vector2(9, 0), Vector2(0, 9)]:
+			_overlay.draw_line(turned * blade, turned * -blade, Color.BLACK, 4.5, true)
+			_overlay.draw_line(turned * blade, turned * -blade, POLICE_COLOR, 2.5, true)
+		_overlay.draw_circle(at, 4.0, POLICE_COLOR)
+
+
+func _draw_badge(place: Vector3, text: String, color: Color) -> void:
+	var at := to_screen(CityMap.flat(place))
+	_overlay.draw_circle(at, 9.5, Color.BLACK)
+	_overlay.draw_circle(at, 8.0, color)
+	draw_sign(_overlay, at, text, 13, Color.BLACK, false)
 
 
 ## A car with loot in its trunk, so it can be found again.

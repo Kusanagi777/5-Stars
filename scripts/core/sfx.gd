@@ -39,9 +39,12 @@ func _ready() -> void:
 
 
 func stream(sound: StringName) -> AudioStream:
-	if sound == &"siren" or sound == &"alarm":
+	if sound in [&"siren", &"alarm", &"rotor"]:
 		if not _generated.has(sound):
-			_generated[sound] = _make_siren() if sound == &"siren" else _make_alarm()
+			match sound:
+				&"siren": _generated[sound] = _make_siren()
+				&"alarm": _generated[sound] = _make_alarm()
+				_: _generated[sound] = _make_rotor()
 		return _generated[sound]
 	return load(SOUNDS[sound])
 
@@ -106,6 +109,13 @@ func _make_alarm() -> AudioStreamWAV:
 	return _tone(0.5, func(t: float) -> float:
 		var on := fmod(t, 0.5) < 0.3
 		return 0.4 * sin(TAU * 1900.0 * t) * (0.6 + 0.4 * sin(TAU * 28.0 * t)) if on else 0.0)
+
+
+## Helicopter blades: a dull thump eleven times a second over a low drone.
+func _make_rotor() -> AudioStreamWAV:
+	return _tone(4.0 / 11.0, func(t: float) -> float:
+		var beat := fmod(t * 11.0, 1.0)
+		return 0.75 * sin(TAU * 58.0 * beat / 11.0) * exp(-beat * 5.0) + 0.12 * sin(TAU * 88.0 * t))
 
 
 func _tone(seconds: float, wave: Callable) -> AudioStreamWAV:

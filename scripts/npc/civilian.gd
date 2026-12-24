@@ -112,6 +112,12 @@ var _chat_wait := 0.0
 ## each in their own way.
 var is_staff := false
 var nerve := Nerve.COMPLIES
+## A bag snatcher, whom nobody minds seeing stopped. They let go of what
+## they took the first time they are hurt.
+var is_thief := false
+signal loses_grip(at: Vector3)
+## True for someone shouting for help.
+var is_calling_out := false
 ## True while this person is doing nothing because a gun is on them.
 var at_gunpoint := false
 ## For staff with a till: called when they have been held at gunpoint long
@@ -193,9 +199,16 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 		_startle_left = startle_time
 
 
+## True if this much more harm would kill them.
+func would_die_of(amount: float) -> bool:
+	return amount >= health
+
+
 ## Returns true if this killed them. The attacker then calls `die`.
 func take_damage(amount: float) -> bool:
 	health -= amount
+	if is_thief:
+		loses_grip.emit(global_position)
 	_model.flinch()
 	_stagger_left = STAGGER_TIME
 	Sfx.play_at(&"hurt", global_position)
@@ -205,6 +218,8 @@ func take_damage(amount: float) -> bool:
 ## Leaves this person unconscious on the ground as a captive. `kidnap_id`
 ## is the crime witnesses to the attack, or to them being carried, report.
 func knock_out(kidnap_id: int) -> Body:
+	if is_thief:
+		loses_grip.emit(global_position)
 	var body := Body.create_captive(body_color, Heat.new_crime_id(), kidnap_id, model_kind)
 	body.car_key = car_key
 	get_parent().add_child(body)
@@ -583,6 +598,14 @@ func _update_indicator() -> void:
 		State.ALARMED, State.PANIC:
 			_indicator.text = "!"
 			_indicator.modulate = Color(1.0, 0.25, 0.2)
+		State.ROUTINE when is_thief:
+			_indicator.text = "THIEF"
+			_indicator.font_size = 64
+			_indicator.modulate = Color(1.0, 0.5, 0.2)
+		State.ROUTINE when is_calling_out:
+			_indicator.text = "HELP!"
+			_indicator.font_size = 64
+			_indicator.modulate = Color(1.0, 0.85, 0.2)
 		State.ROUTINE when perception.awareness > 0.05 or _startle_left > 0.0:
 			_indicator.text = "?"
 			_indicator.modulate = Color(1.0, 0.85, 0.2)
