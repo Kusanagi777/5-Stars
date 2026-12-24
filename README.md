@@ -137,16 +137,16 @@ Next up is the backlog in the design doc: bigger interiors, verticality, more ve
 
 ## Districts
 
-The city is four blocks on a grid of streets, each a district with its own look and rules. The name of the one you are in shows under your cash.
+The city is four districts, one in each quarter of the map, separated by two wide highways that cross in the middle. Each district is four blocks with streets between them. The name of the one you are in shows under your cash.
 
 | District | What is there | Police and people | Heat from a reported crime |
 | --- | --- | --- | --- |
-| City Centre | Store, hideout, pawn shop, dealer, two houses | Two patrols, four pedestrians | Normal |
-| Maple Row | Five houses, three of them alarmed | One patrol, three pedestrians | 25% more |
-| Industrial Estate | Warehouses, alleys and dumpsters | No patrol, one pedestrian | 15% less |
-| The Slums | Two houses with no alarms, tenements | No patrol, four pedestrians | 30% less |
+| City Centre (north-west) | Store, hideout, pawn shop, dealer, two houses, office towers | Two patrols, busy pavements | Normal |
+| Maple Row (south-west) | Twenty houses, twelve of them alarmed | One patrol | 25% more |
+| Industrial Estate (north-east) | Warehouses, alleys and dumpsters | No patrol, nearly empty | 15% less |
+| The Slums (south-east) | Eight houses with no alarms, tenements | No patrol, busy pavements | 30% less |
 
-Police cars find their way along the streets (`scripts/world/roads.gd`), and roadblocks go up on the streets nearest the player. District data is in `scripts/world/districts.gd`.
+Each district's main block is laid out by hand in `scripts/world/city_block.gd`; its other three blocks are the same plan mirrored. Cars reach 26 m/s on a highway against 18 on a street. Police cars find their way along the grid (`scripts/world/roads.gd`), and roadblocks go up on the roads nearest the player, with enough cars to close a highway. District data is in `scripts/world/districts.gd`.
 
 ## Art and sound
 
@@ -171,4 +171,4 @@ Everything in `assets/` is CC0 (public domain); see `assets/CREDITS.md`. The cha
   `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks),
   `res://tests/save_test.gd` (saving, loading, new game),
   `res://tests/security_test.gd` (cameras, security box, guard) and
-  `res://tests/districts_test.gd` (the four districts, street routes)
+  `res://tests/districts_test.gd` (districts, highways, street routes)

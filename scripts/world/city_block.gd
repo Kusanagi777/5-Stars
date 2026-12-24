@@ -8,8 +8,9 @@ extends Node3D
 
 const BLOCK_HALF := Districts.BLOCK_HALF
 ## The outer edges of the outermost roads.
-const MAP_MIN := Roads.FIRST - Roads.WIDTH / 2
-const MAP_MAX := Roads.LAST + Roads.WIDTH / 2
+const MAP_MIN := Roads.FIRST - Roads.STREET_WIDTH / 2
+const MAP_MAX := Roads.LAST + Roads.STREET_WIDTH / 2
+const COLOR_MEDIAN := Color(0.62, 0.62, 0.6)
 const ROAD_WIDTH := 10.0
 const OUTER_WALK_WIDTH := 4.0
 const FACADE_DEPTH := 14.0
@@ -21,6 +22,8 @@ const COLOR_SIDEWALK := Color(0.55, 0.55, 0.53)
 ## Turn that lines a straight road tile up with each pair of streets.
 const ROAD_YAW_EAST_WEST := PI / 2
 const ROAD_YAW_NORTH_SOUTH := 0.0
+## Length of one road tile along the road.
+const ROAD_TILE := 10.0
 const COLOR_DUMPSTER := Color(0.15, 0.35, 0.2)
 const COLOR_FENCE_COUNTER := Color(0.3, 0.22, 0.1)
 const COLOR_DEALER_HATCH := Color(0.25, 0.12, 0.3)
@@ -35,15 +38,15 @@ const PARKED_CARS: Array[Dictionary] = [
 	{"at": Vector2(-31.3, -6), "yaw": 0.0, "color": Color(0.15, 0.3, 0.6), "owner": true},
 	{"at": Vector2(31.3, 14), "yaw": PI, "color": Color(0.2, 0.2, 0.22), "owner": false},
 	# Maple Row.
-	{"at": Vector2(18, 38.7), "yaw": PI / 2, "color": Color(0.3, 0.5, 0.3), "owner": true},
-	{"at": Vector2(-31.3, 62), "yaw": 0.0, "color": Color(0.8, 0.8, 0.85), "owner": false},
-	{"at": Vector2(-12, 101.3), "yaw": -PI / 2, "color": Color(0.6, 0.2, 0.2), "owner": true},
+	{"at": Vector2(18, 52.7), "yaw": PI / 2, "color": Color(0.3, 0.5, 0.3), "owner": true},
+	{"at": Vector2(-31.3, 76), "yaw": 0.0, "color": Color(0.8, 0.8, 0.85), "owner": false},
+	{"at": Vector2(-12, 115.3), "yaw": -PI / 2, "color": Color(0.6, 0.2, 0.2), "owner": true},
 	# Industrial Estate.
-	{"at": Vector2(64, -31.3), "yaw": -PI / 2, "color": Color(0.3, 0.3, 0.3), "owner": false},
-	{"at": Vector2(101.3, 8), "yaw": PI, "color": Color(0.7, 0.6, 0.2), "owner": false},
+	{"at": Vector2(78, -31.3), "yaw": -PI / 2, "color": Color(0.3, 0.3, 0.3), "owner": false},
+	{"at": Vector2(115.3, 8), "yaw": PI, "color": Color(0.7, 0.6, 0.2), "owner": false},
 	# The Slums.
-	{"at": Vector2(58, 101.3), "yaw": -PI / 2, "color": Color(0.4, 0.3, 0.25), "owner": false},
-	{"at": Vector2(101.3, 76), "yaw": PI, "color": Color(0.25, 0.3, 0.4), "owner": true},
+	{"at": Vector2(72, 115.3), "yaw": -PI / 2, "color": Color(0.4, 0.3, 0.25), "owner": false},
+	{"at": Vector2(115.3, 90), "yaw": PI, "color": Color(0.25, 0.3, 0.4), "owner": true},
 ]
 ## Seconds between checks that replace cars that have been sold.
 const CAR_REPLACE_TIME := 120.0
@@ -120,23 +123,36 @@ const SLUM_BUILDINGS: Array[Dictionary] = [
 	{"name": "TenementSouth", "rect": Rect2(-27, 9, 18, 18), "height": 10.0, "color": Color(0.42, 0.38, 0.34)},
 	{"name": "Shacks", "rect": Rect2(-5, 7, 16, 20), "height": 4.0, "color": Color(0.46, 0.42, 0.36)},
 ]
-const DISTRICT_BUILDINGS := {
-	"City Centre": BUILDINGS, "Industrial Estate": INDUSTRIAL_BUILDINGS,
-	"Maple Row": RESIDENTIAL_BUILDINGS, "The Slums": SLUM_BUILDINGS,
+## The other blocks of the City Centre: towers round a pair of alleys.
+const DOWNTOWN_BUILDINGS: Array[Dictionary] = [
+	{"name": "TowerNorthWest", "rect": Rect2(-27, -27, 25, 25), "height": 22.0, "color": Color(0.5, 0.52, 0.58)},
+	{"name": "TowerNorthEast", "rect": Rect2(2, -27, 25, 12), "height": 16.0, "color": Color(0.55, 0.5, 0.45)},
+	{"name": "ShopsEast", "rect": Rect2(2, -13, 25, 11), "height": 6.0, "color": Color(0.6, 0.55, 0.45)},
+	{"name": "TowerSouthWest", "rect": Rect2(-27, 2, 12, 25), "height": 14.0, "color": Color(0.45, 0.5, 0.55)},
+	{"name": "FlatsSouth", "rect": Rect2(-13, 2, 11, 25), "height": 10.0, "color": Color(0.58, 0.52, 0.48)},
+	{"name": "TowerSouthEast", "rect": Rect2(2, 2, 25, 25), "height": 26.0, "color": Color(0.42, 0.48, 0.56)},
+]
+## What each district's blocks are built from: `home` for its main block
+## and `plan` for the other three, which are mirrored so no two match.
+const DISTRICT_PLANS := {
+	"City Centre": {"home": BUILDINGS, "plan": DOWNTOWN_BUILDINGS},
+	"Industrial Estate": {"home": INDUSTRIAL_BUILDINGS, "plan": INDUSTRIAL_BUILDINGS},
+	"Maple Row": {"home": RESIDENTIAL_BUILDINGS, "plan": RESIDENTIAL_BUILDINGS},
+	"The Slums": {"home": SLUM_BUILDINGS, "plan": SLUM_BUILDINGS},
 }
-## Dumpsters outside the centre: (x, z) in the world, and 1 in the third
-## place if the long side runs north-south.
-const DISTRICT_DUMPSTERS: Array[Vector3] = [
-	Vector3(70, -3.5, 0), Vector3(63, 10, 1), Vector3(82, 15.5, 0), Vector3(96, 16, 0),
-	Vector3(-11, 74, 1), Vector3(11, 66, 1),
-	Vector3(56, 63, 1), Vector3(84, 59.5, 0), Vector3(63, 76, 1), Vector3(84, 88, 1),
-]
+## Dumpsters in each district's blocks, measured from the middle of the
+## block: (x, z), and 1 in the third place if the long side runs north-south.
+const DISTRICT_DUMPSTERS := {
+	"City Centre": [
+		Vector3(1.2, 18, 1), Vector3(-1.2, 8, 1), Vector3(1.2, -10, 1), Vector3(-1.2, -21, 1),
+		Vector3(-20, 1.2, 0), Vector3(-8, -1.2, 0), Vector3(10, 1.2, 0), Vector3(22, -1.2, 0),
+	],
+	"Industrial Estate": [Vector3(0, -3.5, 0), Vector3(-7, 10, 1), Vector3(12, 15.5, 0), Vector3(26, 16, 0)],
+	"Maple Row": [Vector3(-11, 4, 1), Vector3(11, -4, 1)],
+	"The Slums": [Vector3(-14, -7, 1), Vector3(14, -10.5, 0), Vector3(-7, 6, 1), Vector3(14, 18, 1)],
+}
+const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south": "north"}
 
-## Cover in the alleys: (x, z) of each dumpster.
-const DUMPSTERS: Array[Vector2] = [
-	Vector2(1.2, 18), Vector2(-1.2, 8), Vector2(1.2, -10), Vector2(-1.2, -21),
-	Vector2(-20, 1.2), Vector2(-8, -1.2), Vector2(10, 1.2), Vector2(22, -1.2),
-]
 
 func _ready() -> void:
 	_build_ground()
@@ -160,8 +176,7 @@ func _build_ground() -> void:
 	var high := MAP_MAX + OUTER_WALK_WIDTH + FACADE_DEPTH
 	var middle := (low + high) / 2
 	_add_box("Road", Vector3(middle, -0.5, middle), Vector3(high - low, 1, high - low), COLOR_ASPHALT)
-	for district in Districts.ALL:
-		var origin: Vector2 = district["origin"]
+	for origin in Districts.blocks():
 		_add_box("BlockSidewalk", Vector3(origin.x, KERB_HEIGHT / 2, origin.y),
 			Vector3(BLOCK_HALF * 2, KERB_HEIGHT, BLOCK_HALF * 2), COLOR_SIDEWALK)
 
@@ -177,21 +192,35 @@ func _build_ground() -> void:
 	_build_street_furniture()
 
 
-## Lays road tiles over the street grid. The asphalt box underneath still
-## does the colliding.
+## Lays road tiles over the street grid, stretched wide for the highways.
+## The asphalt box underneath still does the colliding.
 func _build_road() -> void:
-	var tile := Vector3(ROAD_WIDTH, 0.02, ROAD_WIDTH)
-	var tiles := int(BLOCK_HALF * 2 / ROAD_WIDTH)
+	var tiles := int(BLOCK_HALF * 2 / ROAD_TILE)
 	for line in Roads.LINES:
-		for block: float in [0.0, Districts.PITCH]:
+		var width := Roads.width(line)
+		for block in Roads.BLOCKS:
 			for i in tiles:
-				var along := block - BLOCK_HALF + ROAD_WIDTH * (i + 0.5)
+				var along := block - BLOCK_HALF + ROAD_TILE * (i + 0.5)
 				var crossing := i == 0 or i == tiles - 1
 				var model := "road_straight_crossing" if crossing else "road_straight"
-				_add_model(model, Vector3(along, 0.011, line), tile, ROAD_YAW_EAST_WEST)
-				_add_model(model, Vector3(line, 0.011, along), tile, ROAD_YAW_NORTH_SOUTH)
-	for junction in Roads.junctions():
-		_add_model("road_junction", junction + Vector3.UP * 0.011, tile, 0.0)
+				_add_model(model, Vector3(along, 0.011, line), Vector3(ROAD_TILE, 0.02, width), ROAD_YAW_EAST_WEST)
+				_add_model(model, Vector3(line, 0.011, along), Vector3(width, 0.02, ROAD_TILE), ROAD_YAW_NORTH_SOUTH)
+			if width > Roads.STREET_WIDTH:
+				_build_median(block, line)
+		for cross in Roads.LINES:
+			_add_model("road_junction", Vector3(line, 0.011, cross),
+				Vector3(width, 0.02, Roads.width(cross)), 0.0)
+
+
+## A raised strip with lamps down the middle of both highways, beside the
+## block at `block` along them. It is low enough to walk and drive over.
+func _build_median(block: float, line: float) -> void:
+	var length := BLOCK_HALF * 2 - 8.0
+	_add_box("Median", Vector3(block, KERB_HEIGHT / 2, line), Vector3(length, KERB_HEIGHT, 1.2), COLOR_MEDIAN)
+	_add_box("Median", Vector3(line, KERB_HEIGHT / 2, block), Vector3(1.2, KERB_HEIGHT, length), COLOR_MEDIAN)
+	for offset: float in [-18.0, 0.0, 18.0]:
+		_add_model("streetlight", Vector3(block + offset, KERB_HEIGHT + 3.0, line), Vector3(0.4, 6.0, 1.7), PI / 2)
+		_add_model("streetlight", Vector3(line, KERB_HEIGHT + 3.0, block + offset), Vector3(1.7, 6.0, 0.4), 0.0)
 
 
 ## Street lights, hydrants, benches and bins along the outer pavements.
@@ -236,10 +265,39 @@ func _street_side(centre: Vector2) -> String:
 
 
 func _build_buildings() -> void:
-	for district in Districts.ALL:
-		var origin: Vector2 = district["origin"]
-		for building: Dictionary in DISTRICT_BUILDINGS[district["name"]]:
-			_build_building(building, origin, district["tint"])
+	for origin in Districts.blocks():
+		var district := Districts.at(Vector3(origin.x, 0, origin.y))
+		var plans: Dictionary = DISTRICT_PLANS[district["name"]]
+		var home: Vector2 = district["home"]
+		if origin == home:
+			for building: Dictionary in plans["home"]:
+				_build_building(building, origin, district["tint"])
+			continue
+		# The other blocks are the district's plan, flipped so that each
+		# one is different.
+		var flip_x := not is_equal_approx(origin.x, home.x)
+		var flip_z := not is_equal_approx(origin.y, home.y)
+		for building: Dictionary in plans["plan"]:
+			_build_building(_mirrored(building, flip_x, flip_z), origin, district["tint"])
+
+
+## A copy of a building flipped east-west, north-south or both within its
+## block, with a name of its own.
+func _mirrored(building: Dictionary, flip_x: bool, flip_z: bool) -> Dictionary:
+	var copy := building.duplicate()
+	var rect: Rect2 = building["rect"]
+	if flip_x:
+		rect.position.x = -rect.position.x - rect.size.x
+	if flip_z:
+		rect.position.y = -rect.position.y - rect.size.y
+	copy["rect"] = rect
+	for key: String in ["sign_side", "door_side"]:
+		if copy.has(key):
+			var side: String = copy[key]
+			var flips := flip_x if side == "east" or side == "west" else flip_z
+			copy[key] = MIRRORED_SIDE[side] if flips else side
+	copy["name"] = "%s%s%s" % [building["name"], "East" if flip_x else "", "South" if flip_z else ""]
+	return copy
 
 
 func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void:
@@ -333,27 +391,33 @@ func _add_hideout_zone(centre: Vector2, footprint: Vector2) -> void:
 
 
 func _spawn_pedestrians() -> void:
-	for district in Districts.ALL:
-		for index: int in district["pedestrians"]:
-			_spawn_pedestrian(district, index)
+	for origin in Districts.blocks():
+		for index in _pedestrians_wanted(origin):
+			_spawn_pedestrian(origin, index)
 	var arrivals := Timer.new()
 	arrivals.wait_time = PEDESTRIAN_REPLACE_TIME
 	arrivals.autostart = true
 	arrivals.timeout.connect(func() -> void:
-		for district in Districts.ALL:
-			var group := _pedestrian_group(district)
-			if get_tree().get_nodes_in_group(group).size() < district["pedestrians"]:
-				_spawn_pedestrian(district, randi() % 4))
+		for origin in Districts.blocks():
+			if get_tree().get_nodes_in_group(_pedestrian_group(origin)).size() < _pedestrians_wanted(origin):
+				_spawn_pedestrian(origin, randi() % 4))
 	add_child(arrivals)
 
 
-func _pedestrian_group(district: Dictionary) -> StringName:
-	return StringName("pedestrians_" + district["name"])
+## How many people walk round the block at `origin`: the district's full
+## number on its main block and half that on the others.
+func _pedestrians_wanted(origin: Vector2) -> int:
+	var district := Districts.at(Vector3(origin.x, 0, origin.y))
+	var count: int = district["pedestrians"]
+	return count if origin == district["home"] else maxi(count / 2, 1)
+
+
+func _pedestrian_group(origin: Vector2) -> StringName:
+	return StringName("pedestrians_%d_%d" % [int(origin.x), int(origin.y)])
 
 
 ## A pedestrian who laps the pavement round the edge of their own block.
-func _spawn_pedestrian(district: Dictionary, index: int) -> void:
-	var origin: Vector2 = district["origin"]
+func _spawn_pedestrian(origin: Vector2, index: int) -> void:
 	var lap := BLOCK_HALF - 1.5
 	var route := PackedVector3Array()
 	for corner: Vector2 in [Vector2(-lap, lap), Vector2(lap, lap), Vector2(lap, -lap), Vector2(-lap, -lap)]:
@@ -367,7 +431,7 @@ func _spawn_pedestrian(district: Dictionary, index: int) -> void:
 	pedestrian.waypoints = route.slice(start + 1) + route.slice(0, start + 1)
 	pedestrian.position = route[start]
 	pedestrian.add_to_group(&"pedestrians")
-	pedestrian.add_to_group(_pedestrian_group(district))
+	pedestrian.add_to_group(_pedestrian_group(origin))
 	add_child(pedestrian, true)
 
 
@@ -436,7 +500,7 @@ func _park_car(index: int) -> void:
 		owner_civilian.body_color = (spot["color"] as Color).lightened(0.3)
 		owner_civilian.wait_time = 10.0
 		# The pavement is on the side of the car nearest the middle of its block.
-		var origin: Vector2 = Districts.at(Vector3(at.x, 0, at.y))["origin"]
+		var origin := Districts.block_at(Vector3(at.x, 0, at.y))
 		var from_origin := at - origin
 		var east_west_road := absf(from_origin.y) > absf(from_origin.x)
 		var inward := Vector3(0, 0, -signf(from_origin.y)) if east_west_road else Vector3(-signf(from_origin.x), 0, 0)
@@ -449,11 +513,14 @@ func _park_car(index: int) -> void:
 
 
 func _build_dumpsters() -> void:
-	for spot in DUMPSTERS:
-		# Long side runs along whichever alley the dumpster sits in.
-		_add_dumpster(spot, absf(spot.x) < absf(spot.y))
-	for spot in DISTRICT_DUMPSTERS:
-		_add_dumpster(Vector2(spot.x, spot.y), spot.z > 0.0)
+	for origin in Districts.blocks():
+		var district := Districts.at(Vector3(origin.x, 0, origin.y))
+		var home: Vector2 = district["home"]
+		# Mirrored blocks get their dumpsters mirrored with them.
+		var flip := Vector2(1.0 if is_equal_approx(origin.x, home.x) else -1.0,
+			1.0 if is_equal_approx(origin.y, home.y) else -1.0)
+		for spot: Vector3 in DISTRICT_DUMPSTERS[district["name"]]:
+			_add_dumpster(origin + Vector2(spot.x, spot.y) * flip, spot.z > 0.0)
 
 
 func _add_dumpster(spot: Vector2, north_south: bool) -> void:
@@ -530,25 +597,18 @@ func _bake_navigation() -> void:
 func _spawn_police() -> void:
 	var dispatch := PoliceDispatch.new()
 	dispatch.name = "PoliceDispatch"
-	# Two patrols lap the pavement across the road from the centre, one
-	# each way. Districts with a patrol of their own get a lap of theirs.
-	var lap := BLOCK_HALF + ROAD_WIDTH + OUTER_WALK_WIDTH / 2
-	var beat := PackedVector3Array([
-		Vector3(-lap, KERB_HEIGHT, lap), Vector3(lap, KERB_HEIGHT, lap),
-		Vector3(lap, KERB_HEIGHT, -lap), Vector3(-lap, KERB_HEIGHT, -lap),
-	])
-	var reverse_beat := PackedVector3Array([beat[2], beat[1], beat[0], beat[3]])
-	dispatch.patrol_routes = [beat, reverse_beat]
-	var inner := BLOCK_HALF - 2.5
+	# Patrols lap the pavement of their district's main block.
+	var lap := BLOCK_HALF - 2.0
 	for district in Districts.ALL:
-		var origin: Vector2 = district["origin"]
-		if origin != Vector2.ZERO and district["patrols"] > 0:
-			dispatch.patrol_routes.append(PackedVector3Array([
-				Vector3(origin.x - inner, KERB_HEIGHT, origin.y - inner),
-				Vector3(origin.x + inner, KERB_HEIGHT, origin.y - inner),
-				Vector3(origin.x + inner, KERB_HEIGHT, origin.y + inner),
-				Vector3(origin.x - inner, KERB_HEIGHT, origin.y + inner),
-			]))
+		var home: Vector2 = district["home"]
+		var beat := PackedVector3Array([
+			Vector3(home.x - lap, KERB_HEIGHT, home.y + lap), Vector3(home.x + lap, KERB_HEIGHT, home.y + lap),
+			Vector3(home.x + lap, KERB_HEIGHT, home.y - lap), Vector3(home.x - lap, KERB_HEIGHT, home.y - lap),
+		])
+		for index: int in district["patrols"]:
+			# A second patrol on the same block walks the other way round.
+			var route := beat if index % 2 == 0 else PackedVector3Array([beat[2], beat[1], beat[0], beat[3]])
+			dispatch.patrol_routes.append(route)
 	# Reinforcements arrive at the junctions of the street grid.
 	dispatch.spawn_points = Roads.junctions()
 	dispatch.respawn_point = _hideout_spawn

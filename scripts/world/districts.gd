@@ -1,39 +1,59 @@
 class_name Districts
-## The four districts of the city, one per block. Each has its own look,
-## its own number of people and police, and its own feeling about calling
-## the police: `heat` scales the heat of every crime reported there.
+## The four districts of the city, one in each quarter of the map, split
+## by the two highways. Each is four blocks, with its own look, its own
+## number of people and police, and its own feeling about calling the
+## police: `heat` scales the heat of every crime reported there.
+##
+## `home` is the middle of the district's main block, which is laid out by
+## hand. Its other three blocks are built from the same plan, mirrored.
 
 const BLOCK_HALF := 30.0
-## Distance between the centres of neighbouring blocks.
-const PITCH := 70.0
 
 const CENTRE := {
-	"name": "City Centre", "origin": Vector2(0, 0), "heat": 1.0, "tint": Color.WHITE,
+	"name": "City Centre", "home": Vector2(0, 0), "heat": 1.0, "tint": Color.WHITE,
 	"pedestrians": 4, "patrols": 2,
 }
 const INDUSTRIAL := {
-	"name": "Industrial Estate", "origin": Vector2(PITCH, 0), "heat": 0.85, "tint": Color(0.62, 0.64, 0.68),
+	"name": "Industrial Estate", "home": Vector2(84, 0), "heat": 0.85, "tint": Color(0.62, 0.64, 0.68),
 	"pedestrians": 1, "patrols": 0,
 }
 const RESIDENTIAL := {
-	"name": "Maple Row", "origin": Vector2(0, PITCH), "heat": 1.25, "tint": Color(1.0, 0.95, 0.85),
+	"name": "Maple Row", "home": Vector2(0, 84), "heat": 1.25, "tint": Color(1.0, 0.95, 0.85),
 	"pedestrians": 3, "patrols": 1,
 }
 const SLUMS := {
-	"name": "The Slums", "origin": Vector2(PITCH, PITCH), "heat": 0.7, "tint": Color(0.6, 0.52, 0.45),
+	"name": "The Slums", "home": Vector2(84, 84), "heat": 0.7, "tint": Color(0.6, 0.52, 0.45),
 	"pedestrians": 4, "patrols": 0,
 }
 const ALL: Array[Dictionary] = [CENTRE, INDUSTRIAL, RESIDENTIAL, SLUMS]
 
 
-## The district a point in the world is in. Roads belong to the nearest block.
+## The district a point in the world is in: the highways are the borders.
 static func at(point: Vector3) -> Dictionary:
-	var best := CENTRE
-	var best_distance := INF
-	for district in ALL:
-		var origin: Vector2 = district["origin"]
-		var distance := maxf(absf(point.x - origin.x), absf(point.z - origin.y))
-		if distance < best_distance:
-			best = district
-			best_distance = distance
+	var east := point.x > Roads.HIGHWAY
+	var south := point.z > Roads.HIGHWAY
+	if east:
+		return SLUMS if south else INDUSTRIAL
+	return RESIDENTIAL if south else CENTRE
+
+
+## The middle of the block nearest a point in the world.
+static func block_at(point: Vector3) -> Vector2:
+	return Vector2(_nearest_block(point.x), _nearest_block(point.z))
+
+
+## The middle of every block in the city.
+static func blocks() -> Array[Vector2]:
+	var found: Array[Vector2] = []
+	for x in Roads.BLOCKS:
+		for z in Roads.BLOCKS:
+			found.append(Vector2(x, z))
+	return found
+
+
+static func _nearest_block(value: float) -> float:
+	var best := Roads.BLOCKS[0]
+	for block in Roads.BLOCKS:
+		if absf(value - block) < absf(value - best):
+			best = block
 	return best

@@ -56,15 +56,15 @@ func _run() -> void:
 
 	# --- The street grid finds its way between districts. ---
 	var roads: Script = load("res://scripts/world/roads.gd")
-	var way: PackedVector3Array = roads.route(Vector3(0, 0, 33), Vector3(104, 0, 70))
+	var way: PackedVector3Array = roads.route(Vector3(0, 0, 40), Vector3(118, 0, 84))
 	var on_roads := true
 	for index in range(1, way.size()):
 		# Every leg runs along one road: straight north-south or east-west.
 		var leg := way[index] - way[index - 1]
 		on_roads = on_roads and (is_zero_approx(leg.x) or is_zero_approx(leg.z))
-	_check(on_roads and way[way.size() - 1].distance_to(Vector3(105, 0, 70)) < 0.1,
+	_check(on_roads and way[way.size() - 1].distance_to(Vector3(119, 0, 84)) < 0.1,
 		"a route across the city keeps to the roads (%d points)" % way.size())
-	_check(is_equal_approx(roads.distance(Vector3(0, 0, 35), Vector3(105, 0, 70)), 140.0),
+	_check(is_equal_approx(roads.distance(Vector3(0, 0, 42), Vector3(119, 0, 84)), 161.0),
 		"and is as long as the streets it follows")
 
 	# --- Four stars: armed response and a roadblock. ---
@@ -83,8 +83,10 @@ func _run() -> void:
 	for police_car in get_nodes_in_group("police_cars"):
 		if police_car.is_roadblock:
 			blocking.append(police_car)
-	_check(blocking.size() == 2, "a roadblock of two cars goes up")
-	var block_centre: Vector3 = (blocking[0].global_position + blocking[1].global_position) / 2
+	_check(blocking.size() >= 2, "a roadblock of %d cars goes up" % blocking.size())
+	var block_centre := Vector3.ZERO
+	for part in blocking:
+		block_centre += part.global_position / blocking.size()
 	var from_player := block_centre.distance_to(scene)
 	_check(from_player > 30.0 and from_player < 80.0,
 		"it is on a nearby street, not the one the player is on (%.0f m away)" % from_player)
@@ -131,7 +133,7 @@ func _run() -> void:
 		police_car.set_physics_process(false)
 		if police_car.is_roadblock:
 			blocks += 1
-	_check(heat.stars == 5 and blocks == 4, "five stars adds a second roadblock (%d cars blocking)" % blocks)
+	_check(heat.stars == 5 and blocks > blocking.size(), "five stars adds a second roadblock (%d cars blocking)" % blocks)
 
 	# --- Being caught clears the road. ---
 	dispatch.bust()

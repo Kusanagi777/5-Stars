@@ -31,7 +31,7 @@ func _run() -> void:
 	_player = _main.get_node("Player")
 	var house: Node3D = _main.get_node("CityBlock/HouseWest")
 	var alarmed: Node3D = _main.get_node("CityBlock/HouseNorthWest")
-	_check(get_nodes_in_group("houses").size() == 9, "there are nine houses to burgle")
+	_check(get_nodes_in_group("houses").size() == 30, "there are thirty houses to burgle")
 	_check(is_instance_valid(house.resident) and is_instance_valid(alarmed.resident), "each house has a resident")
 	for civilian in get_nodes_in_group("civilians"):
 		civilian.free()

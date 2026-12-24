@@ -25,6 +25,7 @@ const TOP_UP_INTERVAL := 10.0
 ## Police do not arrive, or block the road, closer to the player than this.
 const ARRIVAL_MIN_DISTANCE := 60.0
 const ROADBLOCK_MIN_DISTANCE := 30.0
+const ROADBLOCK_CAR_SPACING := 4.6
 
 var patrol_routes: Array[PackedVector3Array] = []
 var spawn_points := PackedVector3Array()
@@ -181,11 +182,14 @@ func _set_up_roadblocks() -> void:
 		var along: Vector3 = stretches[index]["along"]
 		var across := Vector3(along.z, 0, -along.x)
 		var parts: Array[Node] = []
-		for offset: float in [-2.3, 2.3]:
+		# Enough cars, nose to tail, to close the road from kerb to kerb.
+		var width: float = stretches[index]["width"]
+		var cars := maxi(roundi(width / ROADBLOCK_CAR_SPACING), 2)
+		for slot in cars:
+			var offset := (slot - (cars - 1) / 2.0) * ROADBLOCK_CAR_SPACING
 			var car := PoliceCar.create_police(self)
 			car.is_roadblock = true
 			car.position = centre + across * offset
-			# Nose to tail across the road.
 			car.rotation.y = atan2(-across.x, -across.z)
 			add_child(car, true)
 			parts.append(car)
