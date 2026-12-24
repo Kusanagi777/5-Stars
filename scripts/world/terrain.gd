@@ -121,6 +121,19 @@ func _physics_process(_delta: float) -> void:
 		_build_chunk(_queue.pop_front())
 
 
+## Every building front (see Buildings) within a distance of a point.
+func fronts_near(point: Vector3, distance: float) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for body: Node in _chunks.values():
+		var buildings := body.get_node_or_null(^"Buildings")
+		if buildings == null:
+			continue
+		for front: Dictionary in buildings.get_meta(&"fronts"):
+			if front.door.distance_to(point) < distance:
+				found.append(front)
+	return found
+
+
 ## Makes sure the ground exists around a point right now. Call after moving
 ## something a long way in one step.
 func build_around(point: Vector3) -> void:
