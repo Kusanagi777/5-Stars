@@ -12,6 +12,9 @@ sky_material = SubResource("ProceduralSkyMaterial_sky")
 [sub_resource type="Environment" id="Environment_day"]
 background_mode = 2
 sky = SubResource("Sky_sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.62, 0.68, 0.8, 1)
+ambient_light_energy = 0.7
 tonemap_mode = 2
 
 [node name="CityBlock" type="Node3D"]
@@ -22,4 +25,5 @@ environment = SubResource("Environment_day")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.8660254, -0.35355338, 0.35355338, 0, 0.70710677, 0.70710677, -0.5, -0.61237246, 0.61237246, 0, 20, 0)
+light_energy = 0.85
 shadow_enabled = true

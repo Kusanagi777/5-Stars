@@ -16,6 +16,12 @@ const HEADSHOT_DAMAGE := 2.5
 const WHEEL_TIME_SCALE := 0.25
 ## How far the mouse must move from the middle of the wheel to pick.
 const WHEEL_MOUSE_REACH := 40.0
+## Punches: reach, how far off straight ahead still counts, the step in
+## towards the target, and how hard the blow pushes them back.
+const MELEE_REACH := 2.3
+const MELEE_ANGLE := deg_to_rad(70.0)
+const MELEE_LUNGE := 3.0
+const MELEE_KNOCKBACK := 2.2
 const COLOR_BLOOD := Color(0.6, 0.05, 0.05)
 const COLOR_DUST := Color(0.7, 0.7, 0.68)
 
@@ -187,6 +193,22 @@ func _show_impact(at: Vector3, normal: Vector3, on_person: bool) -> void:
 	get_tree().create_timer(0.8).timeout.connect(puff.queue_free)
 
 
+## The nearest person within arm's reach and roughly in front.
+func _melee_target() -> Node3D:
+	var facing := _player.facing
+	var best: Node3D
+	var best_distance := MELEE_REACH
+	for target: Node3D in get_tree().get_nodes_in_group(&"witnesses"):
+		var to_target := target.global_position - _player.global_position
+		if absf(to_target.y) > 1.0:
+			continue
+		to_target.y = 0.0
+		if to_target.length() < best_distance and facing.angle_to(to_target) < MELEE_ANGLE:
+			best = target
+			best_distance = to_target.length()
+	return best
+
+
 ## Draws an equipped weapon, or holsters with &"".
 func draw(id: StringName) -> void:
 	if (id == &"" or Loadout.is_equipped(id)) and id != drawn:
@@ -260,6 +282,17 @@ func attack() -> bool:
 	var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK, ignored)
 	var hit := space.intersect_ray(query)
 	var victim := hit.get("collider") as Node
+	var melee_target: Node3D
+	if not is_armed and _player.vehicle == null:
+		# A punch finds the nearest person in front: turn to them, step in.
+		melee_target = _melee_target()
+		if melee_target != null:
+			var to_target := melee_target.global_position - _player.global_position
+			to_target.y = 0.0
+			_player.face(to_target)
+			_player.velocity += to_target.normalized() * MELEE_LUNGE
+			if victim == null or not victim.has_method(&"take_damage"):
+				victim = melee_target
 	if not hit.is_empty() and is_armed:
 		_show_impact(hit["position"], hit["normal"], victim is Civilian or victim is Officer)
 	if is_armed:
@@ -287,9 +320,13 @@ func attack() -> bool:
 		if noise > 0.0:
 			_commit(&"shots_fired")
 	elif victim != null and victim.has_method(&"take_damage"):
+		if not is_armed and victim.has_method(&"shove"):
+			var push := (victim as Node3D).global_position - _player.global_position
+			push.y = 0.0
+			victim.shove(push.normalized() * MELEE_KNOCKBACK)
 		var headshot: bool = (
 			is_armed and (victim is Civilian or victim is Officer)
-			and hit["position"].y - (victim as Node3D).global_position.y > HEAD_HEIGHT
+			and not hit.is_empty() and hit["position"].y - (victim as Node3D).global_position.y > HEAD_HEIGHT
 		)
 		resolve_hit(victim, stats["damage"] * (HEADSHOT_DAMAGE if headshot else 1.0), headshot)
 	elif is_armed and noise > 0.0:

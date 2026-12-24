@@ -213,6 +213,13 @@ Tuned with Grand Theft Auto as the reference: a character with weight, and guns 
 - **Reactions.** Anyone who is hit staggers and stops moving and shooting for 0.4 seconds. A shot above shoulder height is a headshot and does two and a half times the damage. Shots throw a puff of blood from people and dust from everything else.
 - **Chase camera.** At the wheel, a view left alone for a second settles low behind the car.
 
+## People and police
+
+- **Movement.** Bystanders and officers build up speed and slow down instead of snapping between them. Officers on the beat walk at a measured pace.
+- **Idle life.** Two pedestrians who pass within a couple of metres sometimes stop and talk for seven seconds. Someone phoning the police gestures as they talk. Someone who freezes cowers.
+- **Punches.** A punch turns the player to the nearest person within 2.3 metres in front, steps in, and knocks them back.
+- **Arrests.** An officer making an arrest reaches for the player. Being caught or shot down cuts to black with the verdict for two seconds.
+- **Look.** Shaded streets are lit by the sky instead of going black. Store camera cones stop at walls. Crouching no longer squashes the figure. The camera keeps further off walls. Control hints sit small along the bottom. Bystanders' alert marks no longer show through walls.
 ## The land: central Chongqing
 
 The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. This first step is the land itself.
