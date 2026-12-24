@@ -267,7 +267,7 @@ func _physics_process(delta: float) -> void:
 	if not move.is_zero_approx():
 		rotation.y = lerp_angle(rotation.y, atan2(-move.x, -move.z), 10.0 * delta)
 	move_and_slide()
-	_model.hold_gun(is_shooting or is_reloading)
+	_model.hold_gun(is_shooting or is_reloading, &"rifle" if is_armed_response else &"pistol")
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta, is_shooting)
 	_update_indicator()
 

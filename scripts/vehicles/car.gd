@@ -278,6 +278,7 @@ func _on_door_used(player: Player) -> void:
 		player.enter_vehicle(self)
 	elif Wallet.has_key(key_id):
 		is_locked = false
+		Sfx.play_at(&"keys", global_position)
 	elif not is_locked:
 		is_started = true
 	else:

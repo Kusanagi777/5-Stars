@@ -1,14 +1,22 @@
 # Asset credits
 
-Everything in this folder is licensed CC0 1.0 (public domain). Credit is not required, but here it is.
-
-| Folder | What | Source |
-| --- | --- | --- |
-| `city/` | Buildings, roads, cars and street props | KayKit City Builder Bits 1.0 by Kay Lousberg, https://github.com/KayKit-Game-Assets/KayKit-City-Builder-Bits-1.0 |
-| `characters/` | Animated characters | KayKit Adventurers Character Pack 1.0 by Kay Lousberg, https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
-| `weapons/` | Hand gun model | Kenney Starter Kit FPS, https://github.com/KenneyNL/Starter-Kit-FPS |
-| `sounds/` | Gunshots, footsteps, reload, hurt, jump, click | Kenney Starter Kit FPS |
-| `sounds/` | Engine, skid, crash | Kenney Starter Kit Racing, https://github.com/KenneyNL/Starter-Kit-Racing |
-| `sounds/` | Cash, smash | Kenney Starter Kit 3D Platformer, https://github.com/KenneyNL/Starter-Kit-3D-Platformer |
+| Folder | What | Source | Licence |
+| --- | --- | --- | --- |
+| `people/` | Character bodies and hair | Universal Base Characters (Standard) by Quaternius, https://quaternius.com | CC0 1.0 |
+| `people/animations.glb` | Character animations | Universal Animation Library (Standard) by Quaternius | CC0 1.0 |
+| `downtown/` | Building walls, windows, cornices, roofs | Downtown City MegaKit (Standard) by Quaternius | CC0 1.0 |
+| `weapons/` | Gun models | Asimov Weapon Pack, supplied by Jacob | Not stated in the pack. Check before publishing. |
+| `sounds/*.wav` | Punch, coins, weapon handling, muffled shot, keys, lock, door break | "400 Sounds Pack" and "96 Extra SFX", supplied by Jacob | Not stated in the packs. Check before publishing. |
+| `city/` | Roads, cars and street props | KayKit City Builder Bits 1.0 by Kay Lousberg, https://github.com/KayKit-Game-Assets/KayKit-City-Builder-Bits-1.0 | CC0 1.0 |
+| `sounds/*.ogg` | Gunshots, footsteps, hurt, jump, click | Kenney Starter Kit FPS, https://github.com/KenneyNL/Starter-Kit-FPS | CC0 1.0 |
+| `sounds/*.ogg` | Engine, crash | Kenney Starter Kit Racing, https://github.com/KenneyNL/Starter-Kit-Racing | CC0 1.0 |
+| `sounds/*.ogg` | Smash | Kenney Starter Kit 3D Platformer, https://github.com/KenneyNL/Starter-Kit-3D-Platformer | CC0 1.0 |
 
 The police siren and the burglar alarm are generated in `scripts/core/sfx.gd`.
+
+To keep the repository small, only the pieces the game uses are here, with
+textures shrunk to 1024 pixels and normal and roughness maps left out. The
+full packs are in the `From Jacob` folder, which is not committed.
+
+- `tools/make_clothes_masks.py` builds the masks that paint clothes onto the bodies.
+- `tools/extract_weapons.gd` cuts single guns out of the weapon pack.

@@ -251,8 +251,8 @@ func _physics_process(delta: float) -> void:
 ## Keeps the animation and the footsteps in step with how the player moves.
 func _update_figure(delta: float) -> void:
 	var ground_speed := Vector2(velocity.x, velocity.z).length()
-	model.hold_gun(combat.is_armed and carried == null)
-	model.move(ground_speed if is_on_floor() else 0.0, delta, is_aiming)
+	model.hold_gun(combat.is_armed and carried == null, combat.drawn)
+	model.move(ground_speed if is_on_floor() else 0.0, delta, combat.is_armed and carried == null, is_crouching)
 	# Creeping along crouched makes no sound.
 	var stepping := is_on_floor() and ground_speed > 1.0 and not is_crouching
 	if stepping and not _steps.playing:

@@ -3,3 +3,6 @@
 *.translation
 export_presets.cfg
 /builds/
+
+# Full asset packs. Only the pieces in use are copied into assets/.
+/From Jacob/
