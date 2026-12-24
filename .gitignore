@@ -6,3 +6,6 @@ export_presets.cfg
 
 # Full asset packs. Only the pieces in use are copied into assets/.
 /From Jacob/
+
+# Python bytecode
+__pycache__/
