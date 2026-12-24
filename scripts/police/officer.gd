@@ -337,11 +337,12 @@ func _physics_process(delta: float) -> void:
 ## hunt a description: anyone dressed as reported or in the reported car
 ## is picked out across the street, but a suspect who has changed both is
 ## only known up close, by doing something criminal, or by an officer who
-## never lost sight of them.
+## never lost sight of them. Up close it is the face they know, so someone
+## whose face was never seen gets by, unless it is still covered.
 func _recognises() -> bool:
 	if Heat.fits_description or Heat.active_crime != &"" or state == State.CHASE or _player.is_armed:
 		return true
-	return _flat_distance(_player.global_position) < FACE_RANGE
+	return (Heat.known_face or Loadout.face_covered) and _flat_distance(_player.global_position) < FACE_RANGE
 
 
 func _patrol(delta: float, wanted: bool) -> Vector3:
@@ -444,7 +445,7 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 	else:
 		arrest_progress = maxf(arrest_progress - delta / arrest_time, 0.0)
 
-	var shoots := (
+	var shoots := not _player.is_surrendering and (
 		(Heat.stars >= 3 and _player.is_armed)
 		or (Heat.stars >= 4 and is_armed_response)
 		or Heat.stars >= 5
@@ -453,7 +454,7 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 		_taser_aim = 0.0
 		_update_gun(sees_player and distance <= gun_range, distance)
 	else:
-		_update_taser(delta, sees_player and distance <= taser_range)
+		_update_taser(delta, sees_player and distance <= taser_range and not _player.is_surrendering)
 
 	if distance <= arrest_range * 0.6:
 		return Vector3.ZERO  # Close enough; hold position and make the arrest.
@@ -474,7 +475,7 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 ## the player, so someone running away runs into them.
 func _chase_point(sees_player: bool, distance: float, speed: float) -> Vector3:
 	var role := squad_index % 3
-	if role == 0 or not sees_player or distance < FLANK_MIN_DISTANCE:
+	if role == 0 or _player.is_surrendering or not sees_player or distance < FLANK_MIN_DISTANCE:
 		return dispatch.last_known_position
 	var to_player := _player.global_position - global_position
 	to_player.y = 0.0

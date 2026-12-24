@@ -8,6 +8,9 @@ signal changed
 const MAX_SIDE_ARMS := 2
 ## Heat removed by changing into a fresh costume while nobody is watching.
 const DESCRIPTION_HEAT := 15.0
+## How much quicker people notice someone with a bandana over their face.
+const MASK_NOTICE := 1.25
+const COLOR_BANDANA := Color(0.5, 0.06, 0.07)
 
 ## Everything that can be owned, in shop order. Prices and effects are
 ## starting values, to tune in play.
@@ -25,8 +28,10 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"hoodie": {"name": "Dark hoodie", "kind": "costume", "price": 300,
 		"description": "Witnesses notice you 25% slower.", "color": Color(0.16, 0.17, 0.2), "visibility": 0.75},
 	&"ski_mask": {"name": "Ski mask", "kind": "costume", "price": 400,
-		"description": "Reports add 40% less heat, but you are noticed 25% faster.",
-		"color": Color(0.05, 0.05, 0.05), "heat": 0.6, "visibility": 1.25},
+		"description": "Hides your face. Reports add 40% less heat, but you are noticed 25% faster.",
+		"color": Color(0.05, 0.05, 0.05), "heat": 0.6, "visibility": 1.25, "covers_face": true},
+	&"bandana": {"name": "Bandana", "kind": "tool", "price": 150,
+		"description": "Pull it up (H or D-pad down) before a crime and nobody can describe your face. People notice you 25% faster while it is up."},
 	&"crowbar": {"name": "Crowbar", "kind": "tool", "price": 250,
 		"description": "Registers and display cases open in half the time. Helps a little with doors.",
 		"speeds": {&"smash": 0.5, &"lock": 0.7}},
@@ -72,6 +77,12 @@ var costume := DEFAULT_COSTUME
 var side_arms: Array[StringName] = [STARTING_WEAPON]
 var heavy_back := &""
 var heavy_hip := &""
+## True while the bandana is pulled up over the player's face.
+var mask_on := false
+## True while nobody could describe the player's face.
+var face_covered: bool:
+	get:
+		return mask_on or ITEMS[costume].get("covers_face", false)
 
 ## A heavy weapon cannot be concealed.
 var carrying_heavy: bool:
@@ -79,7 +90,11 @@ var carrying_heavy: bool:
 		return heavy_back != &"" or heavy_hip != &""
 var visibility_multiplier: float:
 	get:
-		return ITEMS[costume].get("visibility", 1.0)
+		# One covered face draws the eye as much as another.
+		var multiplier: float = ITEMS[costume].get("visibility", 1.0)
+		if mask_on and not ITEMS[costume].get("covers_face", false):
+			multiplier *= MASK_NOTICE
+		return multiplier
 var loot_capacity: int:
 	get:
 		var capacity := BASE_LOOT_CAPACITY
@@ -122,6 +137,15 @@ func buy(id: StringName) -> bool:
 	if owns(id) or not Wallet.spend(ITEMS[id]["price"]):
 		return false
 	owned[id] = true
+	changed.emit()
+	return true
+
+
+## Pulls the bandana up or down. Returns false if the player has none.
+func toggle_mask() -> bool:
+	if not owns(&"bandana"):
+		return false
+	mask_on = not mask_on
 	changed.emit()
 	return true
 
@@ -176,6 +200,7 @@ func from_save(data: Dictionary) -> void:
 	for id: String in data.get("side_arms", []):
 		if _fits(id, "side_arm") and side_arms.size() < MAX_SIDE_ARMS and not side_arms.has(StringName(id)):
 			side_arms.append(StringName(id))
+	mask_on = false
 	var back := str(data.get("heavy_back", ""))
 	var hip := str(data.get("heavy_hip", ""))
 	heavy_back = StringName(back) if _fits(back, "heavy") else &""
@@ -195,6 +220,7 @@ func _fits(id: String, kind: String) -> bool:
 func reset() -> void:
 	owned = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
 	side_arms.assign([STARTING_WEAPON])
+	mask_on = false
 	heavy_back = &""
 	heavy_hip = &""
 	_burned_costumes.clear()

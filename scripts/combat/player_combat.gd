@@ -14,8 +14,17 @@ const HEAD_HEIGHT := 1.5
 const HEADSHOT_DAMAGE := 2.5
 ## The weapon wheel slows the world to this while it is open.
 const WHEEL_TIME_SCALE := 0.25
+## Focus: with a gun drawn the world slows to this, for this many real
+## seconds on a full bar, which takes this many to fill again.
+const FOCUS_TIME_SCALE := 0.35
+const FOCUS_TIME := 6.0
+const FOCUS_REFILL := 40.0
+## The least there must be in the bar to slow time.
+const FOCUS_LEAST := 0.15
 ## How far the mouse must move from the middle of the wheel to pick.
 const WHEEL_MOUSE_REACH := 40.0
+## Seconds between the two stick clicks for them to count as one.
+const CHORD_TIME := 0.25
 ## Punches: reach, how far off straight ahead still counts, the step in
 ## towards the target, and how hard the blow pushes them back.
 const MELEE_REACH := 2.3
@@ -60,6 +69,7 @@ var is_reloading: bool:
 
 var _cooldown := 0.0
 var _reload_left := 0.0
+var _reload_age := 0.0
 # Rounds left in each weapon that has been fired, by item id.
 var _rounds: Dictionary[StringName, int] = {}
 
@@ -68,6 +78,13 @@ var wheel_open := false
 ## Which of `wheel_choices` is picked.
 var wheel_pick := 0
 var _wheel_mouse := Vector2.ZERO
+## How much is in the Focus bar, from 0 to 1.
+var focus := 1.0
+## True while Focus is on. It picks out people and things worth using; with
+## a gun drawn it also slows time, which is what empties the bar.
+var is_focusing := false
+## How fast time runs for the world while Focus slows it, or 1.
+var time_scale := 1.0
 
 @onready var _player: Player = get_parent()
 @onready var _camera: Camera3D = $"../CameraPivot/SpringArm3D/Camera3D"
@@ -108,8 +125,17 @@ func _physics_process(delta: float) -> void:
 		if _reload_left <= 0.0:
 			_reload_left = 0.0
 			_rounds[drawn] = magazine_size
-	if Input.is_action_just_pressed("reload"):
+	# Both sticks clicked together is Focus, not a reload.
+	var both_sticks := Input.is_action_pressed("sprint_toggle") and Input.is_action_pressed("reload")
+	var sticks_clicked := Input.is_action_just_pressed("sprint_toggle") or Input.is_action_just_pressed("reload")
+	if Input.is_action_just_pressed("focus") or (both_sticks and sticks_clicked):
+		if _reload_left > 0.0 and _reload_age < CHORD_TIME:
+			_reload_left = 0.0  # The first of the two sticks had started one.
+		toggle_focus()
+	elif Input.is_action_just_pressed("reload"):
 		reload()
+	_reload_age += delta
+	_update_focus(delta)
 	# A click that is only there to recapture the mouse is not an attack.
 	var stray_click := (
 		Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
@@ -119,6 +145,44 @@ func _physics_process(delta: float) -> void:
 		return
 	if Input.is_action_pressed("drive_fire" if _player.vehicle != null else "fire") and not stray_click:
 		attack()
+
+
+## Turns Focus on or off. With a gun drawn it needs something in the bar.
+func toggle_focus() -> void:
+	if is_focusing:
+		end_focus()
+	elif not _player.is_riding and not _player.is_stunned and not _player.is_surrendering and (not is_armed or focus >= FOCUS_LEAST):
+		is_focusing = true
+		Sfx.play(&"ui_open", -6.0, 0.6)
+
+
+func end_focus() -> void:
+	if is_focusing:
+		Sfx.play(&"ui_close", -6.0, 0.6)
+	is_focusing = false
+	_set_time(1.0)
+
+
+func _update_focus(delta: float) -> void:
+	# The bar keeps real time, whatever the world is doing.
+	var real := delta / Engine.time_scale
+	var slows := is_focusing and is_armed
+	if slows:
+		focus = maxf(focus - real / FOCUS_TIME, 0.0)
+	else:
+		focus = minf(focus + real / FOCUS_REFILL, 1.0)
+	if is_focusing and (_player.is_stunned or slows and focus <= 0.0):
+		end_focus()
+	elif not wheel_open:
+		_set_time(FOCUS_TIME_SCALE if slows else 1.0)
+
+
+## Slows the world down, or puts it back to normal.
+func _set_time(scale: float) -> void:
+	if scale == time_scale:
+		return
+	time_scale = scale
+	Engine.time_scale = scale
 
 
 ## What the weapon wheel offers, clockwise from the top: fists, the two
@@ -147,7 +211,7 @@ func _update_wheel() -> void:
 		Engine.time_scale = WHEEL_TIME_SCALE
 	elif not held and wheel_open:
 		wheel_open = false
-		Engine.time_scale = 1.0
+		Engine.time_scale = time_scale
 		var choice := wheel_choices()[wheel_pick]
 		if choice != &"none":
 			draw(choice)
@@ -162,7 +226,8 @@ func _update_wheel() -> void:
 
 
 func _exit_tree() -> void:
-	Engine.time_scale = 1.0
+	_set_time(1.0)
+	Engine.time_scale = 1.0  # The wheel may have been open.
 
 
 ## A puff where a shot lands: blood from a person, dust from anything else.
@@ -211,6 +276,8 @@ func _melee_target() -> Node3D:
 
 ## Draws an equipped weapon, or holsters with &"".
 func draw(id: StringName) -> void:
+	if _player.is_surrendering and id != &"":
+		return
 	if (id == &"" or Loadout.is_equipped(id)) and id != drawn:
 		drawn = id
 		if id != &"":
@@ -222,6 +289,7 @@ func draw(id: StringName) -> void:
 func reload() -> bool:
 	if magazine_size == 0 or is_reloading or rounds == magazine_size:
 		return false
+	_reload_age = 0.0
 	_reload_left = _stats()["reload"] * Upgrades.reload_multiplier()
 	_player.model.reload(_reload_left)
 	Sfx.play(&"reload", -4.0)
@@ -240,7 +308,7 @@ func cycle(step: int) -> void:
 
 ## Attacks with the drawn weapon if it is ready. Returns true if it fired.
 func attack() -> bool:
-	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null:
+	if _cooldown > 0.0 or _player.is_stunned or _player.carried != null or _player.is_surrendering or _player.is_riding or _player.is_ducking:
 		return false
 	if _player.vehicle != null and not can_fire_from_car:
 		return false

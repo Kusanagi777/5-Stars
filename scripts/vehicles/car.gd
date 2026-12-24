@@ -191,6 +191,9 @@ func _physics_process(delta: float) -> void:
 		if not driver.is_stunned:
 			throttle = Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
 			steer = Input.get_axis("move_right", "move_left")
+			if driver.is_ducking and throttle != 0.0:
+				# Down behind the wheel, the driver cannot reach the pedals.
+				throttle = 0.0
 			is_handbraking = Input.is_action_pressed("handbrake")
 			if Input.is_action_just_pressed("interact"):
 				_on_interact_pressed()
@@ -319,6 +322,18 @@ func _spring(delta: float) -> void:
 	_bounce_speed += (-SPRING * _bounce - DAMPING * _bounce_speed) * delta
 	_bounce = clampf(_bounce + _bounce_speed * delta, -0.22, 0.12)
 	_chassis.position.y = _bounce
+
+
+## Parks the car somewhere else in the city, to settle onto the ground.
+func put_down(at: Vector3, yaw: float) -> void:
+	global_position = at + Vector3.UP * 0.4
+	rotation = Vector3(0.0, yaw, 0.0)
+	velocity = Vector3.ZERO
+	speed = 0.0
+	slip = 0.0
+	_fall = 0.0
+	is_grounded = false
+	reset_physics_interpolation()
 
 
 ## What can be done at the trunk right now, or nothing.

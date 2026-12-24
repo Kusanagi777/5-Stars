@@ -19,6 +19,7 @@ const MAX_STARS := 5
 ## Heat added when a crime is reported. Starting values, to tune in play.
 const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"trespassing": 5.0,
+	&"resisting": 10.0,
 	&"visible_weapon": 5.0,
 	&"shots_fired": 10.0,
 	&"assault": 10.0,
@@ -40,6 +41,8 @@ const ZONE_TIME_PER_STAR := 60.0
 ## How much faster heat falls once the player fits no part of the
 ## description the police are working from.
 const UNRECOGNISED_DECAY := 2.0
+## The same when nobody ever got a look at their face either.
+const FACELESS_DECAY := 3.0
 ## Heat removed by respraying the car the police are looking for.
 const CAR_HEAT := 15.0
 
@@ -64,6 +67,9 @@ var heat := 0.0
 var known_outfit := &""
 ## The car the police are looking for, as an instance id, or 0.
 var known_car := 0
+## True once a witness, a camera or an officer has seen the player's face.
+## It cannot be shed like an outfit: officers know it from close up.
+var known_face := false
 var stars := 1
 ## Where the police last had the player, for the search and the heat zone.
 var last_seen := Vector3.ZERO
@@ -84,6 +90,9 @@ var active_crime_id := 0
 
 var _next_crime_id := 1
 var _reported_ids: Dictionary[int, bool] = {}
+# Crimes committed with the face covered, by id. Those who saw them have no
+# face to describe, even if it is bare by the time they call.
+var _masked_ids: Dictionary[int, bool] = {}
 var _quiet_time := 0.0
 # The most heat this chase has reached, and what the zone remembers.
 var _peak := 0.0
@@ -106,8 +115,10 @@ func _process(delta: float) -> void:
 	if in_safe_place and _quiet_time >= safe_entry_delay:
 		_set_heat(heat - safe_decay_rate * delta)
 	elif _quiet_time >= decay_delay:
-		var unrecognised := has_description and not fits_description
-		_set_heat(heat - decay_rate * (UNRECOGNISED_DECAY if unrecognised else 1.0) * delta)
+		var hurry := 1.0
+		if has_description and not fits_description:
+			hurry = UNRECOGNISED_DECAY if known_face else FACELESS_DECAY
+		_set_heat(heat - decay_rate * hurry * delta)
 
 
 ## Marks the start of a crime in progress and returns its id.
@@ -115,6 +126,7 @@ func begin_crime(crime: StringName) -> int:
 	active_crime = crime
 	active_crime_id = _next_crime_id
 	_next_crime_id += 1
+	_note_face(active_crime_id)
 	return active_crime_id
 
 
@@ -122,6 +134,7 @@ func begin_crime(crime: StringName) -> int:
 ## carrying a heavy weapon.
 func new_crime_id() -> int:
 	_next_crime_id += 1
+	_note_face(_next_crime_id - 1)
 	return _next_crime_id - 1
 
 
@@ -130,6 +143,14 @@ func new_crime_id() -> int:
 func resume_crime(crime: StringName, crime_id: int) -> void:
 	active_crime = crime
 	active_crime_id = crime_id
+	_note_face(crime_id)
+
+
+func _note_face(crime_id: int) -> void:
+	if Loadout.face_covered:
+		_masked_ids[crime_id] = true
+	else:
+		_masked_ids.erase(crime_id)
 
 
 func end_crime() -> void:
@@ -146,7 +167,7 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 	_reported_ids[crime_id] = true
 	_quiet_time = 0.0
 	last_seen = position
-	describe()
+	describe(not _masked_ids.has(crime_id))
 	# Say where it happened before the heat changes, so that police sent
 	# by a new star know where to go.
 	crime_reported.emit(crime, position)
@@ -238,13 +259,14 @@ var fits_description: bool:
 
 ## Takes down what the player looks like right now: what they wear and
 ## the car they are in. Called whenever a crime is reported or the police
-## have eyes on them.
-func describe() -> void:
+## have eyes on them. `face_seen` is whether their face was bare.
+func describe(face_seen := not Loadout.face_covered) -> void:
 	var car := _player_car()
 	# Seen on foot, the police stop looking for the car.
-	if known_outfit != Loadout.costume or known_car != car:
+	if known_outfit != Loadout.costume or known_car != car or (face_seen and not known_face):
 		known_outfit = Loadout.costume
 		known_car = car
+		known_face = known_face or face_seen
 		description_changed.emit()
 
 
@@ -259,6 +281,7 @@ func _forget_description() -> void:
 	if has_description:
 		known_outfit = &""
 		known_car = 0
+		known_face = false
 		description_changed.emit()
 
 
@@ -274,6 +297,7 @@ func shake_description(amount: float) -> bool:
 func reset() -> void:
 	end_crime()
 	_reported_ids.clear()
+	_masked_ids.clear()
 	_quiet_time = 0.0
 	in_safe_place = false
 	zone_left = 0.0

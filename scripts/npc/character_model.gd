@@ -44,6 +44,8 @@ const LOOPS: Array[StringName] = [
 	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Pistol_Idle", &"Pistol_Aim_Neutral",
 	&"Jump", &"Interact", &"Idle_Talking", &"Walk_Formal",
 ]
+## Made from the standing pose, as no clip has the hands up.
+const HANDS_UP := &"Hands_Up"
 ## What the legs can be doing. One of these is always playing.
 const LEGS: Array[StringName] = [
 	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Jump", &"Death01",
@@ -90,6 +92,7 @@ var _clothes: Array[ShaderMaterial] = []
 var _uniform := false
 var _down := false
 var _jab := false
+var _face: MeshInstance3D
 
 static var _library: AnimationLibrary
 ## Tracks of the bones from the spine up.
@@ -159,6 +162,7 @@ static func create(kind: StringName, tint := Color.WHITE) -> CharacterModel:
 		for animation in LOOPS:
 			_library.get_animation(animation).loop_mode = Animation.LOOP_LINEAR
 		source.free()
+		_library.add_animation(HANDS_UP, _hands_up_pose(skeleton))
 		# Everything from the first spine bone up counts as the upper body.
 		var spine := -1
 		for bone in skeleton.get_bone_count():
@@ -287,10 +291,10 @@ func _filter_upper_body(node: AnimationNode) -> void:
 
 ## Call every frame with the speed over the ground. `armed` holds a gun
 ## ready, `aiming` points it, `airborne` is off the ground and `working`
-## has the hands busy with something in front.
+## has the hands busy with something in front. `surrendering` puts them up.
 func move(
 	speed: float, delta: float, armed := false, crouching := false, airborne := false, aiming := false,
-	working := false
+	working := false, surrendering := false
 ) -> void:
 	if _down:
 		return
@@ -314,7 +318,9 @@ func move(
 
 	# The arms come up over whatever the legs are doing.
 	var pose := &""
-	if working:
+	if surrendering:
+		pose = HANDS_UP
+	elif working:
 		pose = &"Interact"
 	elif aiming:
 		pose = &"Pistol_Aim_Neutral"
@@ -348,6 +354,112 @@ func act_fully(animation: StringName, speed := 1.0) -> void:
 	_body_clip.animation = animation
 	_tree.set(&"parameters/body_speed/scale", speed)
 	_tree.set(&"parameters/body/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+## Someone standing with their hands by their head: the standing pose with
+## the arms turned to point up.
+static func _hands_up_pose(skeleton: Skeleton3D) -> Animation:
+	var pose: Animation = _library.get_animation(&"Idle").duplicate(true)
+	for side: String in ["l", "r"]:
+		var out := 1.0 if side == "l" else -1.0
+		var ways := {
+			"upperarm_": Vector3(out * 0.9, 0.25, 0.25).normalized(),
+			"lowerarm_": Vector3(out * 0.1, 1.0, 0.15).normalized(),
+		}
+		var turned := {}
+		for part: String in ["upperarm_", "lowerarm_"]:
+			var bone := skeleton.find_bone(part + side)
+			var parent := skeleton.get_bone_parent(bone)
+			var above: Quaternion = turned.get(parent, _posed(pose, skeleton, parent))
+			# The bones run along their own +Y, down to the next joint.
+			var now := above * _track_turn(pose, skeleton, bone)
+			var wanted := Quaternion(now * Vector3.UP, ways[part]) * now
+			turned[bone] = wanted
+			var track := _turn_track(pose, bone, skeleton)
+			while pose.track_get_key_count(track) > 0:
+				pose.track_remove_key(track, 0)
+			pose.rotation_track_insert_key(track, 0.0, above.inverse() * wanted)
+	return pose
+
+
+## Which way a bone is turned in the figure's space at the start of a clip.
+static func _posed(clip: Animation, skeleton: Skeleton3D, bone: int) -> Quaternion:
+	var turn := Quaternion.IDENTITY
+	while bone >= 0:
+		turn = _track_turn(clip, skeleton, bone) * turn
+		bone = skeleton.get_bone_parent(bone)
+	return turn
+
+
+static func _track_turn(clip: Animation, skeleton: Skeleton3D, bone: int) -> Quaternion:
+	var track := _turn_track(clip, bone, skeleton)
+	if track < 0:
+		return skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+	return clip.rotation_track_interpolate(track, 0.0)
+
+
+static func _turn_track(clip: Animation, bone: int, skeleton: Skeleton3D) -> int:
+	for track in clip.get_track_count():
+		if clip.track_get_type(track) == Animation.TYPE_ROTATION_3D and \
+				clip.track_get_path(track).get_concatenated_subnames() == skeleton.get_bone_name(bone):
+			return track
+	return -1
+
+
+## Puts a cloth over the nose and mouth, or takes it away.
+func cover_face(covered: bool, color := Color.BLACK) -> void:
+	if covered and _face == null:
+		var head := BoneAttachment3D.new()
+		head.bone_name = "Head"
+		_skeleton.add_child(head)
+		_face = MeshInstance3D.new()
+		_face.mesh = _bandana()
+		var cloth := StandardMaterial3D.new()
+		cloth.roughness = 1.0
+		cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_face.material_override = cloth
+		# Made where it sits on a standing figure, like the hair.
+		_face.transform = _skeleton.get_bone_global_rest(_skeleton.find_bone("Head")).affine_inverse()
+		head.add_child(_face)
+	if _face != null:
+		_face.visible = covered
+		if covered:
+			(_face.material_override as StandardMaterial3D).albedo_color = color
+
+
+static var _bandana_mesh: ArrayMesh
+
+## A cloth tied round the head under the eyes. It hangs to a point over the
+## chin in front and is only a band behind.
+static func _bandana() -> ArrayMesh:
+	if _bandana_mesh != null:
+		return _bandana_mesh
+	const AROUND := 24
+	# Each ring: height in front, height behind, half width, front, back.
+	const RINGS: Array = [
+		[1.679, 1.679, 0.094, 0.112, 0.108],
+		[1.655, 1.668, 0.091, 0.126, 0.108],
+		[1.610, 1.655, 0.087, 0.112, 0.106],
+		[1.535, 1.645, 0.080, 0.090, 0.102],
+	]
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring: Array in RINGS:
+		for step in AROUND:
+			var turn := TAU * step / AROUND
+			var ahead := cos(turn)
+			var front := smoothstep(-0.2, 0.9, ahead)
+			tool.add_vertex(Vector3(sin(turn) * ring[2], lerpf(ring[1], ring[0], front),
+				ahead * (ring[3] if ahead > 0.0 else ring[4])))
+	for ring in RINGS.size() - 1:
+		for step in AROUND:
+			var a := ring * AROUND + step
+			var b := ring * AROUND + (step + 1) % AROUND
+			for index: int in [a, b, a + AROUND, b, b + AROUND, a + AROUND]:
+				tool.add_index(index)
+	tool.generate_normals()
+	_bandana_mesh = tool.commit()
+	return _bandana_mesh
 
 
 func shoot() -> void:

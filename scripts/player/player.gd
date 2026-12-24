@@ -119,6 +119,18 @@ const VAULT_TIME := 0.45
 const CLIMB_TIME := 0.35
 const CLIMB_TIME_PER_METRE := 0.3
 const EYE_OFFSET := 0.3
+## Ducking down in a parked car: how slow it must be going, and from how
+## near someone still sees the player through the window. Police who are
+## looking for that very car come and look from further off.
+const DUCK_SPEED := 1.0
+const DUCK_SEEN_FROM := 4.0
+const DUCK_SEEN_FROM_KNOWN := 10.0
+## Giving up: seconds of holding the button, and how long the player keeps
+## their hands up with no police in sight.
+const SURRENDER_HOLD := 1.0
+const SURRENDER_ALONE := 5.0
+## From this many stars the police no longer take prisoners.
+const NO_SURRENDER_STARS := 5
 const CROUCH_LERP_SPEED := 10.0
 
 ## True while the player is crouched. Stealth systems read this.
@@ -151,6 +163,31 @@ var ladder: Ladder
 var is_climbing := false
 ## True while pressed up against a wall or a car.
 var in_cover := false
+
+## The car the player drove last, kept in the world for them so that it can
+## be brought to them. May have been freed: check before use.
+var last_car: Car
+## True while the player is down behind the wheel of a parked car.
+var is_ducking := false
+## True if the police lost sight of the player before they ducked, and so
+## do not know that they are in there.
+var is_hidden := false
+## How near someone has to be to see the player at all.
+var hidden_range: float:
+	get:
+		if is_riding:
+			return 0.0
+		if not is_hidden:
+			return INF
+		return DUCK_SEEN_FROM_KNOWN if Heat.fits_car else DUCK_SEEN_FROM
+## True while the player stands with their hands up, waiting for the cuffs.
+var is_surrendering := false
+## How far through holding the button to give up the player is, from 0 to 1.
+var surrender_progress: float:
+	get:
+		return _surrender_hold / SURRENDER_HOLD
+## True while a taxi is taking the player somewhere.
+var is_riding := false
 
 ## The interactable the player is standing next to, or null.
 var focused: Interactable
@@ -212,6 +249,8 @@ var _mantle_to := Vector3.ZERO
 var _mantle_peak := 0.0
 var _mantle_exit := Vector3.ZERO
 var _push_time := 0.0
+var _surrender_hold := 0.0
+var _surrender_alone := 0.0
 
 @onready var _collision: CollisionShape3D = $CollisionShape3D
 @onready var _visual: Node3D = $Visual
@@ -351,6 +390,11 @@ func kick_camera(amount: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# The controller's button for this also puts down whatever is carried.
+	if event.is_action_pressed("mask") and carried == null and not is_stunned and not is_surrendering:
+		if Loadout.toggle_mask():
+			model.reach()
+			Sfx.play(&"draw", -12.0)
 	if event.is_action_pressed("ui_cancel") and event is InputEventKey:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
@@ -393,6 +437,8 @@ func take_damage(amount: float) -> void:
 ## Back on their feet at full health, after being caught or shot down.
 func revive() -> void:
 	_mantle_time = 0.0
+	_stop_surrendering()
+	combat.end_focus()
 	health = max_health
 	_stun_left = 0.0
 	velocity = Vector3.ZERO
@@ -405,7 +451,12 @@ func _physics_process(delta: float) -> void:
 		health = minf(health + REGEN_RATE * delta, max_health)
 	_update_stick_look(delta)
 	_update_camera(delta)
+	if is_riding:
+		# Out of the world until the taxi gets there.
+		_steps.stop()
+		return
 	if vehicle != null:
+		_update_ducking()
 		# The car does the moving; the player rides along inside it.
 		global_position = vehicle.global_position
 		_steps.stop()
@@ -413,6 +464,8 @@ func _physics_process(delta: float) -> void:
 	_update_carrying()
 	if is_mantling:
 		_update_mantle(delta)
+		return
+	if _update_surrender(delta):
 		return
 	_update_crouch(delta)
 	if not is_stunned:
@@ -510,6 +563,70 @@ func _physics_process(delta: float) -> void:
 			Sfx.play(&"jump", -4.0 if hard else -10.0)
 	_air_time = 0.0 if is_on_floor() or is_climbing else _air_time + delta
 	_update_figure(delta)
+
+
+## Down behind the wheel for as long as crouch is held, with the car
+## stopped. It only hides someone the police have already lost, and stops
+## hiding them the moment an officer comes close enough to look in.
+func _update_ducking() -> void:
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	var seen := dispatch != null and dispatch.player_spotted
+	var ducks := Input.is_action_pressed("crouch") and absf(vehicle.speed) < DUCK_SPEED and not is_aiming
+	if ducks and not is_ducking:
+		is_hidden = not seen
+	elif not ducks or seen:
+		is_hidden = false
+	is_ducking = ducks
+
+
+## Holding the cover button in front of the police with empty hands puts
+## the player's hands up. They stop shooting and come to make the arrest,
+## which costs less than being run down. Jumping or sprinting before the
+## cuffs are on breaks away. Returns true while the player is giving up.
+func _update_surrender(delta: float) -> bool:
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	var seen := dispatch != null and dispatch.player_spotted
+	if not is_surrendering:
+		var can := (
+			seen and Heat.stars >= 2 and Heat.stars < NO_SURRENDER_STARS and is_on_floor()
+			and not combat.is_armed and carried == null and not is_stunned
+		)
+		_surrender_hold = _surrender_hold + delta if can and Input.is_action_pressed("cover") else 0.0
+		if _surrender_hold < SURRENDER_HOLD:
+			return false
+		is_surrendering = true
+		_surrender_alone = 0.0
+		leave_cover()
+		_cancel_interaction()
+		focused = null
+		combat.end_focus()
+		_sprint_latched = false
+		is_sprinting = false
+		is_crouching = false
+	_surrender_hold = 0.0
+	if (
+		Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("sprint")
+		or Input.is_action_just_pressed("sprint_toggle")
+	):
+		_stop_surrendering()
+		Heat.report_crime(&"resisting", Heat.new_crime_id(), global_position)
+		return false
+	_surrender_alone = 0.0 if seen else _surrender_alone + delta
+	if Heat.stars < 2 or _surrender_alone > SURRENDER_ALONE:
+		_stop_surrendering()
+		return false
+	var ground := Vector2(velocity.x, velocity.z).move_toward(Vector2.ZERO, GROUND_BRAKING * delta)
+	velocity = Vector3(ground.x, velocity.y + get_gravity().y * delta, ground.y)
+	move_and_slide()
+	model.hold_gun(false)
+	model.move(0.0, delta, false, false, false, false, false, true)
+	_steps.stop()
+	return true
+
+
+func _stop_surrendering() -> void:
+	is_surrendering = false
+	_surrender_hold = 0.0
 
 
 ## Moves the player on a ladder: up when pushing towards the wall, down
@@ -705,12 +822,36 @@ func enter_vehicle(car: Car) -> void:
 	_cancel_interaction()
 	focused = null
 	vehicle = car
+	last_car = car
 	velocity = Vector3.ZERO
 	is_sprinting = false
 	_collision.disabled = true
 	_visual.visible = false
 	_spring_arm.add_excluded_object(car.get_rid())
 	_look_idle = CHASE_DELAY  # Settle behind the car as soon as it moves.
+
+
+## Into a taxi: out of the world until `end_ride`.
+func start_ride() -> void:
+	leave_cover()
+	_cancel_interaction()
+	focused = null
+	combat.end_focus()
+	is_riding = true
+	velocity = Vector3.ZERO
+	_collision.disabled = true
+	_visual.visible = false
+
+
+## Let out at a spot on the road, facing along it.
+func end_ride(at: Vector3, yaw: float) -> void:
+	is_riding = false
+	global_position = at + Vector3.UP * 0.5
+	velocity = Vector3.ZERO
+	_collision.disabled = false
+	_visual.visible = true
+	_visual.rotation.y = yaw
+	_pivot.rotation.y = yaw
 
 
 ## Which way the camera faces, for the maps.
@@ -729,6 +870,8 @@ func leave_vehicle() -> void:
 		return
 	var car := vehicle
 	vehicle = null
+	is_ducking = false
+	is_hidden = false
 	car.driver = null
 	global_position = car.exit_point()
 	_collision.disabled = false
@@ -868,6 +1011,8 @@ func _update_stick_look(delta: float) -> void:
 		_look_idle = 0.0
 	if is_aiming:
 		look *= AIM_LOOK_SCALE
+	# The world slows down for Focus; looking round does not.
+	look /= combat.time_scale
 	_pivot.rotation.y -= look.x * stick_look_speed * delta
 	_spring_arm.rotation.x = clampf(
 		_spring_arm.rotation.x - look.y * stick_look_speed * 0.7 * delta, min_pitch, max_pitch
@@ -947,6 +1092,7 @@ func _show_loadout() -> void:
 	model.tint(CharacterModel.outfit(Loadout.ITEMS[Loadout.costume]["color"]))
 	_back_weapon.visible = Loadout.heavy_back != &""
 	_hip_weapon.visible = Loadout.heavy_hip != &""
+	model.cover_face(Loadout.face_covered, Loadout.COLOR_BANDANA if Loadout.mask_on else Loadout.ITEMS[Loadout.costume]["color"])
 
 
 func _cancel_interaction() -> void:

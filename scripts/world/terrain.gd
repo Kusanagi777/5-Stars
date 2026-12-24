@@ -102,7 +102,14 @@ static func _sample(column: int, row: int) -> float:
 	return _heights[clampi(row, 0, _rows - 1) * _columns + clampi(column, 0, _columns - 1)]
 
 
+## True once all the ground round the camera has been built.
+var is_settled: bool:
+	get:
+		return _queue.is_empty()
+
+
 func _ready() -> void:
+	add_to_group(&"terrain")
 	_load()
 	_material = _ground_material(0.0)
 	_far_material = _ground_material(HOLE_RADIUS)

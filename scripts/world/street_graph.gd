@@ -129,8 +129,9 @@ static func lane(arc: int) -> float:
 
 
 ## The road points to pass, in order, to drive from one point to another
-## the legal way round. Empty if there is no way within reach.
-static func route(from: int, to: int) -> PackedInt32Array:
+## the legal way round. Empty if there is no way within reach, which is
+## as far as looking at `limit` points gets.
+static func route(from: int, to: int, limit := SEARCH_LIMIT) -> PackedInt32Array:
 	load_data()
 	var found := PackedInt32Array()
 	if from < 0 or to < 0:
@@ -141,7 +142,7 @@ static func route(from: int, to: int) -> PackedInt32Array:
 	# A heap of [estimated total, point], smallest first.
 	var open: Array[Vector2] = [Vector2(point(from).distance_to(goal), from)]
 	var looked := 0
-	while not open.is_empty() and looked < SEARCH_LIMIT:
+	while not open.is_empty() and looked < limit:
 		var current := int(_pop(open).y)
 		looked += 1
 		if current == to:
