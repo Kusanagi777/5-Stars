@@ -157,6 +157,41 @@ func unequip(id: StringName) -> void:
 	changed.emit()
 
 
+## What the save file keeps.
+func to_save() -> Dictionary:
+	return {
+		"owned": owned.keys(), "costume": costume, "side_arms": side_arms,
+		"heavy_back": heavy_back, "heavy_hip": heavy_hip,
+	}
+
+
+## Restores a saved loadout. Anything the save names that no longer exists,
+## is not owned, or does not fit its slot is dropped.
+func from_save(data: Dictionary) -> void:
+	owned = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
+	for id: String in data.get("owned", []):
+		if ITEMS.has(StringName(id)):
+			owned[StringName(id)] = true
+	side_arms.clear()
+	for id: String in data.get("side_arms", []):
+		if _fits(id, "side_arm") and side_arms.size() < MAX_SIDE_ARMS and not side_arms.has(StringName(id)):
+			side_arms.append(StringName(id))
+	var back := str(data.get("heavy_back", ""))
+	var hip := str(data.get("heavy_hip", ""))
+	heavy_back = StringName(back) if _fits(back, "heavy") else &""
+	heavy_hip = StringName(hip) if _fits(hip, "heavy") and hip != back else &""
+	var saved_costume := str(data.get("costume", ""))
+	costume = StringName(saved_costume) if _fits(saved_costume, "costume") else DEFAULT_COSTUME
+	Heat.witness_heat_multiplier = ITEMS[costume].get("heat", 1.0)
+	_burned_costumes.clear()
+	changed.emit()
+
+
+func _fits(id: String, kind: String) -> bool:
+	var item := StringName(id)
+	return owned.has(item) and ITEMS[item]["kind"] == kind
+
+
 func reset() -> void:
 	owned = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
 	side_arms.assign([STARTING_WEAPON])

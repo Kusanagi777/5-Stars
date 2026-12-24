@@ -110,6 +110,10 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
 - **Roadblocks.** At four stars two police cars and two officers block the
   ring road on the far side of the block, and at five stars a second side
   is blocked. A car cannot get through, though the pavements stay open.
+- **Saving.** Cash, carried loot, and everything you own and have equipped
+  save by themselves a moment after they change, and load when the game
+  starts. Heat and the state of the city are not saved. To start again,
+  open the loadout screen (Tab or Y) and press New game twice.
 - **Hiding bodies.** A dead body can be searched, then carried and dropped in
   any alley dumpster, where it is never found.
 - **Noise.** Gunshots make people nearby stop and look, and bring patrol
@@ -120,8 +124,7 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Ammunition, cameras, body armour
-and saving come next.
+Ammunition, cameras and body armour come next.
 
 ## Layout
 
@@ -135,5 +138,6 @@ and saving come next.
   `res://tests/combat_test.gd` (weapons, bodies, witnesses, noise, police gunfire),
   `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies),
   `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm),
-  `res://tests/driving_test.gd` (car theft, keys, driving, selling cars) and
-  `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks)
+  `res://tests/driving_test.gd` (car theft, keys, driving, selling cars),
+  `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks) and
+  `res://tests/save_test.gd` (saving, loading, new game)
