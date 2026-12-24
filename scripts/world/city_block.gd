@@ -19,6 +19,11 @@ const FACADE_SEED := 5
 
 const COLOR_ASPHALT := Color(0.16, 0.16, 0.18)
 const COLOR_SIDEWALK := Color(0.55, 0.55, 0.53)
+## Keeps the kit's concrete from washing out to white in full sun.
+const COLOR_PAVING := Color(0.68, 0.68, 0.66)
+## Metres back from a junction that a crossing is painted.
+const CROSSING_SETBACK := 2.6
+const CROSSING_DEPTH := 3.2
 ## Turn that lines a straight road tile up with each pair of streets.
 const ROAD_YAW_EAST_WEST := PI / 2
 const ROAD_YAW_NORTH_SOUTH := 0.0
@@ -180,21 +185,24 @@ func _build_ground() -> void:
 	var low := MAP_MIN - OUTER_WALK_WIDTH - FACADE_DEPTH
 	var high := MAP_MAX + OUTER_WALK_WIDTH + FACADE_DEPTH
 	var middle := (low + high) / 2
-	_add_box("Road", Vector3(middle, -0.5, middle), Vector3(high - low, 1, high - low), COLOR_ASPHALT)
+	var asphalt := Greybox.textured("T_Concrete_Asphalt_BaseColor", Color.WHITE, 6.0)
+	var paving := Greybox.textured("T_Concrete_BaseColor", COLOR_PAVING, 3.0)
+	Greybox.paint(_add_box("Road", Vector3(middle, -0.5, middle), Vector3(high - low, 1, high - low), COLOR_ASPHALT), asphalt)
 	for origin in Districts.blocks():
-		_add_box("BlockSidewalk", Vector3(origin.x, KERB_HEIGHT / 2, origin.y),
-			Vector3(BLOCK_HALF * 2, KERB_HEIGHT, BLOCK_HALF * 2), COLOR_SIDEWALK)
+		Greybox.paint(_add_box("BlockSidewalk", Vector3(origin.x, KERB_HEIGHT / 2, origin.y),
+			Vector3(BLOCK_HALF * 2, KERB_HEIGHT, BLOCK_HALF * 2), COLOR_SIDEWALK), paving)
 
 	# Outer sidewalk ring, on the far side of the outermost roads.
 	var length := MAP_MAX - MAP_MIN
 	for edge: float in [MAP_MIN - OUTER_WALK_WIDTH / 2, MAP_MAX + OUTER_WALK_WIDTH / 2]:
-		_add_box("OuterSidewalk", Vector3(middle, KERB_HEIGHT / 2, edge),
-			Vector3(length + OUTER_WALK_WIDTH * 2, KERB_HEIGHT, OUTER_WALK_WIDTH), COLOR_SIDEWALK)
-		_add_box("OuterSidewalk", Vector3(edge, KERB_HEIGHT / 2, middle),
-			Vector3(OUTER_WALK_WIDTH, KERB_HEIGHT, length), COLOR_SIDEWALK)
+		Greybox.paint(_add_box("OuterSidewalk", Vector3(middle, KERB_HEIGHT / 2, edge),
+			Vector3(length + OUTER_WALK_WIDTH * 2, KERB_HEIGHT, OUTER_WALK_WIDTH), COLOR_SIDEWALK), paving)
+		Greybox.paint(_add_box("OuterSidewalk", Vector3(edge, KERB_HEIGHT / 2, middle),
+			Vector3(OUTER_WALK_WIDTH, KERB_HEIGHT, length), COLOR_SIDEWALK), paving)
 
 	_build_road()
 	_build_street_furniture()
+	_build_block_furniture()
 
 
 ## Lays road tiles over the street grid, stretched wide for the highways.
@@ -203,26 +211,34 @@ func _build_road() -> void:
 	var tiles := int(BLOCK_HALF * 2 / ROAD_TILE)
 	for line in Roads.LINES:
 		var width := Roads.width(line)
+		var model := "Street_4Lane_noSidewalk" if width > Roads.STREET_WIDTH else "Street_2Lane_noSidewalk"
 		for block in Roads.BLOCKS:
 			for i in tiles:
 				var along := block - BLOCK_HALF + ROAD_TILE * (i + 0.5)
-				var crossing := i == 0 or i == tiles - 1
-				var model := "road_straight_crossing" if crossing else "road_straight"
-				_add_model(model, Vector3(along, 0.011, line), Vector3(ROAD_TILE, 0.02, width), ROAD_YAW_EAST_WEST)
-				_add_model(model, Vector3(line, 0.011, along), Vector3(width, 0.02, ROAD_TILE), ROAD_YAW_NORTH_SOUTH)
+				# The kit's streets run east to west as made.
+				_add_model(model, Vector3(along, 0.011, line), Vector3(ROAD_TILE, 0.02, width), 0.0, Models.DOWNTOWN)
+				_add_model(model, Vector3(line, 0.011, along), Vector3(width, 0.02, ROAD_TILE), PI / 2, Models.DOWNTOWN)
 			if width > Roads.STREET_WIDTH:
 				_build_median(block, line)
+			# A crossing at each end of the stretch, and a manhole part way along.
+			for end: float in [-1.0, 1.0]:
+				var stop := block + end * (BLOCK_HALF - CROSSING_SETBACK)
+				_add_model("Decal_Crosswalk", Vector3(stop, 0.03, line), Vector3(CROSSING_DEPTH, 0.02, width - 1.0), 0.0, Models.DOWNTOWN)
+				_add_model("Decal_Crosswalk", Vector3(line, 0.03, stop), Vector3(width - 1.0, 0.02, CROSSING_DEPTH), PI / 2, Models.DOWNTOWN)
+			_add_model("Prop_ManholeCover", Vector3(block + 9.0, 0.03, line + width / 4), Vector3(0.93, 0.03, 0.93), 0.0, Models.DOWNTOWN)
+			_add_model("Prop_ManholeCover", Vector3(line - width / 4, 0.03, block - 11.0), Vector3(0.93, 0.03, 0.93), 0.0, Models.DOWNTOWN)
 		for cross in Roads.LINES:
-			_add_model("road_junction", Vector3(line, 0.011, cross),
-				Vector3(width, 0.02, Roads.width(cross)), 0.0)
+			_add_model("Street_Asphalt_6x6", Vector3(line, 0.011, cross),
+				Vector3(width, 0.02, Roads.width(cross)), 0.0, Models.DOWNTOWN)
 
 
 ## A raised strip with lamps down the middle of both highways, beside the
 ## block at `block` along them. It is low enough to walk and drive over.
 func _build_median(block: float, line: float) -> void:
 	var length := BLOCK_HALF * 2 - 8.0
-	_add_box("Median", Vector3(block, KERB_HEIGHT / 2, line), Vector3(length, KERB_HEIGHT, 1.2), COLOR_MEDIAN)
-	_add_box("Median", Vector3(line, KERB_HEIGHT / 2, block), Vector3(1.2, KERB_HEIGHT, length), COLOR_MEDIAN)
+	var paving := Greybox.textured("T_Concrete_BaseColor", COLOR_PAVING, 3.0)
+	Greybox.paint(_add_box("Median", Vector3(block, KERB_HEIGHT / 2, line), Vector3(length, KERB_HEIGHT, 1.2), COLOR_MEDIAN), paving)
+	Greybox.paint(_add_box("Median", Vector3(line, KERB_HEIGHT / 2, block), Vector3(1.2, KERB_HEIGHT, length), COLOR_MEDIAN), paving)
 	for offset: float in [-18.0, 0.0, 18.0]:
 		_add_model("streetlight", Vector3(block + offset, KERB_HEIGHT + 3.0, line), Vector3(0.4, 6.0, 1.7), PI / 2)
 		_add_model("streetlight", Vector3(line, KERB_HEIGHT + 3.0, block + offset), Vector3(1.7, 6.0, 0.4), 0.0)
@@ -253,9 +269,29 @@ func _build_street_furniture() -> void:
 			count += 1
 
 
+## Planters along the kerb of every block and bollards at its corners,
+## from the Downtown kit. For show only, like the rest of the furniture.
+func _build_block_furniture() -> void:
+	var kerb := BLOCK_HALF - 1.1
+	for origin in Districts.blocks():
+		for side: float in [-1.0, 1.0]:
+			for offset: float in [-15.0, 15.0]:
+				_add_model("Prop_Planter_Single", Vector3(origin.x + offset, KERB_HEIGHT + 0.25, origin.y + side * kerb),
+					Vector3(1.3, 0.5, 1.3), 0.0, Models.DOWNTOWN)
+				_add_model("Prop_Planter_Single", Vector3(origin.x + side * kerb, KERB_HEIGHT + 0.25, origin.y + offset),
+					Vector3(1.3, 0.5, 1.3), 0.0, Models.DOWNTOWN)
+			for corner: float in [-1.0, 1.0]:
+				for step: float in [0.0, 1.5]:
+					var x := origin.x + side * (BLOCK_HALF - 0.4)
+					var z := origin.y + corner * (BLOCK_HALF - 0.4)
+					_add_model("Prop_Bollard", Vector3(x - side * step, KERB_HEIGHT + 0.45, z), Vector3(0.22, 0.9, 0.22), 0.0, Models.DOWNTOWN)
+					if step > 0.0:
+						_add_model("Prop_Bollard", Vector3(x, KERB_HEIGHT + 0.45, z - corner * step), Vector3(0.22, 0.9, 0.22), 0.0, Models.DOWNTOWN)
+
+
 ## Adds a city model stretched to `size` and centred on `centre`.
-func _add_model(model: String, centre: Vector3, size: Vector3, yaw: float) -> Node3D:
-	var node := Models.fitted(Models.CITY % model, size, yaw)
+func _add_model(model: String, centre: Vector3, size: Vector3, yaw: float, kit := Models.CITY) -> Node3D:
+	var node := Models.fitted(kit % model, size, yaw)
 	node.position += centre
 	add_child(node)
 	return node

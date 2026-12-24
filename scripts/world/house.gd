@@ -61,7 +61,9 @@ func build(size: Vector3, color: Color, door_side: String, alarmed := false) -> 
 	has_alarm = alarmed
 	_door_sign = 1.0 if door_side == "south" else -1.0
 	add_to_group(&"houses")
-	Greybox.shell(self, size, color, door_side, DOOR_WIDTH, DOOR_HEIGHT)
+	var tint := color.lerp(Color.WHITE, 0.6)
+	Greybox.shell(self, size, color, door_side, DOOR_WIDTH, DOOR_HEIGHT, Greybox.textured("T_RedBrick_BaseColor", tint, 3.0))
+	Models.dress_shell(self, size, door_side, DOOR_WIDTH, int(absf(position.x * 7 + position.z * 13)), tint)
 	_build_interior()
 	_move_in_resident()
 

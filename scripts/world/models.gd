@@ -25,6 +25,9 @@ const STYLES := {
 		"wall": "Metal_Plain_3", "window": "Metal_FullWindow", "cornice": "Cornice_Metal_Center",
 	},
 }
+## Panels on a hollow building stand just proud of its own walls and roof.
+const SHELL_OUTSET := 0.03
+const SHELL_ROOF_LIFT := 0.65
 const HIDDEN_MATERIALS: Array[String] = ["MI_InteriorWall", "MI_Glass"]
 ## The free kit ships these materials untinted.
 const MATERIAL_COLORS := {
@@ -72,7 +75,12 @@ static func fitted(path: String, size: Vector3, yaw := 0.0) -> Node3D:
 	model.rotation.y = yaw
 	var box := Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO) * bounds(path)
 	var holder := Node3D.new()
-	holder.scale = size / box.size
+	# Flat models, such as road tiles, keep the thickness they have.
+	var scale := Vector3.ONE
+	for axis in 3:
+		if box.size[axis] > 0.001:
+			scale[axis] = size[axis] / box.size[axis]
+	holder.scale = scale
 	holder.position = -box.get_center() * holder.scale
 	holder.add_child(model)
 	return holder
@@ -99,7 +107,27 @@ static func dress_building(
 	body.add_child(facade)
 
 
-static func _build_facade(size: Vector3, style: Dictionary, windows: int, tint: Color) -> ArrayMesh:
+## Covers the outside of a hollow building, one the player can walk into,
+## in the same wall panels. `parent` is at the middle of its floor. Panels
+## are left out where they would block the doorway.
+static func dress_shell(
+	parent: Node3D, size: Vector3, door_side: String, door_width: float, seed_value: int, tint := Color.WHITE
+) -> void:
+	var door := {"face": 0 if door_side == "south" else 2, "width": door_width}
+	var key := "shell:%s:%s:%d:%s" % [size.snappedf(0.1), door, seed_value % 2, tint.to_html()]
+	if not _facades.has(key):
+		_facades[key] = _build_facade(size, STYLES["brick"], seed_value % 2, tint, door, SHELL_OUTSET, SHELL_ROOF_LIFT)
+	var facade := MeshInstance3D.new()
+	facade.name = "Facade"
+	facade.mesh = _facades[key]
+	facade.position.y = size.y / 2
+	parent.add_child(facade)
+
+
+static func _build_facade(
+	size: Vector3, style: Dictionary, windows: int, tint: Color,
+	door := {}, outset := 0.0, roof_lift := 0.25
+) -> ArrayMesh:
 	var tools: Dictionary[String, SurfaceTool] = {}
 	var materials: Dictionary[String, Material] = {}
 	var floors := maxi(roundi(size.y / FLOOR_HEIGHT), 1)
@@ -112,6 +140,13 @@ static func _build_facade(size: Vector3, style: Dictionary, windows: int, tint: 
 		var turn := Basis(Vector3.UP, face * PI / 2)
 		for storey in floors + 1:
 			for column in count:
+				var middle := -width / 2 + (column + 0.5) * width / count
+				var half_panel := width / count / 2
+				if (
+					storey == 0 and door.get("face", -1) == face
+					and absf(middle) - half_panel < door["width"] / 2 - 0.05
+				):
+					continue  # The doorway.
 				var has_window := column % 2 == windows
 				var piece: String = style["window"] if has_window else style["wall"]
 				var scale := stretch
@@ -123,9 +158,9 @@ static func _build_facade(size: Vector3, style: Dictionary, windows: int, tint: 
 				var at := Vector3(
 					-width / 2 + (column + 0.5) * width / count,
 					-size.y / 2 + storey * FLOOR_HEIGHT * stretch.y,
-					depth / 2)
+					depth / 2 + outset)
 				_add_piece(tools, materials, piece, Transform3D(turn * Basis.from_scale(scale), turn * at), tint)
-	var roof := Transform3D(Basis.from_scale(Vector3(size.x / 4.0, 1.0, size.z / 4.0)), Vector3(0, size.y / 2 + 0.25, 0))
+	var roof := Transform3D(Basis.from_scale(Vector3(size.x / 4.0, 1.0, size.z / 4.0)), Vector3(0, size.y / 2 + roof_lift, 0))
 	_add_piece(tools, materials, "Roof_4x4", roof, tint)
 	var mesh := ArrayMesh.new()
 	for material_name in tools:

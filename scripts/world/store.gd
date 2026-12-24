@@ -49,7 +49,9 @@ var security_box: Interactable
 
 ## Builds the store centred on this node, with its floor at this node's height.
 func build(size: Vector3, color: Color) -> void:
-	Greybox.shell(self, size, color, "south")
+	var tint := color.lerp(Color.WHITE, 0.7)
+	Greybox.shell(self, size, color, "south", 3.0, 2.6, Greybox.textured("T_RedBrick_BaseColor", tint, 3.0))
+	Models.dress_shell(self, size, "south", 3.0, 1, tint)
 	_build_interior()
 	Greybox.sign(self, "CORNER STORE", "south", Vector2(size.x, size.z), 3.4)
 

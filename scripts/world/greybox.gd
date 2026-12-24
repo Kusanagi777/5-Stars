@@ -2,6 +2,7 @@ class_name Greybox
 ## Helpers for building placeholder geometry out of plain coloured boxes.
 
 static var _materials: Dictionary[Color, StandardMaterial3D] = {}
+static var _textured: Dictionary[String, StandardMaterial3D] = {}
 
 
 ## Adds a box to `parent`, centred on `centre` in the parent's space. Solid
@@ -33,7 +34,8 @@ static func box(
 ## Adds four walls and a roof around `parent`'s origin, with a doorway in
 ## the middle of the north or south wall.
 static func shell(
-	parent: Node3D, size: Vector3, color: Color, door_side: String, door_width := 3.0, door_height := 2.6
+	parent: Node3D, size: Vector3, color: Color, door_side: String, door_width := 3.0, door_height := 2.6,
+	wall_material: Material = null
 ) -> void:
 	const WALL := 0.4
 	var half := size / 2
@@ -52,6 +54,34 @@ static func shell(
 	var lintel_height := size.y - door_height
 	box(parent, "Lintel", Vector3(0, door_height + lintel_height / 2, front_z),
 		Vector3(door_width, lintel_height, WALL), color)
+	if wall_material != null:
+		for wall: Node3D in parent.get_children():
+			if wall.name.begins_with("Wall") or wall.name.begins_with("Lintel") or wall.name.begins_with("Roof"):
+				paint(wall, wall_material)
+
+
+## A tiling texture from the Downtown kit, laid on by position in the world
+## so it lines up across boxes of any size. It repeats every `metres`.
+static func textured(texture: String, tint := Color.WHITE, metres := 4.0) -> StandardMaterial3D:
+	var key := "%s:%s:%s" % [texture, tint.to_html(), metres]
+	if not _textured.has(key):
+		var new_material := StandardMaterial3D.new()
+		new_material.albedo_texture = load("res://assets/downtown/%s.jpg" % texture)
+		new_material.albedo_color = tint
+		new_material.uv1_triplanar = true
+		new_material.uv1_world_triplanar = true
+		new_material.uv1_scale = Vector3.ONE / metres
+		new_material.roughness = 0.9
+		_textured[key] = new_material
+	return _textured[key]
+
+
+## Gives a box made by `box` a different material.
+static func paint(node: Node3D, new_material: Material) -> void:
+	var mesh_instance := node as MeshInstance3D
+	if mesh_instance == null:
+		mesh_instance = node.find_children("*", "MeshInstance3D", false, false)[0]
+	(mesh_instance.mesh as BoxMesh).material = new_material
 
 
 static func material(color: Color) -> StandardMaterial3D:
