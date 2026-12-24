@@ -201,7 +201,10 @@ func _move_in_resident() -> void:
 
 func _on_door_opened(_player: Player) -> void:
 	if not Loadout.owns(&"lock_picks"):
+		Sfx.play_at(&"door_break", _door.global_position)
 		get_tree().call_group(&"witnesses", &"hear_noise", _door.global_position, FORCED_DOOR_NOISE)
+	else:
+		Sfx.play_at(&"lock", _door.global_position)
 	_door.queue_free()
 	_door = null
 	is_open = true

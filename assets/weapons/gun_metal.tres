@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/weapons/palette.png" id="1_p4fj4"]
+
+[resource]
+albedo_texture = ExtResource("1_p4fj4")
+metallic = 0.3
+roughness = 0.6
+texture_filter = 0

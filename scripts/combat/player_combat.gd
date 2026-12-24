@@ -91,6 +91,8 @@ func _physics_process(delta: float) -> void:
 func draw(id: StringName) -> void:
 	if (id == &"" or Loadout.is_equipped(id)) and id != drawn:
 		drawn = id
+		if id != &"":
+			Sfx.play(&"draw", -6.0)
 		_reload_left = 0.0  # A reload that was not finished starts again.
 
 
@@ -162,7 +164,9 @@ func attack() -> bool:
 		_show_tracer(from, hit.get("position", to))
 		_player.model.shoot()
 		if noise > 0.0:
-			Sfx.play(&"shot_heavy" if Loadout.ITEMS[drawn].get("kind") == "heavy" else &"shot", -3.0)
+			var heavy: bool = Loadout.ITEMS[drawn].get("kind") == "heavy"
+			# A silencer is heard only close by, and sounds like it.
+			Sfx.play(&"shot_heavy" if heavy else (&"shot_quiet" if noise < 20.0 else &"shot"), -3.0)
 		else:
 			Sfx.play(&"click", -6.0)
 	else:

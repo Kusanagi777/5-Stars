@@ -5,18 +5,39 @@ class_name Models
 const CITY := "res://assets/city/%s.gltf"
 ## Models face south (+Z) as made. Yaw that turns one to face each way.
 const FACING := {"south": 0.0, "east": PI / 2, "north": PI, "west": -PI / 2}
-## Buildings by how many storeys they have, for boxes of different heights.
-const LOW_BUILDINGS: Array[String] = ["building_A_withoutBase", "building_B_withoutBase"]
-const MID_BUILDINGS: Array[String] = ["building_E_withoutBase", "building_F_withoutBase"]
-const TALL_BUILDINGS: Array[String] = [
-	"building_C_withoutBase", "building_D_withoutBase", "building_G_withoutBase", "building_H_withoutBase",
-]
-## Metres per model unit that keeps doors and windows a believable size.
-const MIN_BUILDING_SCALE := 3.2
-const MAX_BUILDING_SCALE := 5.0
+## Wall panels, cornices and roofs from Quaternius's Downtown City MegaKit.
+const DOWNTOWN := "res://assets/downtown/%s.gltf"
+## Kit panels are this wide and tall; they are stretched a little to fit.
+const PANEL_WIDTH := 2.0
+const FLOOR_HEIGHT := 3.0
+const STYLE_NAMES: Array[String] = ["brick", "stone", "metal"]
+const STYLES := {
+	"brick": {
+		"ground_wall": "Brick_BottomTrim", "ground_window": "Trim_FirstFloor_Window_001",
+		"wall": "Brick_Plain_3", "window": "Brick_Window_Square_Single", "cornice": "Cornice_Brick_Center",
+	},
+	"stone": {
+		"ground_wall": "Trim_FirstFloor_Wall", "ground_window": "Trim_FirstFloor_Window_001",
+		"wall": "Trim_Plain_3", "window": "Brick_Window_Square_Single", "cornice": "Cornice_Trim_Center",
+	},
+	"metal": {
+		"ground_wall": "Metal_FirstFloor_Wall", "ground_window": "Metal_FirstFloor_Window",
+		"wall": "Metal_Plain_3", "window": "Metal_FullWindow", "cornice": "Cornice_Metal_Center",
+	},
+}
+const HIDDEN_MATERIALS: Array[String] = ["MI_InteriorWall", "MI_Glass"]
+## The free kit ships these materials untinted.
+const MATERIAL_COLORS := {
+	"MI_FakeInterior": Color(0.13, 0.17, 0.23),
+	"MI_Trim_Green": Color(0.6, 0.78, 0.66),
+	"MI_Trim_Dark": Color(0.5, 0.5, 0.55),
+	"MI_RedBrick_Pale": Color(1.0, 0.92, 0.85),
+}
 
 static var _bounds: Dictionary[String, AABB] = {}
 static var _tinted: Dictionary[String, BaseMaterial3D] = {}
+static var _facades: Dictionary[String, ArrayMesh] = {}
+static var _pieces: Dictionary[String, Mesh] = {}
 
 
 ## A new copy of a city model.
@@ -57,38 +78,99 @@ static func fitted(path: String, size: Vector3, yaw := 0.0) -> Node3D:
 	return holder
 
 
-## Fills a box-shaped building with a row of building models facing `side`.
-## `body` is the box, centred on its own origin; its plain mesh is hidden.
+## Covers a box-shaped building in wall panels from the Downtown kit: a
+## ground floor, storeys of windows, a cornice and a flat roof. `body` is the
+## box, centred on its own origin; its plain mesh is hidden. The panels of
+## one building are merged into a single mesh, and buildings of the same
+## size and look share it.
 static func dress_building(
-	body: Node3D, size: Vector3, side: String, seed_value: int, tint := Color.WHITE
+	body: Node3D, size: Vector3, _side: String, seed_value: int, tint := Color.WHITE
 ) -> void:
 	for mesh: MeshInstance3D in body.find_children("*", "MeshInstance3D", false, false):
 		mesh.visible = false
-	var choices := LOW_BUILDINGS
-	if size.y > 10.0:
-		choices = TALL_BUILDINGS
-	elif size.y > 6.5:
-		choices = MID_BUILDINGS
-	var yaw: float = FACING[side]
-	var sideways := side == "east" or side == "west"
-	var front := size.z if sideways else size.x
-	var depth := size.x if sideways else size.z
-	var sample := bounds(CITY % choices[0])
-	var unit := clampf(size.y / sample.size.y, MIN_BUILDING_SCALE, MAX_BUILDING_SCALE)
-	var across := maxi(roundi(front / (sample.size.x * unit)), 1)
-	var deep := maxi(roundi(depth / (sample.size.z * unit)), 1)
-	var tile := Vector3(front / across, size.y, depth / deep)
-	for i in across:
-		for j in deep:
-			var along := -front / 2 + tile.x * (i + 0.5)
-			var back := -depth / 2 + tile.z * (j + 0.5)
-			var model := choices[posmod(seed_value + i * 3 + j, choices.size())]
-			var tile_size := Vector3(tile.z, tile.y, tile.x) if sideways else tile
-			var part := fitted(CITY % model, tile_size, yaw)
-			part.position += Vector3(back, 0, along) if sideways else Vector3(along, 0, back)
-			if tint != Color.WHITE:
-				_tint(part, tint)
-			body.add_child(part)
+	var style: String = STYLE_NAMES[posmod(seed_value, STYLE_NAMES.size())]
+	var windows := posmod(seed_value / 3, 2)
+	var key := "%s:%s:%d:%s" % [size.snappedf(0.1), style, windows, tint.to_html()]
+	if not _facades.has(key):
+		_facades[key] = _build_facade(size, STYLES[style], windows, tint)
+	var facade := MeshInstance3D.new()
+	facade.name = "Facade"
+	facade.mesh = _facades[key]
+	body.add_child(facade)
+
+
+static func _build_facade(size: Vector3, style: Dictionary, windows: int, tint: Color) -> ArrayMesh:
+	var tools: Dictionary[String, SurfaceTool] = {}
+	var materials: Dictionary[String, Material] = {}
+	var floors := maxi(roundi(size.y / FLOOR_HEIGHT), 1)
+	for face in 4:
+		var sideways := face % 2 == 1
+		var width := size.z if sideways else size.x
+		var depth := size.x if sideways else size.z
+		var count := maxi(roundi(width / PANEL_WIDTH), 1)
+		var stretch := Vector3(width / (count * PANEL_WIDTH), size.y / (floors * FLOOR_HEIGHT), 1.0)
+		var turn := Basis(Vector3.UP, face * PI / 2)
+		for storey in floors + 1:
+			for column in count:
+				var has_window := column % 2 == windows
+				var piece: String = style["window"] if has_window else style["wall"]
+				var scale := stretch
+				if storey == floors:
+					piece = style["cornice"]
+					scale.y = 1.0
+				elif storey == 0:
+					piece = style["ground_window"] if has_window else style["ground_wall"]
+				var at := Vector3(
+					-width / 2 + (column + 0.5) * width / count,
+					-size.y / 2 + storey * FLOOR_HEIGHT * stretch.y,
+					depth / 2)
+				_add_piece(tools, materials, piece, Transform3D(turn * Basis.from_scale(scale), turn * at), tint)
+	var roof := Transform3D(Basis.from_scale(Vector3(size.x / 4.0, 1.0, size.z / 4.0)), Vector3(0, size.y / 2 + 0.25, 0))
+	_add_piece(tools, materials, "Roof_4x4", roof, tint)
+	var mesh := ArrayMesh.new()
+	for material_name in tools:
+		tools[material_name].commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, materials[material_name])
+	return mesh
+
+
+## Adds one kit piece to the mesh being built, a surface per material.
+static func _add_piece(
+	tools: Dictionary[String, SurfaceTool], materials: Dictionary[String, Material],
+	piece: String, transform: Transform3D, tint: Color
+) -> void:
+	if not _pieces.has(piece):
+		var scene: Node3D = (load(DOWNTOWN % piece) as PackedScene).instantiate()
+		_pieces[piece] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		scene.free()
+	var source: Mesh = _pieces[piece]
+	for surface in source.get_surface_count():
+		var base := source.surface_get_material(surface) as BaseMaterial3D
+		var material_name := base.resource_name
+		if material_name in HIDDEN_MATERIALS:
+			continue  # The backs of walls, and glass that would need sorting.
+		if not tools.has(material_name):
+			tools[material_name] = SurfaceTool.new()
+			tools[material_name].begin(Mesh.PRIMITIVE_TRIANGLES)
+			materials[material_name] = _downtown_material(base, tint)
+		tools[material_name].append_from(source, surface, transform)
+
+
+## The kit's material, recoloured where the free kit leaves it plain.
+static func _downtown_material(base: BaseMaterial3D, tint: Color) -> Material:
+	var key := "%s:%s" % [base.resource_name, tint.to_html()]
+	if not _tinted.has(key):
+		var material: BaseMaterial3D = base.duplicate()
+		material.albedo_color = MATERIAL_COLORS.get(base.resource_name, Color.WHITE) * tint
+		material.cull_mode = BaseMaterial3D.CULL_BACK
+		# The kit's roughness maps are left out to keep the download small.
+		material.metallic = 0.0
+		material.roughness = 0.9
+		if base.resource_name == "MI_FakeInterior":
+			material.roughness = 0.15
+			material.metallic = 0.4
+		_tinted[key] = material
+	return _tinted[key]
 
 
 ## Colours every surface of a model, sharing one material per colour.

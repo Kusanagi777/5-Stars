@@ -186,9 +186,9 @@ the way you were heading, and the searched area grows over time.
 
 ## Art and sound
 
-Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Characters are animated by `scripts/npc/character_model.gd`, and sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the two houses are still plain walls, because they have interiors the building models do not.
+Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Buildings are covered in wall panels from the Downtown City MegaKit, merged into one mesh per building. Characters are Universal Base Characters playing the Universal Animation Library (`scripts/npc/character_model.gd`); the bodies come undressed, so a shader paints shirts, trousers and shoes on through a mask. Guns come from the Asimov Weapon Pack. Sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the houses are still plain walls, because they have interiors. Roads, cars and street props are still the earlier KayKit models.
 
-Everything in `assets/` is CC0 (public domain); see `assets/CREDITS.md`. The characters are from a fantasy pack and stand in until modern-day ones are added. The police siren and the house alarm are generated in code.
+Sources and licences are in `assets/CREDITS.md`. Put new asset packs in a `From Jacob` folder next to `project.godot`; it is ignored by git and by Godot, and only the pieces the game uses are copied into `assets/`.
 
 ## Layout
 
