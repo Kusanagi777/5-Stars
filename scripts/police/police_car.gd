@@ -21,7 +21,6 @@ const RING_HALF := 35.0
 const RING_SIDE := RING_HALF * 2
 const RING_LENGTH := RING_SIDE * 4
 const COLOR_BODY := Color(0.9, 0.9, 0.92)
-const COLOR_LIGHTS := Color(0.9, 0.1, 0.1)
 
 var dispatch: PoliceDispatch
 ## Parked across the road and never driven.
@@ -35,12 +34,14 @@ var _player: Player
 var _stuck_time := 0.0
 var _reverse_left := 0.0
 var _ram_wait := 0.0
+var _siren: AudioStreamPlayer3D
 
 
 static func create_police(owner_dispatch: PoliceDispatch) -> PoliceCar:
 	var car := PoliceCar.new()
 	car.dispatch = owner_dispatch
 	car._color = COLOR_BODY
+	car.model = "car_police"
 	car.is_locked = false
 	return car
 
@@ -50,8 +51,17 @@ func _ready() -> void:
 	add_to_group(&"police_cars")
 	remove_from_group(&"cars")
 	_door.enabled = false  # Police cars cannot be stolen.
-	Greybox.box(self, "Lights", Vector3(0, 1.58, 0.2), Vector3(1.1, 0.16, 0.3), COLOR_LIGHTS, false)
-	Greybox.box(self, "Stripe", Vector3(0, 0.75, 0), Vector3(SIZE.x + 0.02, 0.18, SIZE.z + 0.02), Officer.UNIFORM_COLOR, false)
+	_siren = Sfx.loop_on(self, &"siren", -10.0)
+
+
+## The siren runs while the car is on its way to a call.
+func _process(delta: float) -> void:
+	super(delta)
+	var responding := not is_roadblock and not crew_deployed and absf(speed) > 0.5
+	if responding and not _siren.playing:
+		_siren.play()
+	elif not responding and _siren.playing:
+		_siren.stop()
 
 
 ## The point on the ring road's centre line `along` metres round it, going

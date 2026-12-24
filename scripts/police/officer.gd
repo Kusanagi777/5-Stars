@@ -85,6 +85,7 @@ var _taser_wait := 0.0
 var _weapon_report_wait := 0.0
 var _gun_wait := 0.0
 var _reload_left := 0.0
+var _model: CharacterModel
 var _since_shot := INF
 var _investigate_point := Vector3.ZERO
 var _investigate_left := 0.0
@@ -100,6 +101,8 @@ func _ready() -> void:
 	add_to_group(&"witnesses")
 	health = max_health
 	rounds = magazine_size
+	_model = CharacterModel.create(&"police", CharacterModel.outfit(UNIFORM_COLOR))
+	add_child(_model)
 
 
 ## Turns this officer into a security guard.
@@ -108,7 +111,7 @@ func make_guard() -> void:
 	add_to_group(&"guards")
 	max_health = GUARD_HEALTH
 	health = max_health
-	$Body.material_override = Greybox.material(GUARD_COLOR)
+	_model.tint(CharacterModel.outfit(GUARD_COLOR))
 
 
 ## Turns this officer into an armed response officer.
@@ -120,7 +123,7 @@ func make_armed_response() -> void:
 	gun_interval = ARMED_RESPONSE_INTERVAL
 	magazine_size = ARMED_RESPONSE_MAGAZINE
 	rounds = magazine_size
-	$Body.material_override = Greybox.material(ARMED_RESPONSE_COLOR)
+	_model.tint(CharacterModel.outfit(ARMED_RESPONSE_COLOR))
 
 
 ## An officer who sees a crime that happens in an instant reports it at once.
@@ -140,6 +143,8 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 ## Returns true if this killed them. The attacker then calls `die`.
 func take_damage(amount: float) -> bool:
 	health -= amount
+	_model.flinch()
+	Sfx.play_at(&"hurt", global_position)
 	return health <= 0.0
 
 
@@ -149,7 +154,7 @@ func die(crime: StringName, crime_id: int) -> void:
 		color = GUARD_COLOR
 	elif is_armed_response:
 		color = ARMED_RESPONSE_COLOR
-	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max))
+	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max), &"police")
 	get_parent().add_child(body)
 	body.global_position = global_position
 	queue_free()
@@ -231,6 +236,8 @@ func _physics_process(delta: float) -> void:
 	if not move.is_zero_approx():
 		rotation.y = lerp_angle(rotation.y, atan2(-move.x, -move.z), 10.0 * delta)
 	move_and_slide()
+	_model.hold_gun(is_shooting or is_reloading)
+	_model.move(Vector2(velocity.x, velocity.z).length(), delta, is_shooting)
 	_update_indicator()
 
 
@@ -322,6 +329,7 @@ func _update_taser(delta: float, in_range: bool) -> void:
 	if _taser_aim >= taser_aim_time:
 		_taser_aim = 0.0
 		_taser_wait = taser_cooldown
+		Sfx.play_at(&"click", global_position, 4.0, 0.6)
 		_player.stun(taser_stun_time)
 
 
@@ -332,6 +340,11 @@ func _update_gun(in_range: bool, distance: float) -> void:
 	if rounds <= 0:
 		# An officer changing magazines is a chance to move or shoot back.
 		_reload_left = reload_time
+		_model.reload(reload_time)
+		Sfx.play_at(&"reload", global_position)
+	else:
+		_model.shoot()
+	Sfx.play_at(&"shot", global_position, -2.0)
 	_gun_wait = gun_interval
 	_since_shot = 0.0
 	var chance := gun_accuracy * (1.0 - distance / gun_range * 0.7)

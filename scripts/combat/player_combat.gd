@@ -93,6 +93,8 @@ func reload() -> bool:
 	if magazine_size == 0 or is_reloading or rounds == magazine_size:
 		return false
 	_reload_left = _stats()["reload"]
+	_player.model.reload(_reload_left)
+	Sfx.play(&"reload", -4.0)
 	return true
 
 
@@ -147,6 +149,15 @@ func attack() -> bool:
 	var victim := hit.get("collider") as Node
 	if is_armed:
 		_show_tracer(from, hit.get("position", to))
+		_player.model.shoot()
+		if noise > 0.0:
+			Sfx.play(&"shot_heavy" if Loadout.ITEMS[drawn].get("kind") == "heavy" else &"shot", -3.0)
+		else:
+			Sfx.play(&"click", -6.0)
+	else:
+		_player.model.punch()
+		if victim != null:
+			Sfx.play(&"punch", -2.0)
 
 	if noise > 0.0:
 		get_tree().call_group(&"witnesses", &"hear_noise", _player.global_position, noise)

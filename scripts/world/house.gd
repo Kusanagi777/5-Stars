@@ -51,6 +51,7 @@ var _player_inside: Player
 var _crime_id := 0
 var _alarm_panel: MeshInstance3D
 var _alarm_switch: Interactable
+var _alarm_sound: AudioStreamPlayer3D
 
 
 ## Builds the house centred on this node, with its floor at this node's
@@ -92,6 +93,10 @@ func lock() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# The alarm rings from the moment the door opens until it is switched
+	# off or has brought the police.
+	if _alarm_sound != null and _alarm_sound.playing != (alarm_left > 0.0):
+		_alarm_sound.playing = alarm_left > 0.0
 	if alarm_left > 0.0:
 		alarm_left -= delta
 		if alarm_left <= 0.0:
@@ -144,6 +149,7 @@ func _build_alarm() -> void:
 	var panel := Greybox.box(self, "AlarmPanel", Vector3(DOOR_WIDTH / 2 + 0.8, 1.4, wall_z),
 		Vector3(0.4, 0.5, 0.12), COLOR_ALARM_IDLE, false)
 	_alarm_panel = panel as MeshInstance3D
+	_alarm_sound = Sfx.loop_on(panel, &"alarm", -8.0)
 	_alarm_switch = Interactable.create("switch off the alarm", 2.0, &"", false, 1.0)
 	_alarm_switch.enabled = false
 	_alarm_switch.completed.connect(func(_player: Player) -> void:

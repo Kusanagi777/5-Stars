@@ -21,6 +21,7 @@ Heat="*res://scripts/core/heat.gd"
 Wallet="*res://scripts/core/wallet.gd"
 Loadout="*res://scripts/core/loadout.gd"
 SaveGame="*res://scripts/core/save_game.gd"
+Sfx="*res://scripts/core/sfx.gd"
 
 [display]
 
