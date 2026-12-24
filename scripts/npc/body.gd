@@ -28,12 +28,15 @@ var wake_left := WAKE_TIME
 var car_key := 0
 
 var _color := Color.GRAY
+var _kind := &"civilian"
 var _cash := 0
 var _searched := false
 var _use: Interactable
 
 
-static func create(color: Color, crime_name: StringName, id: int, cash: int) -> Body:
+static func create(
+	color: Color, crime_name: StringName, id: int, cash: int, kind := &"civilian", dead := true
+) -> Body:
 	var body := Body.new()
 	body.crime = crime_name
 	body.crime_id = id
@@ -41,15 +44,12 @@ static func create(color: Color, crime_name: StringName, id: int, cash: int) -> 
 	body.carry_crime_id = id
 	body._color = color
 
-	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.35
-	mesh.height = 1.8
-	mesh.material = Greybox.material(color.darkened(0.4))
-	var shape := MeshInstance3D.new()
-	shape.mesh = mesh
-	shape.position.y = 0.35
-	shape.rotation.z = PI / 2
-	body.add_child(shape)
+	body._kind = kind
+	# The dead are drawn a shade darker than someone only knocked out.
+	var tint := CharacterModel.outfit(color)
+	var figure := CharacterModel.create(kind, tint.darkened(0.35) if dead else tint)
+	figure.lie_down()
+	body.add_child(figure)
 
 	body._cash = cash
 	body._use = Interactable.create("search the body", SEARCH_TIME, &"", false, 1.0)
@@ -61,8 +61,8 @@ static func create(color: Color, crime_name: StringName, id: int, cash: int) -> 
 
 
 ## Someone knocked out: nothing to search, worth money alive, and they wake.
-static func create_captive(color: Color, discovery_id: int, kidnap_id: int) -> Body:
-	var body := create(color.lightened(0.5), &"assault", discovery_id, 0)
+static func create_captive(color: Color, discovery_id: int, kidnap_id: int, kind := &"civilian") -> Body:
+	var body := create(color, &"assault", discovery_id, 0, kind, false)
 	body.alive = true
 	body.carry_crime = &"kidnapping"
 	body.carry_crime_id = kidnap_id
@@ -113,6 +113,7 @@ func _offer_pick_up(prompt: String) -> void:
 func _wake() -> void:
 	var civilian: Civilian = load(CIVILIAN_SCENE_PATH).instantiate()
 	civilian.body_color = _color
+	civilian.model_kind = _kind
 	civilian.car_key = car_key
 	civilian.position = global_position
 	get_parent().add_child(civilian)

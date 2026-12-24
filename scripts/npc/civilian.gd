@@ -48,14 +48,19 @@ var _player: Player
 
 @onready var perception: Perception = $Eyes
 @onready var _indicator: Label3D = $Indicator
-@onready var _body_mesh: MeshInstance3D = $Body
+## Which character model this person is drawn with. Empty picks one.
+var model_kind := &""
+var _model: CharacterModel
 
 
 func _ready() -> void:
 	add_to_group(&"civilians")
 	add_to_group(&"witnesses")
 	health = max_health
-	_body_mesh.material_override = Greybox.material(body_color)
+	if model_kind == &"":
+		model_kind = &"civilian" if get_index() % 2 == 0 else &"civilian_b"
+	_model = CharacterModel.create(model_kind, CharacterModel.outfit(body_color))
+	add_child(_model)
 
 	# Grabbing someone from behind knocks them out. It only works on a
 	# person going about their day who cannot see it coming.
@@ -87,13 +92,15 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 ## Returns true if this killed them. The attacker then calls `die`.
 func take_damage(amount: float) -> bool:
 	health -= amount
+	_model.flinch()
+	Sfx.play_at(&"hurt", global_position)
 	return health <= 0.0
 
 
 ## Leaves this person unconscious on the ground as a captive. `kidnap_id`
 ## is the crime witnesses to the attack, or to them being carried, report.
 func knock_out(kidnap_id: int) -> Body:
-	var body := Body.create_captive(body_color, Heat.new_crime_id(), kidnap_id)
+	var body := Body.create_captive(body_color, Heat.new_crime_id(), kidnap_id, model_kind)
 	body.car_key = car_key
 	get_parent().add_child(body)
 	body.global_position = global_position
@@ -102,7 +109,7 @@ func knock_out(kidnap_id: int) -> Body:
 
 
 func die(crime: StringName, crime_id: int) -> void:
-	var body := Body.create(body_color, crime, crime_id, randi_range(cash_min, cash_max))
+	var body := Body.create(body_color, crime, crime_id, randi_range(cash_min, cash_max), model_kind)
 	body.car_key = car_key
 	get_parent().add_child(body)
 	body.global_position = global_position
@@ -154,6 +161,7 @@ func _physics_process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, _wait_yaw, 4.0 * delta)
 
 	move_and_slide()
+	_model.move(Vector2(velocity.x, velocity.z).length(), delta)
 	_update_indicator()
 
 

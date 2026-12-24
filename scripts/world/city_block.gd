@@ -15,7 +15,9 @@ const FACADE_SEED := 5
 
 const COLOR_ASPHALT := Color(0.16, 0.16, 0.18)
 const COLOR_SIDEWALK := Color(0.55, 0.55, 0.53)
-const COLOR_LINE := Color(0.85, 0.8, 0.45)
+## Turn that lines a straight road tile up with each pair of streets.
+const ROAD_YAW_EAST_WEST := PI / 2
+const ROAD_YAW_NORTH_SOUTH := 0.0
 const COLOR_DUMPSTER := Color(0.15, 0.35, 0.2)
 const COLOR_FENCE_COUNTER := Color(0.3, 0.22, 0.1)
 const COLOR_DEALER_HATCH := Color(0.25, 0.12, 0.3)
@@ -107,14 +109,64 @@ func _build_ground() -> void:
 		_add_box("OuterSidewalk", Vector3(side * mid, KERB_HEIGHT / 2, 0),
 			Vector3(OUTER_WALK_WIDTH, KERB_HEIGHT, inner * 2), COLOR_SIDEWALK)
 
-	# Dashed centre line down each of the four streets.
+	_build_road()
+	_build_street_furniture()
+
+
+## Lays road tiles over the ring road. The asphalt box underneath still does
+## the colliding.
+func _build_road() -> void:
 	var lane := BLOCK_HALF + ROAD_WIDTH / 2
-	var dash := -BLOCK_HALF
-	while dash <= BLOCK_HALF:
-		for side: float in [-1.0, 1.0]:
-			_add_box("LaneDash", Vector3(dash, 0.01, side * lane), Vector3(2, 0.02, 0.2), COLOR_LINE, false)
-			_add_box("LaneDash", Vector3(side * lane, 0.01, dash), Vector3(0.2, 0.02, 2), COLOR_LINE, false)
-		dash += 6.0
+	var tile := Vector3(ROAD_WIDTH, 0.02, ROAD_WIDTH)
+	var tiles := int(BLOCK_HALF * 2 / ROAD_WIDTH)
+	for side: float in [-1.0, 1.0]:
+		for i in tiles:
+			var along := -BLOCK_HALF + ROAD_WIDTH * (i + 0.5)
+			var crossing := i == 0 or i == tiles - 1
+			var model := "road_straight_crossing" if crossing else "road_straight"
+			_add_model(model, Vector3(along, 0.011, side * lane), tile, ROAD_YAW_EAST_WEST)
+			_add_model(model, Vector3(side * lane, 0.011, along), tile, ROAD_YAW_NORTH_SOUTH)
+		for other: float in [-1.0, 1.0]:
+			_add_model("road_junction", Vector3(side * lane, 0.011, other * lane), tile, 0.0)
+
+
+## Street lights, hydrants, benches and bins along the pavements. They are
+## for show only and nothing collides with them.
+func _build_street_furniture() -> void:
+	var kerb := BLOCK_HALF + ROAD_WIDTH + 0.6
+	var wall := BLOCK_HALF + ROAD_WIDTH + OUTER_WALK_WIDTH - 0.7
+	for side: float in [-1.0, 1.0]:
+		var along := -BLOCK_HALF + 6.0
+		var count := 0
+		while along <= BLOCK_HALF:
+			# Lamps lean out over the road from the far pavement.
+			_add_model("streetlight", Vector3(along, KERB_HEIGHT + 2.6, side * kerb), Vector3(0.4, 5.2, 1.5),
+				PI / 2 * side)
+			_add_model("streetlight", Vector3(side * kerb, KERB_HEIGHT + 2.6, along), Vector3(1.5, 5.2, 0.4),
+				PI if side > 0 else 0.0)
+			if count % 2 == 0:
+				_add_model("bench", Vector3(along + 4, KERB_HEIGHT + 0.25, side * wall), Vector3(1.8, 0.5, 0.7), 0.0)
+				_add_model("firehydrant", Vector3(side * kerb, KERB_HEIGHT + 0.4, along + 5), Vector3(0.45, 0.8, 0.45), 0.0)
+			else:
+				_add_model("trash_A", Vector3(side * wall, KERB_HEIGHT + 0.12, along + 3), Vector3(0.7, 0.25, 0.7), 0.0)
+				_add_model("bush", Vector3(along + 4, KERB_HEIGHT + 0.6, side * wall), Vector3(0.7, 1.2, 0.7), 0.0)
+			along += 12.0
+			count += 1
+
+
+## Adds a city model stretched to `size` and centred on `centre`.
+func _add_model(model: String, centre: Vector3, size: Vector3, yaw: float) -> Node3D:
+	var node := Models.fitted(Models.CITY % model, size, yaw)
+	node.position += centre
+	add_child(node)
+	return node
+
+
+## The side of the central block a building at `centre` is nearest to.
+func _street_side(centre: Vector2) -> String:
+	if absf(centre.x) > absf(centre.y):
+		return "east" if centre.x > 0 else "west"
+	return "south" if centre.y > 0 else "north"
 
 
 func _build_buildings() -> void:
@@ -136,6 +188,8 @@ func _build_buildings() -> void:
 		else:
 			body = _add_box(building["name"], Vector3(centre.x, height / 2, centre.y),
 				Vector3(rect.size.x, height, rect.size.y), building["color"])
+			Models.dress_building(body, Vector3(rect.size.x, height, rect.size.y),
+				building.get("sign_side", _street_side(centre)), BUILDINGS.find(building))
 			if building.has("sign"):
 				Greybox.sign(body, building["sign"], building["sign_side"], rect.size,
 					minf(height / 2 - 0.9, 3.6 - height / 2))
@@ -285,6 +339,7 @@ func _park_car(index: int) -> void:
 	var spot: Dictionary = PARKED_CARS[index]
 	var at: Vector2 = spot["at"]
 	var car := Car.create(spot["color"], Heat.new_crime_id())
+	car.model = Car.MODELS[index % Car.MODELS.size()]
 	car.name = "Car"
 	car.position = Vector3(at.x, 0, at.y)
 	car.rotation.y = spot["yaw"]
@@ -314,6 +369,8 @@ func _build_dumpsters() -> void:
 		var in_north_south_alley := absf(spot.x) < absf(spot.y)
 		var size := Vector3(1.2, 1.3, 2.0) if in_north_south_alley else Vector3(2.0, 1.3, 1.2)
 		var dumpster := _add_box("Dumpster", Vector3(spot.x, KERB_HEIGHT + size.y / 2, spot.y), size, COLOR_DUMPSTER)
+		(dumpster.get_child(1) as MeshInstance3D).visible = false
+		dumpster.add_child(Models.fitted(Models.CITY % "dumpster", size, PI / 2 if in_north_south_alley else 0.0))
 		# A dead body dropped in a dumpster is never found.
 		var hide := Interactable.create("hide the body in the dumpster", 1.0, &"", false, 1.4)
 		hide.usable_when = func(player: Player) -> bool:
@@ -333,11 +390,13 @@ func _build_facades() -> void:
 	for side: float in [-1.0, 1.0]:
 		# North and south rows span the full width; east and west fill between them.
 		_build_facade_row(rng, -outer, outer, func(along: float, width: float, height: float) -> void:
-			_add_box("Facade", Vector3(along, height / 2, side * mid),
-				Vector3(width, height, FACADE_DEPTH), _facade_color(rng)))
+			var size := Vector3(width, height, FACADE_DEPTH)
+			var facade := _add_box("Facade", Vector3(along, height / 2, side * mid), size, _facade_color(rng))
+			Models.dress_building(facade, size, "north" if side > 0 else "south", rng.randi()))
 		_build_facade_row(rng, -inner, inner, func(along: float, width: float, height: float) -> void:
-			_add_box("Facade", Vector3(side * mid, height / 2, along),
-				Vector3(FACADE_DEPTH, height, width), _facade_color(rng)))
+			var size := Vector3(FACADE_DEPTH, height, width)
+			var facade := _add_box("Facade", Vector3(side * mid, height / 2, along), size, _facade_color(rng))
+			Models.dress_building(facade, size, "west" if side > 0 else "east", rng.randi()))
 
 
 func _build_facade_row(rng: RandomNumberGenerator, from: float, to: float, place: Callable) -> void:

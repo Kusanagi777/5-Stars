@@ -28,7 +28,7 @@ stick or d-pad moves, A chooses, and B or Y closes.
 
 ## Status
 
-A greybox city block with a third-person player, robbery, burglary, car theft, killing, kidnapping, police on foot, and a shop.
+A city block dressed in free low-poly models, with animated characters and sound, and with a third-person player, robbery, burglary, car theft, killing, kidnapping, police on foot, and a shop.
 
 - **Rob the corner store.** Hold E at the register for cash, or at the display
   case for loot. The clerk walks between the counter and the west wall, and
@@ -133,10 +133,17 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Ammunition and body armour come next.
+Next up is the backlog in the design doc: districts, bigger interiors, more vehicles and upgrades.
+
+## Art and sound
+
+Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Characters are animated by `scripts/npc/character_model.gd`, and sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the two houses are still plain walls, because they have interiors the building models do not.
+
+Everything in `assets/` is CC0 (public domain); see `assets/CREDITS.md`. The characters are from a fantasy pack and stand in until modern-day ones are added. The police siren and the house alarm are generated in code.
 
 ## Layout
 
+- `assets/` CC0 models and sounds, with credits.
 - `scenes/` scenes. `main.tscn` is the entry point.
 - `scripts/` GDScript, mirroring `scenes/`.
 - `tests/` headless checks, run one at a time:

@@ -24,14 +24,19 @@ const SLIM_JIM_TIME := 3.0
 const HOT_WIRE_TIME := 6.0
 const KEY_TIME := 0.4
 const GET_IN_TIME := 0.3
+## Losing this much speed in one frame is a crash worth hearing.
+const CRASH_SPEED_LOSS := 4.0
 const SALE_VALUE := 900
 ## Share of the price lost to a smashed window.
 const DAMAGE_DISCOUNT := 0.3
 
 const LAYER := 16  # Physics layer 5, "vehicle".
 const SIZE := Vector3(1.8, 1.1, 4.2)
-const COLOR_GLASS := Color(0.55, 0.7, 0.8)
-const COLOR_TYRE := Color(0.08, 0.08, 0.08)
+const COLOR_BROKEN := Color(0.03, 0.03, 0.04)
+const MODELS: Array[String] = ["car_sedan", "car_hatchback", "car_stationwagon", "car_taxi"]
+## The models are stretched to this size and turned to face the car's nose.
+const MODEL_SIZE := Vector3(1.9, 1.65, 4.3)
+const MODEL_YAW := PI
 
 ## Matches the key its owner carries.
 var key_id := 0
@@ -49,6 +54,9 @@ var _color := Color.WHITE
 var _crime_id := 0
 var _door: Interactable
 var _window: Node3D
+var _engine: AudioStreamPlayer3D
+## Which city model the car is drawn with.
+var model := "car_sedan"
 var _hit_wait := 0.0
 
 
@@ -77,13 +85,13 @@ func _ready() -> void:
 	collision.position.y = 0.25 + SIZE.y / 2
 	add_child(collision)
 
-	Greybox.box(self, "Body", Vector3(0, 0.65, 0), Vector3(SIZE.x, 0.7, SIZE.z), _color, false)
-	Greybox.box(self, "Cabin", Vector3(0, 1.25, 0.2), Vector3(SIZE.x - 0.2, 0.5, 2.2), _color.darkened(0.15), false)
-	Greybox.box(self, "Windscreen", Vector3(0, 1.25, -0.92), Vector3(SIZE.x - 0.3, 0.4, 0.06), COLOR_GLASS, false)
-	_window = Greybox.box(self, "DriverWindow", Vector3(-SIZE.x / 2 + 0.08, 1.25, 0.2), Vector3(0.06, 0.4, 1.6), COLOR_GLASS, false)
-	for x: float in [-1.0, 1.0]:
-		for z: float in [-1.0, 1.0]:
-			Greybox.box(self, "Wheel", Vector3(x * (SIZE.x / 2 - 0.1), 0.32, z * 1.35), Vector3(0.3, 0.64, 0.64), COLOR_TYRE, false)
+	var body := Models.fitted(Models.CITY % model, MODEL_SIZE, MODEL_YAW)
+	body.position += Vector3(0, MODEL_SIZE.y / 2 + 0.02, 0)
+	add_child(body)
+	# A dark hole where the driver's window was, once it has been smashed.
+	_window = Greybox.box(self, "BrokenWindow", Vector3(-SIZE.x / 2 - 0.02, 1.15, 0.15), Vector3(0.06, 0.35, 0.9), COLOR_BROKEN, false)
+	_window.visible = false
+	_engine = Sfx.loop_on(self, &"engine", -6.0)
 
 	_door = Interactable.create("get in", GET_IN_TIME, &"", false, 1.3)
 	_door.position = Vector3(-SIZE.x / 2 - 0.3, 0.9, 0.2)
@@ -92,6 +100,16 @@ func _ready() -> void:
 	_door.add_to_group(&"car_doors")
 	add_child(_door)
 	_refresh_door()
+
+
+## The engine note rises with speed and stops when the car is left parked.
+func _process(_delta: float) -> void:
+	var running := driver != null or absf(speed) > 0.5
+	if running and not _engine.playing:
+		_engine.play()
+	elif not running and _engine.playing:
+		_engine.stop()
+	_engine.pitch_scale = 0.7 + absf(speed) / MAX_SPEED * 0.9
 
 
 func _physics_process(delta: float) -> void:
@@ -132,6 +150,8 @@ func _physics_process(delta: float) -> void:
 	speed = velocity.dot(forward)
 	for index in get_slide_collision_count():
 		_hit(get_slide_collision(index).get_collider(), absf(speed_before))
+	if absf(speed_before) - absf(speed) > CRASH_SPEED_LOSS:
+		Sfx.play_at(&"crash", global_position)
 
 
 ## Where the car drop is, if the car is standing on one.
@@ -212,7 +232,8 @@ func _on_door_used(player: Player) -> void:
 		is_locked = false
 		if not Loadout.owns(&"slim_jim"):
 			window_broken = true
-			_window.visible = false
+			_window.visible = true
+			Sfx.play_at(&"smash", global_position)
 			get_tree().call_group(&"witnesses", &"hear_noise", global_position, SMASH_NOISE)
 	_refresh_door()
 

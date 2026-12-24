@@ -61,7 +61,9 @@ func _build_interior() -> void:
 
 	var register_box := Greybox.box(self, "Register", Vector3(4.5, 1.15, -4), Vector3(0.5, 0.3, 0.5), COLOR_REGISTER, false)
 	register = Interactable.create("empty the register", 3.0, &"store_robbery", true)
-	register.completed.connect(func(_player: Player) -> void: Wallet.add_cash(REGISTER_CASH))
+	register.completed.connect(func(_player: Player) -> void:
+		Sfx.play_at(&"smash", register.global_position)
+		Wallet.add_cash(REGISTER_CASH))
 	register.tool_tag = &"smash"
 	register.restock_time = RESTOCK_TIME
 	register.add_to_group(&"register")
@@ -69,7 +71,9 @@ func _build_interior() -> void:
 
 	var case_box := Greybox.box(self, "DisplayCase", Vector3(-6.3, 0.55, 5.5), Vector3(1.2, 1.1, 2.0), COLOR_CASE)
 	display_case = Interactable.create("clear out the display case", 5.0, &"store_robbery", true, 1.0)
-	display_case.completed.connect(func(_player: Player) -> void: Wallet.add_loot(DISPLAY_CASE_LOOT))
+	display_case.completed.connect(func(_player: Player) -> void:
+		Sfx.play_at(&"smash", display_case.global_position)
+		Wallet.add_loot(DISPLAY_CASE_LOOT))
 	display_case.tool_tag = &"smash"
 	display_case.usable_when = func(_player: Player) -> bool: return Wallet.has_room()
 	display_case.restock_time = RESTOCK_TIME

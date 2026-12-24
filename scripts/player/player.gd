@@ -24,7 +24,7 @@ extends CharacterBody3D
 
 ## Camera placement: over the right shoulder, and pulled in tight to aim.
 const SHOULDER_OFFSET := 0.75
-const AIM_SHOULDER_OFFSET := 0.95
+const AIM_SHOULDER_OFFSET := 1.15
 const AIM_DISTANCE := 2.6
 const AIM_FOV := 50.0
 const AIM_LOOK_SCALE := 0.6
@@ -110,7 +110,9 @@ var _height := STAND_HEIGHT
 @onready var _headroom: RayCast3D = $Headroom
 @onready var _interact_area: Area3D = $InteractArea
 @onready var combat: PlayerCombat = $Combat
-@onready var _body: MeshInstance3D = $Visual/Body
+## The animated figure. Combat tells it when to shoot and reload.
+var model: CharacterModel
+var _steps: AudioStreamPlayer
 @onready var _back_weapon: MeshInstance3D = $Visual/BackWeapon
 @onready var _hip_weapon: MeshInstance3D = $Visual/HipWeapon
 
@@ -119,6 +121,14 @@ func _ready() -> void:
 	# The capsule is resized when crouching, so it must not be shared.
 	_collision.shape = _collision.shape.duplicate()
 	add_to_group(&"player")
+	model = CharacterModel.create(&"player")
+	_visual.add_child(model)
+	_steps = AudioStreamPlayer.new()
+	var steps_stream: AudioStreamOggVorbis = Sfx.stream(&"steps").duplicate()
+	steps_stream.loop = true
+	_steps.stream = steps_stream
+	_steps.volume_db = -8.0
+	add_child(_steps)
 	Loadout.changed.connect(_show_loadout)
 	_show_loadout()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -178,6 +188,7 @@ func _physics_process(delta: float) -> void:
 	if vehicle != null:
 		# The car does the moving; the player rides along inside it.
 		global_position = vehicle.global_position
+		_steps.stop()
 		return
 	_update_carrying()
 	_update_crouch(delta)
@@ -188,6 +199,7 @@ func _physics_process(delta: float) -> void:
 		velocity += get_gravity() * delta
 	elif Input.is_action_just_pressed("jump") and not is_crouching and not is_stunned and carried == null:
 		velocity.y = jump_velocity
+		Sfx.play(&"jump", -8.0)
 
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	if is_stunned:
@@ -226,6 +238,21 @@ func _physics_process(delta: float) -> void:
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, facing, turn_speed * delta)
 
 	move_and_slide()
+	_update_figure(delta)
+
+
+## Keeps the animation and the footsteps in step with how the player moves.
+func _update_figure(delta: float) -> void:
+	var ground_speed := Vector2(velocity.x, velocity.z).length()
+	model.hold_gun(combat.is_armed and carried == null)
+	model.move(ground_speed if is_on_floor() else 0.0, delta, is_aiming)
+	# Creeping along crouched makes no sound.
+	var stepping := is_on_floor() and ground_speed > 1.0 and not is_crouching
+	if stepping and not _steps.playing:
+		_steps.play()
+	elif not stepping and _steps.playing:
+		_steps.stop()
+	_steps.pitch_scale = 1.4 if is_sprinting else 1.0
 
 
 ## Gets behind the wheel. The car reads the controls from here on.
@@ -412,7 +439,7 @@ func _required_hold_time() -> float:
 
 
 func _show_loadout() -> void:
-	_body.material_override = Greybox.material(Loadout.ITEMS[Loadout.costume]["color"])
+	model.tint(CharacterModel.outfit(Loadout.ITEMS[Loadout.costume]["color"]))
 	_back_weapon.visible = Loadout.heavy_back != &""
 	_hip_weapon.visible = Loadout.heavy_hip != &""
 
