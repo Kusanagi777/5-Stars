@@ -7,7 +7,17 @@ extends Node
 ## stray a little, and aimed shots go exactly where the crosshair is.
 
 ## A shot or a punch has hurt someone. `killed` if it finished them.
-signal hit_landed(killed: bool)
+signal hit_landed(killed: bool, headshot: bool)
+
+## A shot that lands this far up a standing person is a headshot.
+const HEAD_HEIGHT := 1.5
+const HEADSHOT_DAMAGE := 2.5
+## The weapon wheel slows the world to this while it is open.
+const WHEEL_TIME_SCALE := 0.25
+## How far the mouse must move from the middle of the wheel to pick.
+const WHEEL_MOUSE_REACH := 40.0
+const COLOR_BLOOD := Color(0.6, 0.05, 0.05)
+const COLOR_DUST := Color(0.7, 0.7, 0.68)
 
 ## How far a shot throws the view up, in radians.
 const RECOIL := 0.012
@@ -47,6 +57,12 @@ var _reload_left := 0.0
 # Rounds left in each weapon that has been fired, by item id.
 var _rounds: Dictionary[StringName, int] = {}
 
+## True while the weapon wheel is held open.
+var wheel_open := false
+## Which of `wheel_choices` is picked.
+var wheel_pick := 0
+var _wheel_mouse := Vector2.ZERO
+
 @onready var _player: Player = get_parent()
 @onready var _camera: Camera3D = $"../CameraPivot/SpringArm3D/Camera3D"
 @onready var _pivot: Node3D = $"../CameraPivot"
@@ -57,6 +73,9 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if wheel_open and event is InputEventMouseMotion:
+		_wheel_mouse = (_wheel_mouse + event.relative).limit_length(WHEEL_MOUSE_REACH * 2.0)
+		return
 	if event.is_action_pressed("weapon_1"):
 		draw(Loadout.side_arms[0] if Loadout.side_arms.size() > 0 else &"")
 	elif event.is_action_pressed("weapon_2"):
@@ -89,8 +108,83 @@ func _physics_process(delta: float) -> void:
 	var stray_click := (
 		Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	)
+	_update_wheel()
+	if wheel_open:
+		return
 	if Input.is_action_pressed("drive_fire" if _player.vehicle != null else "fire") and not stray_click:
 		attack()
+
+
+## What the weapon wheel offers, clockwise from the top: fists, the two
+## side arms, then the heavy weapons. An empty place is &"none".
+func wheel_choices() -> Array[StringName]:
+	var choices: Array[StringName] = [&""]
+	for slot in 2:
+		choices.append(Loadout.side_arms[slot] if Loadout.side_arms.size() > slot else &"none")
+	choices.append(Loadout.heavy_back if Loadout.heavy_back != &"" else &"none")
+	choices.append(Loadout.heavy_hip if Loadout.heavy_hip != &"" else &"none")
+	return choices
+
+
+## The wheel is open while its button is held. The right stick or the
+## mouse points at a weapon, and letting go draws it. Time runs slow
+## meanwhile, as it does in the games this borrows from.
+func _update_wheel() -> void:
+	var held := (
+		Input.is_action_pressed("weapon_wheel") and _player.vehicle == null and not _player.is_stunned
+		and _player.carried == null
+	)
+	if held and not wheel_open:
+		wheel_open = true
+		wheel_pick = wheel_choices().find(drawn)
+		_wheel_mouse = Vector2.ZERO
+		Engine.time_scale = WHEEL_TIME_SCALE
+	elif not held and wheel_open:
+		wheel_open = false
+		Engine.time_scale = 1.0
+		var choice := wheel_choices()[wheel_pick]
+		if choice != &"none":
+			draw(choice)
+	if wheel_open:
+		var point := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+		if point.length() < 0.5:
+			point = _wheel_mouse / WHEEL_MOUSE_REACH if _wheel_mouse.length() > WHEEL_MOUSE_REACH else Vector2.ZERO
+		if point.length() >= 0.5:
+			# Straight up is the first choice; the rest follow clockwise.
+			var turn := fposmod(atan2(point.x, -point.y), TAU)
+			wheel_pick = roundi(turn / (TAU / 5.0)) % 5
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+
+## A puff where a shot lands: blood from a person, dust from anything else.
+func _show_impact(at: Vector3, normal: Vector3, on_person: bool) -> void:
+	var puff := CPUParticles3D.new()
+	puff.one_shot = true
+	puff.emitting = true
+	puff.amount = 10
+	puff.lifetime = 0.35
+	puff.explosiveness = 1.0
+	puff.direction = normal
+	puff.spread = 35.0
+	puff.initial_velocity_min = 1.5
+	puff.initial_velocity_max = 3.5
+	puff.gravity = Vector3(0, -6.0, 0)
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.035
+	mesh.height = 0.07
+	mesh.radial_segments = 6
+	mesh.rings = 3
+	var material := StandardMaterial3D.new()
+	material.albedo_color = COLOR_BLOOD if on_person else COLOR_DUST
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mesh.material = material
+	puff.mesh = mesh
+	_player.get_parent().add_child(puff)
+	puff.global_position = at
+	get_tree().create_timer(0.8).timeout.connect(puff.queue_free)
 
 
 ## Draws an equipped weapon, or holsters with &"".
@@ -166,6 +260,8 @@ func attack() -> bool:
 	var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK, ignored)
 	var hit := space.intersect_ray(query)
 	var victim := hit.get("collider") as Node
+	if not hit.is_empty() and is_armed:
+		_show_impact(hit["position"], hit["normal"], victim is Civilian or victim is Officer)
 	if is_armed:
 		_show_tracer(from, hit.get("position", to))
 		_player.model.shoot()
@@ -191,16 +287,20 @@ func attack() -> bool:
 		if noise > 0.0:
 			_commit(&"shots_fired")
 	elif victim != null and victim.has_method(&"take_damage"):
-		resolve_hit(victim, stats["damage"])
+		var headshot: bool = (
+			is_armed and (victim is Civilian or victim is Officer)
+			and hit["position"].y - (victim as Node3D).global_position.y > HEAD_HEIGHT
+		)
+		resolve_hit(victim, stats["damage"] * (HEADSHOT_DAMAGE if headshot else 1.0), headshot)
 	elif is_armed and noise > 0.0:
 		_commit(&"shots_fired")
 	return true
 
 
-func resolve_hit(victim: Node, damage: float) -> void:
+func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 	var is_officer := victim is Officer
 	var killed: bool = victim.take_damage(damage)
-	hit_landed.emit(killed)
+	hit_landed.emit(killed, headshot)
 	var crime := &"assault"
 	if killed:
 		crime = &"murder_officer" if is_officer else &"murder"

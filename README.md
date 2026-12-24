@@ -206,6 +206,13 @@ Tuned with Grand Theft Auto as the reference: a character with weight, and guns 
 - **Lock-on.** Starting to aim with a controller swings the view onto the nearest person near the middle of the screen who can be seen. Mouse aim is left alone.
 - **Hit markers.** A cross flashes on the crosshair when an attack lands, red if it finished them.
 
+## Gunfights
+
+- **Cover.** F or RB presses the player up against the nearest wall, car or dumpster within reach. Low cover is crouched behind. Move left and right to slide along it; pull away, jump, sprint or press the button again to leave. Behind cover, police on the far side hit only 15% as often. Aiming leans out and gives the protection up.
+- **Weapon wheel.** Hold X or LB: time slows to a quarter, and the right stick or mouse picks from fists, the two side arms and the two heavy weapons. Letting go draws it. The D-pad and number keys still work.
+- **Reactions.** Anyone who is hit staggers and stops moving and shooting for 0.4 seconds. A shot above shoulder height is a headshot and does two and a half times the damage. Shots throw a puff of blood from people and dust from everything else.
+- **Chase camera.** At the wheel, a view left alone for a second settles low behind the car.
+
 ## Art and sound
 
 Collision and gameplay still run on plain boxes; the models are laid over them by `scripts/world/models.gd`. Buildings are covered in wall panels from the Downtown City MegaKit, merged into one mesh per building. Characters are Universal Base Characters playing the Universal Animation Library (`scripts/npc/character_model.gd`); the bodies come undressed, so a shader paints shirts, trousers and shoes on through a mask. Guns come from the Asimov Weapon Pack. Sounds are played through the `Sfx` autoload (`scripts/core/sfx.gd`). The store and the houses, which have interiors, get the same panels over their hollow shells with a gap left for the doorway (`Models.dress_shell`). Roads, crossings, manholes, planters and bollards are Downtown kit pieces, and the pavements use its concrete texture. Cars, street lamps, benches and bins are still the earlier KayKit models.

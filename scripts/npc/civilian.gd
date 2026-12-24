@@ -51,6 +51,8 @@ const FIGHT_REPORT_DELAY := 2.0
 ## Points to walk between, in world space, in a loop.
 ## The key id of this person's car, or 0. Whoever searches or carries them
 ## off gets the key.
+const STAGGER_TIME := 0.4
+var _stagger_left := 0.0
 var car_key := 0
 var waypoints := PackedVector3Array()
 ## Optional facing (rotation.y) to hold while paused at each waypoint.
@@ -125,6 +127,7 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 func take_damage(amount: float) -> bool:
 	health -= amount
 	_model.flinch()
+	_stagger_left = STAGGER_TIME
 	Sfx.play_at(&"hurt", global_position)
 	return health <= 0.0
 
@@ -208,6 +211,11 @@ func _physics_process(delta: float) -> void:
 	elif _wait_left > 0.0 and not is_nan(_wait_yaw):
 		rotation.y = lerp_angle(rotation.y, _wait_yaw, 4.0 * delta)
 
+	# Being hit stops anyone in their tracks for a moment.
+	_stagger_left = maxf(_stagger_left - delta, 0.0)
+	if _stagger_left > 0.0:
+		velocity.x = 0.0
+		velocity.z = 0.0
 	move_and_slide()
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta)
 	_update_indicator()

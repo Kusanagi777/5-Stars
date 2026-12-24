@@ -17,18 +17,21 @@ var _district: Label
 @onready var _crosshair: ColorRect = $Crosshair
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   G drop"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump   E interact   Tab loadout   Click attack   Right-click aim   R reload   1-4 draw weapon   Q holster   F cover   Hold X weapon wheel   G drop"
 const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   E get out"
 const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   D-pad left/right change weapon   X get out"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   LB/RB or D-pad left/right change weapon"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump   B crouch   X interact   Y loadout   LT aim   RT attack   R3 reload   RB cover   Hold LB weapon wheel   D-pad left/right change weapon"
 
 ## True once the last thing the player touched was a controller.
 const HIT_MARKER_TIME := 0.25
+const WHEEL_RADIUS := 170.0
 var using_controller := false
 
 var _busted_time := 0.0
 var _hit_left := 0.0
 var _hit_marker: Label
+var _wheel: Control
+var _wheel_labels: Array[Label] = []
 var _busted_text := ""
 
 
@@ -72,9 +75,50 @@ func _input(event: InputEvent) -> void:
 	_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
 
 
+## The weapon wheel: five names in a ring round the middle of the screen,
+## with the one that is picked lit up.
+func _update_wheel(combat: PlayerCombat) -> void:
+	if _wheel == null:
+		_wheel = Control.new()
+		_wheel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_wheel)
+		var shade := ColorRect.new()
+		shade.color = Color(0, 0, 0, 0.45)
+		shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_wheel.add_child(shade)
+		_wheel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		for i in 5:
+			var label := Label.new()
+			label.add_theme_font_size_override(&"font_size", 22)
+			label.add_theme_color_override(&"font_outline_color", Color.BLACK)
+			label.add_theme_constant_override(&"outline_size", 5)
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			label.size = Vector2(220, 60)
+			_wheel.add_child(label)
+			_wheel_labels.append(label)
+	_wheel.visible = combat.wheel_open
+	if not combat.wheel_open:
+		return
+	var centre := get_viewport().get_visible_rect().size / 2
+	var choices := combat.wheel_choices()
+	for i in 5:
+		var label := _wheel_labels[i]
+		var turn := i * TAU / 5.0
+		label.position = centre + Vector2(sin(turn), -cos(turn)) * WHEEL_RADIUS - label.size / 2
+		var id := choices[i]
+		label.text = "Fists" if id == &"" else ("Empty" if id == &"none" else String(Loadout.ITEMS[id]["name"]))
+		var picked := i == combat.wheel_pick
+		label.modulate = Color(1.0, 0.85, 0.2) if picked else (Color(1, 1, 1, 0.35) if id == &"none" else Color.WHITE)
+		label.scale = Vector2.ONE * (1.25 if picked else 1.0)
+		label.pivot_offset = label.size / 2
+
+
 ## White for a hit, red for one that finished them.
-func _on_hit_landed(killed: bool) -> void:
-	_hit_left = HIT_MARKER_TIME
+func _on_hit_landed(killed: bool, headshot: bool) -> void:
+	_hit_left = HIT_MARKER_TIME * (1.6 if headshot else 1.0)
+	_hit_marker.text = "X" if headshot else "x"
 	_hit_marker.add_theme_color_override(&"font_color", Color(1.0, 0.25, 0.2) if killed else Color.WHITE)
 
 
@@ -139,6 +183,7 @@ func _update_witnesses() -> void:
 		_hit_marker.visible = _hit_left > 0.0
 		_hit_marker.modulate.a = _hit_left / HIT_MARKER_TIME
 		_hit_marker.position = get_viewport().get_visible_rect().size / 2 - _hit_marker.size / 2
+		_update_wheel(combat)
 		if player.vehicle != null:
 			_controls.text = CONTROLLER_DRIVING_HINT if using_controller else KEYBOARD_DRIVING_HINT
 		else:
