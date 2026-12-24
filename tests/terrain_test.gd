@@ -93,6 +93,62 @@ func _run() -> void:
 	_check(car.global_position.y > from_height + 2.0, "a car drives up a hillside")
 	_check(car.is_grounded and absf(car.speed) < 0.5, "and comes to rest with its wheels on the ground")
 
+	Input.action_press("interact")
+	await _physics_frames(3)
+	Input.action_release("interact")
+	await _physics_frames(3)
+
+	# --- Real streets. ---
+	var streets: GDScript = load("res://scripts/world/streets.gd")
+	_check(streets.chunk_count() > 1000, "over a thousand squares of land have roads on them")
+	var ground_checked := 0
+	var ground_ok := 0
+	var bridge: Dictionary = {}
+	var street: Dictionary = {}
+	for cx in range(120, 170, 3):
+		for cz in range(40, 70, 3):
+			for run: Dictionary in streets.runs(Vector2i(cx / 4, cz / 4)):
+				var points: PackedVector3Array = run.points
+				var middle := points[points.size() / 2]
+				if run.bridge:
+					if points.size() >= 12 and land.is_water(middle.x, middle.z) and run.half_width > 4.0 and bridge.is_empty():
+						bridge = run
+					continue
+				if points.size() >= 6 and street.is_empty() and middle.distance_to(Vector3.ZERO) > 600.0:
+					street = run
+				ground_checked += 1
+				var gap: float = middle.y - land.height_at(middle.x, middle.z)
+				if gap > -0.05:
+					ground_ok += 1
+	_check(ground_checked > 200 and ground_ok >= ground_checked * 0.995,
+		"the land lies under the ground roads (%d of %d checked)" % [ground_ok, ground_checked])
+	_check(not street.is_empty() and not bridge.is_empty(), "there are streets, and bridges over the rivers")
+
+	var spot: Vector3 = street.points[2]
+	_player.global_position = spot + Vector3.UP * 0.5
+	terrain.build_around(spot)
+	await _physics_frames(30)
+	_check(_player.is_on_floor() and absf(_player.global_position.y - spot.y) < 0.4, "a street holds the player up at its own height")
+
+	var deck: PackedVector3Array = bridge.points
+	terrain.build_around(deck[1])
+	car.global_position = deck[1] + Vector3.UP * 0.5
+	var along := deck[2] - deck[1]
+	car.rotation.y = atan2(-along.x, -along.z)
+	_player.global_position = deck[1] + Vector3.UP * 2.0
+	await _physics_frames(5)
+	car._on_door_used(_player)
+	Input.action_press("accelerate")
+	await _physics_frames(150)
+	Input.action_release("accelerate")
+	var nearest := 0
+	for index in deck.size():
+		if deck[index].distance_to(car.global_position) < deck[nearest].distance_to(car.global_position):
+			nearest = index
+	_check(nearest >= 4, "a car drives out along a river bridge")
+	_check(car.is_grounded and absf(car.global_position.y - deck[nearest].y) < 1.0, "and stays on the deck")
+	_check(car.global_position.y > land.WATER_LEVEL + 6.0, "well above the water")
+
 	print("Terrain test: ", "PASSED" if _failures == 0 else "%d FAILED" % _failures)
 	quit(_failures)
 

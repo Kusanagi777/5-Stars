@@ -1,0 +1,435 @@
+"""Builds the game's land and streets from real data for central Chongqing.
+
+Land: Terrarium elevation tiles (Mapzen/AWS open data, SRTM-derived) for the
+Yuzhong peninsula, smoothed to take out building noise, with the two rivers
+flattened and a level pad for the hand-built city centre at Jiefangbei.
+
+Streets: OpenStreetMap roads (tools/data/chongqing_streets.json.gz, via
+Overture Maps). Every drivable road gets a height at each point: on the
+ground it follows the land, smoothed; on a bridge it runs straight between
+its ends, lifted over whatever it crosses. The land is then cut and filled
+to sit just under the ground roads.
+
+Writes, in assets/chongqing/:
+  height.png  height packed into red (high byte) and green (low byte), one
+              pixel per terrain vertex
+  roads.png   where ground roads are, for colouring the land
+  roads.bin   the road ribbons, grouped by terrain chunk
+
+Run: python3 tools/make_chongqing.py
+Needs numpy, scipy and Pillow. Elevation tiles are cached in /tmp.
+"""
+import gzip
+import io
+import json
+import math
+import os
+import ssl
+import struct
+import urllib.request
+from collections import defaultdict
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage, sparse
+from scipy.sparse.linalg import spsolve
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "..", "assets", "chongqing")
+
+ZOOM = 13
+WEST, EAST, NORTH, SOUTH = 106.4725, 106.6088, 29.5935, 29.5335
+# The hand-built city centre sits where Jiefangbei is.
+ORIGIN_LON, ORIGIN_LAT = 106.5770, 29.5590
+UPSCALE = 2
+WATER_BELOW = 173.0     # metres above sea level: anything lower is river
+WATER_SURFACE = 168.0
+RIVER_BED = 163.0
+SMALLEST_ISLAND = 700   # source pixels; smaller land inside a river is noise
+# The levelled pad for the hand-built map, in game metres around the origin,
+# and how far it takes to blend back into the real slope.
+PAD_MIN, PAD_MAX, PAD_BLEND = -140.0, 225.0, 180.0
+PAD_HEIGHT = -0.05
+# The hand-built map's own ground. Real roads stop at its edge.
+SLAB_MIN, SLAB_MAX = -128.0, 212.0
+HEIGHT_OFFSET, HEIGHT_SCALE = 200.0, 64.0
+
+CHUNK_CELLS = 32
+ROAD_STEP = 10.0        # metres between road points at most
+# Full widths in metres: (two-way, one-way).
+WIDTHS = {
+    "motorway": (20.0, 12.0), "trunk": (18.0, 11.0), "primary": (16.0, 10.0),
+    "secondary": (12.0, 8.0), "tertiary": (9.0, 7.0), "residential": (7.0, 6.0),
+    "unclassified": (7.0, 6.0), "living_street": (6.0, 5.0), "service": (5.0, 4.5),
+}
+CLASSES = list(WIDTHS)
+LINK_WIDTH = 6.5
+GROUND_PULL = 0.05      # how hard a ground road is held to the land; lower is smoother
+CLEARANCE = 6.5         # metres a bridge keeps above a road it crosses
+WATER_CLEARANCE = 9.0
+CAUSEWAY = 2.5          # ground roads stay this far above the water
+ROAD_BED = 0.35         # the land sits this far under a ground road
+SHOULDER = 12.0         # level ground kept either side of a road's edge
+UNDER_ROAD = 9.0       # the land is kept below a road this far past its edge
+BANK = 22.0             # and the width of the slope back to the real land
+FAR_CLASSES = ("motorway", "trunk", "primary")
+
+
+def tile_xy(lon: float, lat: float) -> tuple[float, float]:
+    n = 2 ** ZOOM
+    x = (lon + 180) / 360 * n
+    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+    return x, y
+
+
+def fetch_elevation() -> tuple[np.ndarray, int, int]:
+    x0, y0 = tile_xy(WEST, NORTH)
+    x1, y1 = tile_xy(EAST, SOUTH)
+    xs = range(int(x0), int(x1) + 1)
+    ys = range(int(y0), int(y1) + 1)
+    bundle = os.path.expanduser("~/.ccr/ca-bundle.crt")
+    context = ssl.create_default_context(cafile=bundle if os.path.exists(bundle) else None)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
+    mosaic = np.zeros((len(ys) * 256, len(xs) * 256), np.float32)
+    for j, y in enumerate(ys):
+        for i, x in enumerate(xs):
+            cache = f"/tmp/terrarium_{ZOOM}_{x}_{y}.png"
+            if not os.path.exists(cache):
+                url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{ZOOM}/{x}/{y}.png"
+                with open(cache, "wb") as file:
+                    file.write(opener.open(url, timeout=40).read())
+            pixels = np.asarray(Image.open(cache).convert("RGB"), np.float32)
+            mosaic[j * 256:(j + 1) * 256, i * 256:(i + 1) * 256] = pixels[..., 0] * 256 + pixels[..., 1] + pixels[..., 2] / 256 - 32768
+    return mosaic, xs[0], ys[0]
+
+
+class Land:
+    """The height grid and how game metres map onto it."""
+
+    def __init__(self) -> None:
+        mosaic, tile_x, tile_y = fetch_elevation()
+        x0, y0 = tile_xy(WEST, NORTH)
+        x1, y1 = tile_xy(EAST, SOUTH)
+        left, top = round((x0 - tile_x) * 256), round((y0 - tile_y) * 256)
+        right, bottom = round((x1 - tile_x) * 256), round((y1 - tile_y) * 256)
+        raw = mosaic[top:bottom, left:right]
+
+        # Rivers: low ground, with gaps closed and specks of land removed.
+        water = ndimage.binary_closing(raw < WATER_BELOW, iterations=2)
+        labels, count = ndimage.label(water)
+        sizes = ndimage.sum(water, labels, range(1, count + 1))
+        water = np.isin(labels, [i + 1 for i, size in enumerate(sizes) if size > 2000])
+        labels, count = ndimage.label(~water)
+        sizes = ndimage.sum(~water, labels, range(1, count + 1))
+        water |= np.isin(labels, [i + 1 for i, size in enumerate(sizes) if size < SMALLEST_ISLAND])
+
+        land = ndimage.gaussian_filter(ndimage.median_filter(raw, 5), 1.2)
+        land = np.maximum(land, WATER_SURFACE + 2.0)
+        # Banks slope into the river over a few pixels instead of dropping off.
+        shore = np.clip(ndimage.distance_transform_edt(~water) / 3.0, 0, 1)
+        height = np.where(water, RIVER_BED, WATER_SURFACE - 1.0 + (land - WATER_SURFACE + 1.0) * shore)
+        height = ndimage.gaussian_filter(height, 0.7)
+        height = ndimage.zoom(height, UPSCALE, order=3)
+
+        self.cell = 156543.03392 * math.cos(math.radians(ORIGIN_LAT)) / 2 ** ZOOM / UPSCALE
+        ox, oy = tile_xy(ORIGIN_LON, ORIGIN_LAT)
+        self.origin_x = ((ox - tile_x) * 256 - left) * UPSCALE
+        self.origin_y = ((oy - tile_y) * 256 - top) * UPSCALE
+        # The centre's towers read as ground in the data, so take the level of
+        # the streets around them rather than the height at the origin itself.
+        reach = int((PAD_MAX - PAD_MIN + PAD_BLEND) / self.cell)
+        around = height[int(self.origin_y) - reach:int(self.origin_y) + reach, int(self.origin_x) - reach:int(self.origin_x) + reach]
+        self.sea_level = float(np.percentile(around[around > WATER_BELOW + 5], 40))
+        height -= self.sea_level
+        self.water_level = WATER_SURFACE - self.sea_level
+
+        self.rows, self.columns = height.shape
+        self.gx = (np.arange(self.columns) - self.origin_x) * self.cell
+        self.gz = (np.arange(self.rows) - self.origin_y) * self.cell
+        dx = np.maximum(np.maximum(PAD_MIN - self.gx, self.gx - PAD_MAX), 0)[None, :]
+        dz = np.maximum(np.maximum(PAD_MIN - self.gz, self.gz - PAD_MAX), 0)[:, None]
+        blend = np.clip(np.hypot(dx, dz) / PAD_BLEND, 0, 1)
+        blend = blend * blend * (3 - 2 * blend)
+        self.height = (PAD_HEIGHT + (height - PAD_HEIGHT) * blend).astype(np.float64)
+
+    def at(self, x: np.ndarray, z: np.ndarray) -> np.ndarray:
+        u = np.clip(x / self.cell + self.origin_x, 0, self.columns - 1.001)
+        v = np.clip(z / self.cell + self.origin_y, 0, self.rows - 1.001)
+        return ndimage.map_coordinates(self.height, [v, u], order=1)
+
+
+def load_ways() -> list[dict]:
+    with gzip.open(os.path.join(HERE, "data", "chongqing_streets.json.gz"), "rt") as file:
+        data = json.load(file)
+    ways = []
+    for way in data["ways"]:
+        if way["kind"] != "road" or way["class"] not in WIDTHS:
+            continue
+        if way.get("closed") or way.get("building") or way.get("indoor"):
+            continue
+        ways.append(way)
+    return ways
+
+
+class Network:
+    """Every road point as a node, joined along the roads."""
+
+    def __init__(self, ways: list[dict]) -> None:
+        self.xz: list[tuple[float, float]] = []
+        self.index: dict[tuple[float, float], int] = {}
+        self.pieces: list[dict] = []    # class, width, bridge, level, nodes
+        for way in ways:
+            two_way, one_way = WIDTHS[way["class"]]
+            width = one_way if way.get("oneway") else two_way
+            if way.get("subclass") == "link":
+                width = LINK_WIDTH
+            run: list[int] = []
+            previous = None
+            for point in way["points"]:
+                inside = SLAB_MIN < point[0] < SLAB_MAX and SLAB_MIN < point[1] < SLAB_MAX
+                if inside:
+                    self._close(run, way, width)
+                    run, previous = [], None
+                    continue
+                if previous is not None:
+                    steps = max(1, math.ceil(math.dist(previous, point) / ROAD_STEP))
+                    for step in range(1, steps):
+                        t = step / steps
+                        run.append(self._node((previous[0] + (point[0] - previous[0]) * t, previous[1] + (point[1] - previous[1]) * t), False))
+                run.append(self._node((point[0], point[1]), True))
+                previous = point
+            self._close(run, way, width)
+        self.xz_array = np.array(self.xz)
+
+    def _node(self, point: tuple[float, float], shared: bool) -> int:
+        if shared and point in self.index:
+            return self.index[point]
+        self.xz.append(point)
+        if shared:
+            self.index[point] = len(self.xz) - 1
+        return len(self.xz) - 1
+
+    def _close(self, run: list[int], way: dict, width: float) -> None:
+        if len(run) < 2:
+            return
+        self.pieces.append({"class": way["class"], "width": width, "bridge": bool(way.get("bridge")),
+            "level": max(way.get("level") or 0, 0), "nodes": run})
+
+
+def solve_heights(net: Network, land: Land) -> np.ndarray:
+    count = len(net.xz)
+    ground = land.at(net.xz_array[:, 0], net.xz_array[:, 1])
+    target = np.maximum(ground, land.water_level + CAUSEWAY)
+    on_ground = np.zeros(count, bool)
+    rows, columns = [], []
+    for piece in net.pieces:
+        nodes = piece["nodes"]
+        if not piece["bridge"]:
+            on_ground[nodes] = True
+        rows += nodes[:-1]
+        columns += nodes[1:]
+    rows_a, columns_a = np.array(rows), np.array(columns)
+    ones = np.ones(len(rows_a))
+    adjacency = sparse.coo_matrix((ones, (rows_a, columns_a)), shape=(count, count))
+    adjacency = ((adjacency + adjacency.T) > 0).astype(np.float64).tocsr()
+    laplacian = sparse.diags(np.asarray(adjacency.sum(axis=1)).ravel()) - adjacency
+
+    crossings = find_crossings(net)
+    print(f"  {count} road points, {len(crossings)} bridges over roads")
+    over_water = (~on_ground) & (ground < land.water_level)
+    floor = np.where(on_ground, -np.inf, np.where(over_water, land.water_level + WATER_CLEARANCE, ground + 0.5))
+    pinned = np.full(count, -np.inf)
+    heights = target.copy()
+    for round_number in range(8):
+        pull = np.where(on_ground, GROUND_PULL, 0.0)
+        goal = target.copy()
+        held = pinned > -np.inf
+        pull[held] = 2000.0
+        goal[held] = pinned[held]
+        heights = spsolve((laplacian + sparse.diags(pull + 1e-9)).tocsc(), pull * goal + 1e-9 * target)
+        need = floor.copy()
+        for upper, lower in crossings:
+            np.maximum.at(need, upper, heights[lower].max() + CLEARANCE)
+        short = heights < need - 0.25
+        if not short.any():
+            break
+        pinned[short] = np.maximum(pinned[short], need[short])
+        print(f"  round {round_number}: lifting {int(short.sum())} bridge points")
+    return heights
+
+
+def find_crossings(net: Network) -> list[tuple[list[int], list[int]]]:
+    """Pairs of (upper segment's nodes, lower segment's nodes) where a bridge
+    passes over another road without joining it."""
+    xz = net.xz_array
+    grid = defaultdict(list)
+    segments = []
+    for piece_index, piece in enumerate(net.pieces):
+        nodes = piece["nodes"]
+        for a, b in zip(nodes[:-1], nodes[1:]):
+            segments.append((a, b, piece_index))
+            mid = (xz[a] + xz[b]) / 2
+            grid[(int(mid[0] // 30), int(mid[1] // 30))].append(len(segments) - 1)
+
+    def crosses(p, q, r, s) -> bool:
+        def side(a, b, c):
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        return side(p, q, r) * side(p, q, s) < 0 and side(r, s, p) * side(r, s, q) < 0
+
+    found = []
+    for index, (a, b, piece_index) in enumerate(segments):
+        piece = net.pieces[piece_index]
+        if not piece["bridge"]:
+            continue
+        mid = (xz[a] + xz[b]) / 2
+        cx, cz = int(mid[0] // 30), int(mid[1] // 30)
+        for gx in range(cx - 1, cx + 2):
+            for gz in range(cz - 1, cz + 2):
+                for other_index in grid.get((gx, gz), ()):
+                    c, d, other_piece_index = segments[other_index]
+                    if other_piece_index == piece_index or len({a, b, c, d}) < 4:
+                        continue
+                    other = net.pieces[other_piece_index]
+                    if other["level"] > piece["level"] or (other["level"] == piece["level"] and other["bridge"]):
+                        continue
+                    if crosses(xz[a], xz[b], xz[c], xz[d]):
+                        found.append(([a, b], [c, d]))
+    return found
+
+
+def grade(net: Network, heights: np.ndarray, land: Land) -> None:
+    """Cuts and fills the land so it lies just under every ground road."""
+    nearest = np.full(land.height.shape, np.inf)
+    bed = np.zeros(land.height.shape)
+    flat = np.zeros(land.height.shape)
+    # The lowest road bed over each cell: where roads at different heights
+    # run side by side the land takes the lower, and the higher one stands
+    # on its retaining wall.
+    lowest = np.full(land.height.shape, np.inf)
+    xz = net.xz_array
+    for piece in net.pieces:
+        if piece["bridge"]:
+            continue
+        cover = piece["width"] / 2 + UNDER_ROAD
+        level = piece["width"] / 2 + SHOULDER
+        reach = level + BANK
+        nodes = piece["nodes"]
+        for a, b in zip(nodes[:-1], nodes[1:]):
+            ax, az = xz[a]
+            bx, bz = xz[b]
+            c0 = max(int((min(ax, bx) - reach) / land.cell + land.origin_x), 0)
+            c1 = min(int((max(ax, bx) + reach) / land.cell + land.origin_x) + 2, land.columns)
+            r0 = max(int((min(az, bz) - reach) / land.cell + land.origin_y), 0)
+            r1 = min(int((max(az, bz) + reach) / land.cell + land.origin_y) + 2, land.rows)
+            if c0 >= c1 or r0 >= r1:
+                continue
+            px = land.gx[None, c0:c1] - ax
+            pz = land.gz[r0:r1, None] - az
+            dx, dz = bx - ax, bz - az
+            raw_along = (px * dx + pz * dz) / max(dx * dx + dz * dz, 1e-6)
+            beside = (raw_along > -0.02) & (raw_along < 1.02)
+            along = np.clip(raw_along, 0, 1)
+            distance = np.hypot(px - along * dx, pz - along * dz)
+            window = (slice(r0, r1), slice(c0, c1))
+            closer = distance - level < nearest[window] - flat[window]
+            closer &= distance < reach
+            nearest[window] = np.where(closer, distance, nearest[window])
+            flat[window] = np.where(closer, level, flat[window])
+            under = heights[a] + (heights[b] - heights[a]) * along - ROAD_BED
+            bed[window] = np.where(closer, under, bed[window])
+            lowest[window] = np.minimum(lowest[window], np.where(beside & (distance < cover), under, np.inf))
+    blend = np.clip((nearest - flat) / BANK, 0, 1)
+    blend = blend * blend * (3 - 2 * blend)
+    touched = np.isfinite(nearest)
+    land.height = np.where(touched, bed + (land.height - bed) * blend, land.height)
+    land.height = np.minimum(land.height, lowest)
+
+
+def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
+    xz = net.xz_array
+    degree = np.zeros(len(net.xz), int)
+    for piece in net.pieces:
+        nodes = piece["nodes"]
+        np.add.at(degree, nodes[1:-1], 2)
+        np.add.at(degree, [nodes[0], nodes[-1]], 1)
+    chunks = defaultdict(list)
+    far = []
+    mask = Image.new("L", (land.columns * 2, land.rows * 2), 0)
+    draw = ImageDraw.Draw(mask)
+    for piece in net.pieces:
+        nodes = np.array(piece["nodes"])
+        points = xz[nodes]
+        tangent = np.gradient(points, axis=0)
+        tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-6)
+        # Parapets open up around junctions so joining roads can get on.
+        joined = degree[nodes] > 2
+        joined[0] |= degree[nodes[0]] > 1
+        joined[-1] |= degree[nodes[-1]] > 1
+        opened = ndimage.binary_dilation(joined, iterations=2)
+        rows = np.column_stack([points[:, 0], heights[nodes], points[:, 1], -tangent[:, 1], tangent[:, 0], opened.astype(float)]).astype("<f4")
+        flags = 1 if piece["bridge"] else 0
+        header = lambda count: struct.pack("<BBfH", CLASSES.index(piece["class"]), flags, piece["width"] / 2, count)
+        if piece["bridge"] and piece["class"] in FAR_CLASSES:
+            thin = np.vstack([rows[:-1:3], rows[-1:]])
+            far.append(header(len(thin)) + thin.tobytes())
+        if not piece["bridge"]:
+            pixels = [((x / land.cell + land.origin_x) * 2, (z / land.cell + land.origin_y) * 2) for x, z in points]
+            draw.line(pixels, fill=255, width=max(2, round(piece["width"] / land.cell * 2)))
+        mids = (points[:-1] + points[1:]) / 2
+        keys = np.floor(np.column_stack([mids[:, 0] / land.cell + land.origin_x, mids[:, 1] / land.cell + land.origin_y]) / CHUNK_CELLS).astype(int)
+        start = 0
+        for index in range(1, len(keys) + 1):
+            if index == len(keys) or (keys[index] != keys[start]).any():
+                part = rows[start:index + 1]
+                chunks[tuple(keys[start])].append(header(len(part)) + part.tobytes())
+                start = index
+    chunks[(32767, 32767)] = far
+    table, body = b"", b""
+    table_size = 8 + 12 * len(chunks)
+    for (cx, cz), runs in sorted(chunks.items()):
+        table += struct.pack("<hhII", cx, cz, table_size + len(body), len(runs))
+        body += b"".join(runs)
+    with open(os.path.join(OUT, "roads.bin"), "wb") as file:
+        file.write(b"CQR1" + struct.pack("<I", len(chunks)) + table + body)
+    mask.save(os.path.join(OUT, "roads.png"))
+    print(f"  roads.bin {len(table) + len(body) + 8} bytes, {len(chunks) - 1} chunks with roads, {len(far)} far bridges")
+
+
+def write_height(land: Land) -> None:
+    packed = np.clip(np.round((land.height + HEIGHT_OFFSET) * HEIGHT_SCALE), 0, 65535).astype(np.uint16)
+    image = np.zeros((land.rows, land.columns, 3), np.uint8)
+    image[..., 0] = packed >> 8
+    image[..., 1] = packed & 255
+    Image.fromarray(image).save(os.path.join(OUT, "height.png"))
+
+
+def main() -> None:
+    land = Land()
+    print(f"size {land.columns}x{land.rows}  metres_per_pixel {land.cell:.5f}")
+    print(f"origin_pixel {land.origin_x:.2f} {land.origin_y:.2f}  sea_level_of_origin {land.sea_level:.1f}")
+    print(f"water_level {land.water_level:.2f}")
+    net = Network(load_ways())
+    heights = solve_heights(net, land)
+    steepest = 0.0
+    lengths, grades = [], []
+    for piece in net.pieces:
+        nodes = np.array(piece["nodes"])
+        run = np.linalg.norm(np.diff(net.xz_array[nodes], axis=0), axis=1)
+        rise = np.abs(np.diff(heights[nodes]))
+        keep = run > 2.0
+        lengths.append(run[keep])
+        grades.append(rise[keep] / run[keep])
+    lengths, grades = np.concatenate(lengths), np.concatenate(grades)
+    print(f"  {lengths.sum() / 1000:.0f} km of road; grade percentiles 50/90/99/max: "
+        + " ".join(f"{np.percentile(grades, p) * 100:.0f}%" for p in (50, 90, 99, 100)))
+    grade(net, heights, land)
+    write_roads(net, heights, land)
+    write_height(land)
+    print(f"height range {land.height.min():.1f} {land.height.max():.1f}")
+    preview = np.clip((land.height - land.height.min()) / (land.height.max() - land.height.min()), 0, 1)
+    Image.fromarray((preview * 255).astype(np.uint8)).save("/tmp/chongqing_preview.png")
+
+
+if __name__ == "__main__":
+    main()
+

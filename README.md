@@ -228,7 +228,9 @@ The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. Thi
 - **Built as you go.** Ground within about 800 metres of the camera is built with collision in 266 metre squares; the rest is one coarse backdrop.
 - **A way out.** The highway now passes out of the centre through gaps in the surrounding facades, on all four sides.
 - **Cars on hills.** Cars follow slopes, tilt with them and fall off drops.
-- **Not yet.** No roads, bridges or buildings outside the centre, police do not path there, and the rivers can be walked into. `tools/make_chongqing_heightmap.py` rebuilds the height image.
+- **Real streets.** 1,195 km of drivable road from OpenStreetMap: every motorway, main road, street and service road, on the ground and on bridges. Each road has a height at every point. Ground roads follow the land, smoothed, and the land is cut and filled to sit just under them, with retaining walls where it falls away. Bridges run straight between their ends, are lifted 6.5 m over any road they cross and 9 m over the rivers, and have decks, parapets and piers.
+- **Built as you go.** Roads are built with the land, square by square. The big bridges and a painted map of the ground roads show from any distance.
+- **Not yet.** Tunnels are laid over the hills instead of through them. No lane markings, pavements, footpaths, steps, railways or buildings outside the centre. Real roads stop at the edge of the hand-built centre rather than joining its streets. Police do not path out there, and the rivers can be walked into. `tools/make_chongqing.py` rebuilds the land and the roads; `assets/chongqing/roads.bin` is read as a plain file, so an export preset must include `*.bin`.
 
 ## Art and sound
 
