@@ -203,6 +203,9 @@ func _ready() -> void:
 	terrain.name = "Terrain"
 	add_child(terrain)
 	add_child(Interiors.new(terrain))
+	var life := CityLife.new()
+	life.name = "CityLife"
+	add_child(life)
 
 
 func _build_ground() -> void:

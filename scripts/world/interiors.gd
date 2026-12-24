@@ -22,6 +22,12 @@ const SIGN_RANGE := 70.0
 const FURNISH_RANGE := 45.0
 const FORGET_RANGE := 110.0
 const CHECK_EVERY := 0.4
+## How far along the wall from the door a fence or dealer hatch stands.
+const HATCH_ASIDE := 1.9
+## The space in front of a warehouse where a stolen car can be sold.
+const CAR_DROP_SIZE := Vector3(9.0, 4.0, 10.0)
+## What a dealer pays for a captive delivered alive, as in the old centre.
+const CAPTIVE_PAYOUT := 1500
 
 enum { FLAT, CORNER_SHOP, NOODLE_SHOP, TEAHOUSE, MAHJONG_PARLOUR, PAWN_SHOP, PHARMACY, NET_CAFE, WORKSHOP, OFFICE,
 	TOWER_LOBBY, WAREHOUSE, CLINIC, BANK }
@@ -151,6 +157,12 @@ static func place_name(front: Dictionary) -> String:
 
 
 func _hang_sign(front: Dictionary) -> Node3D:
+	# Everything on the front hangs off one node at the door, facing out:
+	# x along the wall, z out into the street.
+	var holder := Node3D.new()
+	add_child(holder)
+	holder.global_position = front.door
+	holder.rotation.y = atan2(front.out.x, front.out.z)
 	var label := Label3D.new()
 	label.text = place_name(front)
 	var shop: bool = front.occupant in SHOPS
@@ -158,10 +170,66 @@ func _hang_sign(front: Dictionary) -> Node3D:
 	label.outline_size = 12
 	label.pixel_size = 0.008
 	label.modulate = Color(1.0, 0.9, 0.5) if shop else Color(0.9, 0.9, 0.9)
-	add_child(label)
-	label.global_position = front.door + front.out * 0.08 + Vector3.UP * minf(2.75, front.height - 0.3)
-	label.rotation.y = atan2(front.out.x, front.out.z)
-	return label
+	label.position = Vector3(0, minf(2.75, front.height - 0.3), 0.08)
+	holder.add_child(label)
+	if front.occupant == PAWN_SHOP:
+		_fence_counter(holder)
+	elif front.occupant == WAREHOUSE:
+		_dealer_hatch(holder)
+	return holder
+
+
+## Every pawn shop buys loot at a counter beside its door, as the one in
+## the old centre does.
+func _fence_counter(holder: Node3D) -> void:
+	var counter := Greybox.box(holder, "FenceCounter", Vector3(HATCH_ASIDE, 0.6, 0.3), Vector3(1.4, 1.2, 0.6), Color(0.3, 0.22, 0.1))
+	var sale := Interactable.create("sell your loot", 1.0, &"", false, 1.0)
+	sale.completed.connect(func(_player: Player) -> void: Wallet.sell_loot())
+	sale.add_to_group(&"fence_counter")
+	counter.add_child(sale)
+	_tag(holder, "WE BUY ANYTHING", Vector3(HATCH_ASIDE, 1.6, 0.1))
+
+
+## Every warehouse has a black market dealer at a hatch beside its door,
+## who sells gear and buys captives, and a bay in front that takes cars.
+func _dealer_hatch(holder: Node3D) -> void:
+	var hatch := Greybox.box(holder, "DealerHatch", Vector3(HATCH_ASIDE, 0.6, 0.3), Vector3(1.4, 1.2, 0.6), Color(0.25, 0.12, 0.3))
+	var trade := Interactable.create("trade with the dealer", 0.5, &"", false, 1.0)
+	var has_captive := func(player: Player) -> bool: return player.carried != null and player.carried.alive
+	trade.dynamic_prompt = func(player: Player) -> String:
+		return "hand over the captive" if has_captive.call(player) else trade.prompt
+	trade.completed.connect(func(player: Player) -> void:
+		if has_captive.call(player):
+			player.take_carried()
+			Wallet.add_cash(CAPTIVE_PAYOUT)
+		else:
+			get_tree().call_group(&"shop_screen", &"open_shop"))
+	trade.add_to_group(&"dealer_hatch")
+	hatch.add_child(trade)
+	_tag(holder, "CAR DROP", Vector3(0, 3.4, 0.1))
+	var drop := Area3D.new()
+	drop.name = "CarDrop"
+	drop.collision_layer = 0
+	drop.collision_mask = Car.LAYER
+	var shape := BoxShape3D.new()
+	shape.size = CAR_DROP_SIZE
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	drop.add_child(collision)
+	drop.position = Vector3(0, 1.0, CAR_DROP_SIZE.z / 2 + 0.5)
+	drop.add_to_group(&"car_drops")
+	holder.add_child(drop)
+
+
+func _tag(holder: Node3D, text: String, at: Vector3) -> void:
+	var tag := Label3D.new()
+	tag.text = text
+	tag.font_size = 36
+	tag.outline_size = 8
+	tag.pixel_size = 0.008
+	tag.modulate = Color(0.95, 0.75, 0.3)
+	tag.position = at
+	holder.add_child(tag)
 
 
 ## Builds the inside of a room. Furniture is placed in the room's own space:

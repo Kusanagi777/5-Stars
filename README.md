@@ -246,6 +246,15 @@ The city is being rebuilt at the real size of Chongqing's Yuzhong peninsula. Thi
 - A level ring road runs round the old centre, a little outside its edge. All twenty of the centre's road ends run onto it, and the real streets that used to stop at the centre's edge join it, so a car can drive out into the city and back.
 - Being caught or shot down puts the city back to an ordinary day: heat is cleared, witnesses calm down, bodies are removed, the extra police leave, and alarms and cameras go quiet.
 
+## Life in the real city
+
+- `assets/chongqing/graph.bin` (made by `tools/make_chongqing.py`, read by `StreetGraph`) records how the real roads join: every road point and the way on from each, one-way streets one way only.
+- `CityLife` keeps about twelve pedestrians, five cars and two police patrols round the player wherever they are in the real city. Newcomers appear a street away and those left far behind are cleared.
+- Traffic (`TrafficCar`) keeps right, follows the streets and stops for people. Stand in front of a car and pull the driver out to steal it; the driver saw who did it.
+- Police answer calls out there: officers and cars arrive a street or so away and come by the streets. Officers have no walking map outside the old centre, so they follow roads and then head straight for the player. Roadblocks are still only set up in the old centre.
+- Every pawn shop buys loot at a counter by its door. Every warehouse has a dealer's hatch by its door, for gear and captives, and takes stolen cars in front.
+- The HUD names the real city "Yuzhong".
+
 ## Textures and shaders
 
 - Building walls, roofs and room floors, the ground, the roads and the pavements carry textures from Jacob's packs. They are greyed first (`tools/make_textures.py`), so they add detail to the colours the game already chose. Each building keeps one wall material: brick, plaster, concrete, tiles or stone.

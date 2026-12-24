@@ -514,6 +514,64 @@ def grade(net: Network, heights: np.ndarray, land: Land) -> None:
             land.holes[r0:r1, c0:c1] |= near
 
 
+GRAPH_CELL = 64.0       # metres: road points are filed by square for quick lookup
+
+
+def write_graph(net: Network, heights: np.ndarray) -> None:
+    """How the roads join, for traffic, police cars and people to follow.
+
+    graph.bin: "CQG1", point count, arc count, square count, square size;
+    then each point's x, y, z; each point's first arc (one more entry than
+    points); each arc's far point; each arc's half width; each arc's flags
+    (1 bridge, 2 tunnel, 4 two-way); then each square's column, row, first
+    point and count. Points are sorted by square. A one-way street has arcs
+    one way only.
+    """
+    arcs = defaultdict(list)
+    for piece in net.pieces:
+        if piece["foot"]:
+            continue
+        flags = (1 if piece["bridge"] else 0) | (2 if piece["tunnel"] else 0) | (4 if piece["two_way"] else 0)
+        nodes = piece["nodes"]
+        for a, b in zip(nodes[:-1], nodes[1:]):
+            arcs[a].append((b, piece["width"] / 2, flags))
+            if piece["two_way"]:
+                arcs[b].append((a, piece["width"] / 2, flags))
+            else:
+                arcs.setdefault(b, arcs[b])
+    used = np.array(sorted(arcs))
+    xz = net.xz_array[used]
+    cells = np.floor(xz / GRAPH_CELL).astype(int)
+    order = np.lexsort((cells[:, 1], cells[:, 0]))
+    used, xz, cells = used[order], xz[order], cells[order]
+    renumber = {int(old): new for new, old in enumerate(used)}
+    points = np.column_stack([xz[:, 0], heights[used], xz[:, 1]]).astype("<f4")
+    first, far, widths, flag_bytes = [0], [], [], []
+    for old in used:
+        for target, half_width, flags in arcs[int(old)]:
+            far.append(renumber[target])
+            widths.append(half_width)
+            flag_bytes.append(flags)
+        first.append(len(far))
+    squares = b""
+    square_count = 0
+    start = 0
+    for index in range(1, len(cells) + 1):
+        if index == len(cells) or (cells[index] != cells[start]).any():
+            squares += struct.pack("<hhII", int(cells[start][0]), int(cells[start][1]), start, index - start)
+            square_count += 1
+            start = index
+    with open(os.path.join(OUT, "graph.bin"), "wb") as file:
+        file.write(b"CQG1" + struct.pack("<IIIf", len(used), len(far), square_count, GRAPH_CELL))
+        file.write(points.tobytes())
+        file.write(np.array(first, "<u4").tobytes())
+        file.write(np.array(far, "<u4").tobytes())
+        file.write(np.array(widths, "<f4").tobytes())
+        file.write(np.array(flag_bytes, "u1").tobytes())
+        file.write(squares)
+    print(f"  graph.bin {len(used)} points, {len(far)} arcs, {square_count} squares")
+
+
 def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
     xz = net.xz_array
     degree = np.zeros(len(net.xz), int)
@@ -802,6 +860,7 @@ def main() -> None:
     find_tubes(net, heights, land)
     grade(net, heights, land)
     write_roads(net, heights, land)
+    write_graph(net, heights)
     write_height(land)
     write_buildings(net, heights, land)
     print(f"height range {land.height.min():.1f} {land.height.max():.1f}")

@@ -74,6 +74,12 @@ const SEARCH_SECTORS := 6
 const STAGGER_TIME := 0.4
 ## How much of an officer's aim is left against someone behind cover.
 const COVER_HIT_CHANCE := 0.15
+## A point further than this from the navigation mesh is off it.
+const OFF_MESH := 4.0
+## Off the mesh, an officer further than this from where they are going
+## follows the streets there, looking the way up again every so often.
+const STREET_FROM := 22.0
+const STREET_EVERY := 2.0
 const ACCELERATION := 18.0
 const KNOCK_DECAY := 10.0
 var _knock := Vector3.ZERO
@@ -129,6 +135,8 @@ var _since_shot := INF
 var _investigate_point := Vector3.ZERO
 var _investigate_left := 0.0
 var _player: Player
+var _street := PackedInt32Array()
+var _street_wait := 0.0
 
 @onready var perception: Perception = $Eyes
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
@@ -397,7 +405,7 @@ func _chase_point(sees_player: bool, distance: float, speed: float) -> Vector3:
 	var side := to_player.normalized().cross(Vector3.UP) * (1.0 if role == 1 else -1.0)
 	var lead := dispatch.last_known_heading * minf(distance / speed, LEAD_TIME)
 	var point := _player.global_position + lead + side * minf(FLANK_OFFSET, distance * 0.5)
-	return NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), point)
+	return _on_mesh(point)
 
 
 ## The nearest spot the player cannot see, or false if there is none close.
@@ -409,7 +417,7 @@ func _find_cover() -> bool:
 	for reach in COVER_DISTANCES:
 		for step in 8:
 			var offset := Vector3.RIGHT.rotated(Vector3.UP, TAU * step / 8.0) * reach
-			var point := NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), global_position + offset)
+			var point := _on_mesh(global_position + offset)
 			var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 1.2, eye, 1)
 			if space.intersect_ray(query).is_empty():
 				continue  # The player can see this spot.
@@ -494,7 +502,7 @@ func _search(delta: float) -> Vector3:
 func _pick_search_point() -> void:
 	var offset := Vector3.RIGHT.rotated(Vector3.UP, search_angle() + randf_range(-0.5, 0.5))
 	offset *= randf_range(3.0, minf(search_radius + _search_elapsed * SEARCH_GROWTH, SEARCH_MAX_RADIUS))
-	_search_point = NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), _search_origin + offset)
+	_search_point = _on_mesh(_search_origin + offset)
 	_search_time = 5.0
 
 
@@ -510,10 +518,36 @@ func search_angle() -> float:
 	return base + TAU * step / SEARCH_SECTORS
 
 
+## The nearest walkable spot to a point, where the navigation mesh covers
+## it. Only the old centre has a mesh; out in the real city the point
+## stands as it is.
+func _on_mesh(point: Vector3) -> Vector3:
+	var nearest := NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), point)
+	return nearest if nearest.distance_to(point) < OFF_MESH else point
+
+
 ## Horizontal velocity that follows the navigation mesh toward `target`.
+## Away from the mesh, out in the real city, the officer heads straight
+## for it and slides round whatever is in the way.
 func _path_toward(target: Vector3, speed: float) -> Vector3:
 	if NavigationServer3D.map_get_iteration_id(_agent.get_navigation_map()) == 0:
 		return Vector3.ZERO  # The navigation map has not synchronised yet.
+	if _on_mesh(global_position) == global_position or _on_mesh(target) == target:
+		var aim := target
+		if _flat_distance(target) > STREET_FROM:
+			# A long way off: keep to the streets, which lead round the
+			# buildings, and cut straight across only for the last stretch.
+			_street_wait -= get_physics_process_delta_time()
+			if _street_wait <= 0.0:
+				_street_wait = STREET_EVERY
+				_street = StreetGraph.route(StreetGraph.nearest(global_position), StreetGraph.nearest(target))
+			while _street.size() > 1 and _flat_distance(StreetGraph.point(_street[0])) < 4.0:
+				_street.remove_at(0)
+			if not _street.is_empty():
+				aim = StreetGraph.point(_street[0])
+		var straight := aim - global_position
+		straight.y = 0.0
+		return straight.normalized() * speed if straight.length() > 0.5 else Vector3.ZERO
 	if _agent.target_position.distance_squared_to(target) > 0.25:
 		_agent.target_position = target
 	if _agent.is_navigation_finished():

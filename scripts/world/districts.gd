@@ -25,11 +25,19 @@ const SLUMS := {
 	"name": "The Slums", "home": Vector2(84, 84), "heat": 0.7, "tint": Color(0.6, 0.52, 0.45),
 	"pedestrians": 4, "patrols": 0,
 }
+## Everything outside the ring road: the real city, not one of the four
+## hand-built districts, so it is left out of `ALL`.
+const YUZHONG := {
+	"name": "Yuzhong", "home": Vector2(-900, 100), "heat": 1.0, "tint": Color.WHITE,
+	"pedestrians": 0, "patrols": 0,
+}
 const ALL: Array[Dictionary] = [CENTRE, INDUSTRIAL, RESIDENTIAL, SLUMS]
 
 
 ## The district a point in the world is in: the highways are the borders.
 static func at(point: Vector3) -> Dictionary:
+	if not StreetGraph.in_centre(point):
+		return YUZHONG
 	var east := point.x > Roads.HIGHWAY
 	var south := point.z > Roads.HIGHWAY
 	if east:
