@@ -153,6 +153,10 @@ func attack() -> bool:
 
 	if victim is Civilian and stats.get("tranquilliser", false):
 		victim.knock_out(_commit(&"kidnapping"))
+	elif victim != null and victim.has_method(&"destroy") and is_armed:
+		victim.destroy()  # Something breakable, like a camera.
+		if noise > 0.0:
+			_commit(&"shots_fired")
 	elif victim != null and victim.has_method(&"take_damage"):
 		resolve_hit(victim, stats["damage"])
 	elif is_armed and noise > 0.0:

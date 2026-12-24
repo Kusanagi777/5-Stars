@@ -86,6 +86,8 @@ func _ready() -> void:
 		house.lock()
 	_spawn_police()
 	_build_car_drop()
+	for store: Store in get_tree().get_nodes_in_group(&"store"):
+		store.hire_guard()
 	_spawn_cars()
 
 

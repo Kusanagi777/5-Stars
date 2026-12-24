@@ -29,6 +29,8 @@ const AIM_DISTANCE := 2.6
 const AIM_FOV := 50.0
 const AIM_LOOK_SCALE := 0.6
 const CAMERA_LERP_SPEED := 12.0
+## Room kept between the shoulder camera and a wall beside the player.
+const CAMERA_WALL_GAP := 0.3
 const MAX_HEALTH := 100.0
 ## Seconds without being hurt before health starts to come back.
 const REGEN_DELAY := 6.0
@@ -316,6 +318,14 @@ func _update_camera(delta: float) -> void:
 		distance = AIM_DISTANCE
 		offset = AIM_SHOULDER_OFFSET
 		fov = AIM_FOV
+	# Next to a wall on the right, tuck the camera in so it stays indoors.
+	if offset > 0.0:
+		var from := _pivot.global_position
+		var side := _pivot.global_basis.x
+		var query := PhysicsRayQueryParameters3D.create(from, from + side * (offset + CAMERA_WALL_GAP), 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			offset = maxf(from.distance_to(hit["position"]) - CAMERA_WALL_GAP, 0.0)
 	var weight := minf(CAMERA_LERP_SPEED * delta, 1.0)
 	_spring_arm.spring_length = lerpf(_spring_arm.spring_length, distance, weight)
 	_camera.h_offset = lerpf(_camera.h_offset, offset, weight)

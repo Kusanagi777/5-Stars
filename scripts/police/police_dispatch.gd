@@ -118,7 +118,7 @@ func spawn_reinforcement(at: Vector3) -> Officer:
 func _send_reinforcements() -> void:
 	var on_duty := 0
 	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
-		if officer.state != Officer.State.LEAVE:
+		if officer.state != Officer.State.LEAVE and not officer.is_guard:
 			on_duty += 1
 	for i in OFFICERS_BY_STARS[Heat.stars] - on_duty:
 		spawn_reinforcement(_farthest_spawn_point())
@@ -138,7 +138,7 @@ func _send_cars() -> void:
 	var most_officers := OFFICERS_BY_STARS[Heat.stars] + PoliceCar.CREW * CARS_BY_STARS[Heat.stars]
 	var officers := PoliceCar.CREW * crews_coming
 	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
-		if officer.state != Officer.State.LEAVE:
+		if officer.state != Officer.State.LEAVE and not officer.is_guard:
 			officers += 1
 	for i in CARS_BY_STARS[Heat.stars] - on_road:
 		officers += PoliceCar.CREW

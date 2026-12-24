@@ -41,6 +41,8 @@ enum State { PATROL, RESPOND, CHASE, SEARCH, LEAVE, INVESTIGATE }
 @export var cash_max := 150
 
 const UNIFORM_COLOR := Color(0.08, 0.12, 0.35)
+const GUARD_COLOR := Color(0.45, 0.4, 0.3)
+const GUARD_HEALTH := 120.0
 const ARMED_RESPONSE_COLOR := Color(0.1, 0.1, 0.1)
 const ARMED_RESPONSE_HEALTH := 300.0
 const ARMED_RESPONSE_DAMAGE := 20.0
@@ -54,6 +56,9 @@ var waypoints := PackedVector3Array()
 var is_reinforcement := false
 ## Armed response: body armour, a rifle, and no tasers.
 var is_armed_response := false
+## A private security guard: keeps to their rounds, reports what they see,
+## and goes after the player only on sight. Not part of the police response.
+var is_guard := false
 var exit_point := Vector3.ZERO
 var state := State.PATROL
 ## How close this officer is to completing an arrest, from 0 to 1.
@@ -97,6 +102,15 @@ func _ready() -> void:
 	rounds = magazine_size
 
 
+## Turns this officer into a security guard.
+func make_guard() -> void:
+	is_guard = true
+	add_to_group(&"guards")
+	max_health = GUARD_HEALTH
+	health = max_health
+	$Body.material_override = Greybox.material(GUARD_COLOR)
+
+
 ## Turns this officer into an armed response officer.
 func make_armed_response() -> void:
 	is_armed_response = true
@@ -130,7 +144,12 @@ func take_damage(amount: float) -> bool:
 
 
 func die(crime: StringName, crime_id: int) -> void:
-	var body := Body.create(ARMED_RESPONSE_COLOR if is_armed_response else UNIFORM_COLOR, crime, crime_id, randi_range(cash_min, cash_max))
+	var color := UNIFORM_COLOR
+	if is_guard:
+		color = GUARD_COLOR
+	elif is_armed_response:
+		color = ARMED_RESPONSE_COLOR
+	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max))
 	get_parent().add_child(body)
 	body.global_position = global_position
 	queue_free()
@@ -148,6 +167,11 @@ func _physics_process(delta: float) -> void:
 	if _player == null:
 		_player = get_tree().get_first_node_in_group(&"player") as Player
 		if _player == null:
+			return
+	if dispatch == null:
+		# Guards are hired by their building, not sent by dispatch.
+		dispatch = get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+		if dispatch == null:
 			return
 
 	var wanted := Heat.stars >= 2
@@ -173,6 +197,8 @@ func _physics_process(delta: float) -> void:
 				stand_down()
 			elif sees_player:
 				state = State.CHASE
+			elif is_guard:
+				move = _walk_beat()  # A guard does not leave their post to search.
 			elif _flat_distance(dispatch.last_known_position) < 2.5:
 				_start_search()
 			else:
@@ -210,7 +236,13 @@ func _physics_process(delta: float) -> void:
 
 func _patrol(delta: float, wanted: bool) -> Vector3:
 	_patrol_watch(delta, wanted)
-	if state != State.PATROL or waypoints.is_empty():
+	if state != State.PATROL:
+		return Vector3.ZERO
+	return _walk_beat()
+
+
+func _walk_beat() -> Vector3:
+	if waypoints.is_empty():
 		return Vector3.ZERO
 	if _flat_distance(waypoints[_waypoint_index]) < 1.0:
 		_waypoint_index = (_waypoint_index + 1) % waypoints.size()

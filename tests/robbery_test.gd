@@ -19,6 +19,9 @@ func _run() -> void:
 	var wallet: Node = root.get_node("Wallet")
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
+	# Store security has a test of its own.
+	for extra in get_nodes_in_group("guards") + get_nodes_in_group("cameras"):
+		extra.free()
 	var player: CharacterBody3D = main.get_node("Player")
 	var store: Node3D = main.get_node("CityBlock/Store")
 	var clerk: CharacterBody3D = store.get_node("Clerk")
