@@ -20,6 +20,9 @@ func _run() -> void:
 	var heat: Node = root.get_node("Heat")
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
+	# Store security has a test of its own.
+	for extra in get_nodes_in_group("guards") + get_nodes_in_group("cameras"):
+		extra.free()
 	_player = _main.get_node("Player")
 	var dispatch: Node3D = get_first_node_in_group("police_dispatch")
 	for civilian in get_nodes_in_group("civilians"):

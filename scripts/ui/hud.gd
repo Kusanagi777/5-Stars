@@ -65,6 +65,11 @@ func _update_witnesses() -> void:
 			Civilian.State.ALARMED:
 				reporting = true
 
+	var recorded := false
+	for camera: SecurityCamera in get_tree().get_nodes_in_group(&"cameras"):
+		awareness = maxf(awareness, camera.perception.awareness)
+		recorded = recorded or camera.since_recorded < 3.0
+
 	var arrest := 0.0
 	var taser_aimed := false
 	var shooting := false
@@ -118,6 +123,8 @@ func _update_witnesses() -> void:
 		notice = "The police can see you"
 	elif Heat.stars >= 2:
 		notice = "The police are searching for you"
+	elif recorded:
+		notice = "A camera recorded you!"
 	elif reporting:
 		notice = "A witness is calling the police!"
 	elif alarm_left > 0.0:

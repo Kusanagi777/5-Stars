@@ -114,6 +114,15 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
   save by themselves a moment after they change, and load when the game
   starts. Heat and the state of the city are not saved. To start again,
   open the loadout screen (Tab or Y) and press New game twice.
+- **Store security.** Two cameras sweep the store; the faint red cone shows
+  where each is looking. A crime that stays in view for a moment is recorded
+  and reported at once. Their light is green when idle, yellow when
+  noticing and red after recording. Cut the feed at the yellow CCTV box on
+  the outside of the west wall to switch both off for a minute (lock picks
+  make it quicker), or shoot a camera out. A security guard in a tan uniform
+  walks rounds through the aisles: he reports what he sees straight away and
+  chases you on sight once you are wanted, but never leaves the store to
+  search. Guards and shot-out cameras are replaced after a couple of minutes.
 - **Hiding bodies.** A dead body can be searched, then carried and dropped in
   any alley dumpster, where it is never found.
 - **Noise.** Gunshots make people nearby stop and look, and bring patrol
@@ -124,7 +133,7 @@ A greybox city block with a third-person player, robbery, burglary, car theft, k
 - **Restocking.** The register and display case refill 90 seconds after a
   robbery.
 
-Ammunition, cameras and body armour come next.
+Ammunition and body armour come next.
 
 ## Layout
 
@@ -139,5 +148,6 @@ Ammunition, cameras and body armour come next.
   `res://tests/kidnapping_test.gd` (knock-outs, carrying, delivery, hiding bodies),
   `res://tests/burglary_test.gd` (locks, valuables, carrying limit, residents, alarm),
   `res://tests/driving_test.gd` (car theft, keys, driving, selling cars),
-  `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks) and
-  `res://tests/save_test.gd` (saving, loading, new game)
+  `res://tests/pursuit_test.gd` (police cars, armed response, roadblocks),
+  `res://tests/save_test.gd` (saving, loading, new game) and
+  `res://tests/security_test.gd` (cameras, security box, guard)
