@@ -24,3 +24,11 @@ full packs are in the `From Jacob` folder, which is not committed.
 ## Terrain
 
 `chongqing/height.png` is derived from Mapzen Terrain Tiles hosted on AWS Open Data (Terrarium format), which for this area come from NASA SRTM. Terrain Tiles attribution: Mapzen, with data from the sources listed at https://github.com/tilezen/joerd/blob/master/docs/attribution.md.
+
+## Streets
+
+`chongqing/roads.bin`, `chongqing/roads.png` and `tools/data/chongqing_streets.json.gz` are derived from OpenStreetMap data, taken from the Overture Maps 2026-12-16 release.
+
+© OpenStreetMap contributors, Overture Maps Foundation. https://www.openstreetmap.org/copyright
+
+The data is under the Open Database License (ODbL) 1.0. A database derived from these files and distributed must stay under the ODbL. The game needs this credit in its own credits screen once it has one.

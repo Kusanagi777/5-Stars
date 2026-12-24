@@ -8,11 +8,13 @@ extends Node3D
 ## player, so the two never show through each other.
 
 const HEIGHTS := preload("res://assets/chongqing/height.png")
+## Where ground roads run, painted onto the land so they show from far off.
+const ROADS := preload("res://assets/chongqing/roads.png")
 ## Metres between height samples, and which sample the world origin sits on.
 ## Both come from the tool's output.
 const CELL := 8.31108
 const ORIGIN := Vector2(1218.05, 461.65)
-const WATER_LEVEL := -91.5
+const WATER_LEVEL := -88.4
 const HEIGHT_OFFSET := 200.0
 const HEIGHT_SCALE := 64.0
 
@@ -20,7 +22,7 @@ const CHUNK_CELLS := 32
 const CHUNK_SIZE := CHUNK_CELLS * CELL
 ## Chunks are kept within this many chunks of the player.
 const NEAR_CHUNKS := 3
-const CHUNKS_PER_FRAME := 2
+const CHUNKS_PER_FRAME := 1
 const FAR_STEP := 4
 const HOLE_RADIUS := (NEAR_CHUNKS - 0.6) * CHUNK_SIZE
 
@@ -38,7 +40,7 @@ static var _rows := 0
 var _chunks := {}
 var _queue: Array[Vector2i] = []
 var _centre := Vector2i(999999, 999999)
-var _material: StandardMaterial3D
+var _material: ShaderMaterial
 var _far_material: ShaderMaterial
 
 
@@ -97,9 +99,8 @@ static func _sample(column: int, row: int) -> float:
 
 func _ready() -> void:
 	_load()
-	_material = StandardMaterial3D.new()
-	_material.vertex_color_use_as_albedo = true
-	_material.roughness = 1.0
+	_material = _ground_material(0.0)
+	_far_material = _ground_material(HOLE_RADIUS)
 	_build_far()
 	_build_water()
 	_follow(Vector3.ZERO, true)
@@ -162,27 +163,45 @@ func _build_chunk(key: Vector2i) -> void:
 	var collision := CollisionShape3D.new()
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
+	var roads := Streets.build(key)
+	if roads != null:
+		body.add_child(roads)
 	add_child(body)
 	_chunks[key] = body
 
 
-func _build_far() -> void:
+## The land's material: its vertex colours with the roads painted over, and
+## a hole of the given radius cut around the camera.
+func _ground_material(hole: float) -> ShaderMaterial:
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
 uniform vec3 hole_centre;
 uniform float hole_radius;
+uniform sampler2D roads : filter_linear, repeat_disable;
+uniform vec4 land;
+uniform vec3 asphalt : source_color;
 varying vec3 world;
 void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	if (distance(world.xz, hole_centre.xz) < hole_radius) { discard; }
-	ALBEDO = COLOR.rgb;
+	float road = texture(roads, (world.xz - land.xy) / land.zw).r;
+	ALBEDO = mix(COLOR.rgb, asphalt, smoothstep(0.3, 0.6, road));
 	ROUGHNESS = 1.0;
 }
 """
-	_far_material = ShaderMaterial.new()
-	_far_material.shader = shader
-	_far_material.set_shader_parameter(&"hole_radius", HOLE_RADIUS)
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	var area := bounds()
+	material.set_shader_parameter(&"hole_radius", hole)
+	material.set_shader_parameter(&"roads", ROADS)
+	material.set_shader_parameter(&"land", Vector4(area.position.x, area.position.y, area.size.x, area.size.y))
+	material.set_shader_parameter(&"asphalt", Streets.COLOR_ASPHALT)
+	return material
+
+
+func _build_far() -> void:
+	add_child(Streets.build_far())
 	var instance := MeshInstance3D.new()
 	instance.name = "FarGround"
 	instance.mesh = _grid_mesh(0, 0, (_columns - 1) / FAR_STEP, (_rows - 1) / FAR_STEP, FAR_STEP)
