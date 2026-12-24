@@ -117,7 +117,9 @@ func _run() -> void:
 	Input.action_release("interact")
 	_check(shop.is_open and paused, "trading with the dealer opens the shop and pauses the game")
 	await process_frame
-	_check(shop._rows.get_child_count() == loadout.ITEMS.size(), "the shop lists every item")
+	var upgrades: Node = root.get_node("Upgrades")
+	_check(shop._rows.get_child_count() == loadout.ITEMS.size() + upgrades.STATS.size(),
+		"the shop lists every item and every upgrade")
 	shop.close()
 	_check(not shop.is_open and not paused, "closing the shop resumes the game")
 	shop.open_loadout()

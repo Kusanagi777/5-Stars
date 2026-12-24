@@ -58,7 +58,7 @@ var visibility: float:
 			stance = 0.5
 		elif is_sprinting:
 			stance = 1.5
-		return stance * Loadout.visibility_multiplier
+		return stance * Loadout.visibility_multiplier * Upgrades.less(&"low_profile")
 
 ## True while the aim button is held with a gun drawn. Aimed shots do not
 ## stray, and the player turns to face where the camera looks.
@@ -81,6 +81,10 @@ var interact_progress: float:
 		return _hold_time / _required_hold_time() if focused != null else 0.0
 
 var health := MAX_HEALTH
+## Full health, with the toughness upgrade counted in.
+var max_health: float:
+	get:
+		return MAX_HEALTH + Upgrades.bonus(&"toughness")
 ## True with a weapon drawn or a heavy weapon on show. Police answer an
 ## armed player with gunfire.
 var is_armed: bool:
@@ -129,6 +133,7 @@ func _ready() -> void:
 	_steps.stream = steps_stream
 	_steps.volume_db = -8.0
 	add_child(_steps)
+	health = max_health
 	Loadout.changed.connect(_show_loadout)
 	_show_loadout()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -173,7 +178,7 @@ func take_damage(amount: float) -> void:
 
 ## Back on their feet at full health, after being caught or shot down.
 func revive() -> void:
-	health = MAX_HEALTH
+	health = max_health
 	_stun_left = 0.0
 	velocity = Vector3.ZERO
 
@@ -182,7 +187,7 @@ func _physics_process(delta: float) -> void:
 	_stun_left = maxf(_stun_left - delta, 0.0)
 	_since_hurt += delta
 	if _since_hurt >= REGEN_DELAY:
-		health = minf(health + REGEN_RATE * delta, MAX_HEALTH)
+		health = minf(health + REGEN_RATE * delta, max_health)
 	_update_stick_look(delta)
 	_update_camera(delta)
 	if vehicle != null:
@@ -222,7 +227,7 @@ func _physics_process(delta: float) -> void:
 	if is_crouching:
 		speed = crouch_speed
 	elif is_sprinting:
-		speed = sprint_speed
+		speed = sprint_speed * Upgrades.faster(&"running")
 	if carried != null:
 		speed *= carry_speed_multiplier
 
@@ -435,7 +440,7 @@ func _can_reach(target: Interactable) -> bool:
 
 ## Tools shorten the jobs they are made for.
 func _required_hold_time() -> float:
-	return focused.hold_time * Loadout.time_multiplier(focused.tool_tag)
+	return focused.hold_time * Loadout.time_multiplier(focused.tool_tag) * Upgrades.less(&"quick_hands")
 
 
 func _show_loadout() -> void:

@@ -92,7 +92,7 @@ func draw(id: StringName) -> void:
 func reload() -> bool:
 	if magazine_size == 0 or is_reloading or rounds == magazine_size:
 		return false
-	_reload_left = _stats()["reload"]
+	_reload_left = _stats()["reload"] * Upgrades.reload_multiplier()
 	_player.model.reload(_reload_left)
 	Sfx.play(&"reload", -4.0)
 	return true
@@ -132,7 +132,7 @@ func attack() -> bool:
 	var origin := _camera.project_ray_origin(centre)
 	var direction := _camera.project_ray_normal(centre)
 	if not _player.is_aiming:
-		direction = _stray(direction, stats.get("spread", 0.0))
+		direction = _stray(direction, stats.get("spread", 0.0) * Upgrades.less(&"steady_aim"))
 	var space := _player.get_world_3d().direct_space_state
 	var behind := _camera.global_position.distance_to(_pivot.global_position)
 	# Look well past the weapon's reach, so that with nothing under the
