@@ -3,11 +3,21 @@ extends RefCounted
 ## Chongqing's real buildings, read from assets/chongqing/buildings.bin (made
 ## by tools/make_chongqing.py from real footprints) and raised one terrain
 ## chunk at a time: each is its outline pushed up from below the ground to
-## its height, with a flat roof that can be stood on.
+## its height, with a flat roof that can be stood on. Every building has a
+## door on the wall nearest a street. About one in five doors is open, with
+## the shell of a room behind it; Interiors furnishes those as the player
+## comes near.
 
 const DATA := "res://assets/chongqing/buildings.bin"
 const FAR_KEY := Vector2i(32767, 32767)
-const HEADER_BYTES := 10
+const HEADER_BYTES := 26
+const NO_DOOR := 255
+const DOOR_WIDTH := 1.6
+const DOOR_HEIGHT := 2.3
+const ROOM_HEIGHT := 3.2
+const ROOM_INSET := 0.25
+const COLOR_DOOR := Color(0.16, 0.13, 0.11)
+const COLOR_FRAME := Color(0.3, 0.29, 0.28)
 
 ## Wall colours, picked per building. Tall glass towers use the last two.
 const WALLS: Array[Color] = [
@@ -17,6 +27,12 @@ const WALLS: Array[Color] = [
 const GLASS_TOWERS: Array[Color] = [Color(0.3, 0.37, 0.43), Color(0.26, 0.3, 0.34)]
 const GLASS_TOWER_FROM := 90.0
 const COLOR_ROOF := Color(0.3, 0.3, 0.31)
+const INTERIOR_WALLS: Array[Color] = [
+	Color(0.78, 0.76, 0.7), Color(0.7, 0.74, 0.7), Color(0.8, 0.72, 0.62), Color(0.66, 0.7, 0.76), Color(0.74, 0.68, 0.66),
+]
+const INTERIOR_FLOORS: Array[Color] = [
+	Color(0.42, 0.36, 0.3), Color(0.5, 0.5, 0.48), Color(0.36, 0.38, 0.4), Color(0.55, 0.47, 0.38),
+]
 
 static var _bytes := PackedByteArray()
 ## Chunk key -> [offset, building count].
@@ -29,9 +45,12 @@ static func build(key: Vector2i) -> StaticBody3D:
 	load_data()
 	if not _table.has(key):
 		return null
-	var mesh := _mesh(key, true)
+	var fronts: Array[Dictionary] = []
+	var mesh := _mesh(key, true, fronts)
 	var body := StaticBody3D.new()
 	body.name = "Buildings"
+	# Every building's door, for Interiors to hang signs on and furnish behind.
+	body.set_meta(&"fronts", fronts)
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var instance := MeshInstance3D.new()
@@ -54,7 +73,7 @@ static func build_far(hole_radius: float) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.name = "FarBuildings"
 	if _table.has(FAR_KEY):
-		instance.mesh = _mesh(FAR_KEY, false)
+		instance.mesh = _mesh(FAR_KEY, false, [])
 		instance.material_override = material(hole_radius)
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return instance
@@ -115,7 +134,7 @@ static func material(hole_radius: float) -> ShaderMaterial:
 	return made
 
 
-static func _mesh(key: Vector2i, _near: bool) -> ArrayMesh:
+static func _mesh(key: Vector2i, near: bool, fronts: Array[Dictionary]) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -126,40 +145,54 @@ static func _mesh(key: Vector2i, _near: bool) -> ArrayMesh:
 		var top := _bytes.decode_float(at + 4)
 		var look := _bytes[at + 8]
 		var corners := _bytes[at + 9]
+		var occupant := _bytes[at + 10]
+		var flags := _bytes[at + 11]
+		var door_edge := _bytes[at + 12]
+		var room := Vector3(_bytes.decode_float(at + 14), _bytes.decode_float(at + 18), _bytes.decode_float(at + 22))
 		var outline := PackedVector2Array()
 		for index in corners:
 			var point := at + HEADER_BYTES + index * 8
 			outline.append(Vector2(_bytes.decode_float(point), _bytes.decode_float(point + 4)))
 		at += HEADER_BYTES + corners * 8
+		var enterable := flags & 1 != 0
 
 		var wall := WALLS[look % WALLS.size()]
 		if top - base > GLASS_TOWER_FROM:
 			wall = GLASS_TOWERS[look % GLASS_TOWERS.size()]
 		wall = wall * (0.9 + 0.2 * float(look >> 3 & 7) / 7.0)
 		wall.a = 1.0
-		# Which side of the first wall is outside decides it for them all.
-		var first_side := (outline[1] - outline[0]).normalized()
-		var probe := (outline[0] + outline[1]) / 2 + Vector2(first_side.y, -first_side.x) * 0.05
-		var outward := -1.0 if Geometry2D.is_point_in_polygon(probe, outline) else 1.0
+		var height := top - base
 		var along := 0.0
 		for index in corners:
 			var a := outline[index]
 			var b := outline[(index + 1) % corners]
 			var length := a.distance_to(b)
 			var side := (b - a) / maxf(length, 0.001)
-			var normal := Vector3(side.y, 0.0, -side.x) * outward
-			var height := top - base
-			var low_a := Vector3(a.x, base, a.y)
-			var low_b := Vector3(b.x, base, b.y)
-			var high_a := Vector3(a.x, top, a.y)
-			var high_b := Vector3(b.x, top, b.y)
-			var order := [low_a, high_a, high_b, low_a, high_b, low_b] if outward > 0.0 else [low_a, high_b, high_a, low_a, low_b, high_b]
-			for corner: Vector3 in order:
-				vertices.append(corner)
-				normals.append(normal)
-				colors.append(wall)
-				var run := along if (corner.x == a.x and corner.z == a.y) else along + length
-				uvs.append(Vector2(run, height if corner.y == top else 0.0))
+			# Outlines run anticlockwise on the map, so outside is to the right.
+			var out := Vector3(side.y, 0.0, -side.x)
+			var from := Vector3(a.x, base, a.y)
+			var step := Vector3(side.x, 0.0, side.y)
+			if near and index == door_edge:
+				var middle := length / 2
+				var threshold := room.z if enterable else Terrain.height_at(a.x + side.x * middle + out.x * 0.6, a.y + side.y * middle + out.z * 0.6) + 0.05
+				var sill := threshold - base
+				var left := middle - DOOR_WIDTH / 2
+				var right := middle + DOOR_WIDTH / 2
+				_wall(vertices, normals, colors, uvs, from, step, out, 0.0, left, 0.0, height, wall, along)
+				_wall(vertices, normals, colors, uvs, from, step, out, right, length, 0.0, height, wall, along)
+				_wall(vertices, normals, colors, uvs, from, step, out, left, right, sill + DOOR_HEIGHT, height, wall, along)
+				_wall(vertices, normals, colors, uvs, from, step, out, left, right, 0.0, sill, Color(COLOR_FRAME, 0.0), along)
+				var centre := Vector3(a.x + side.x * middle, threshold, a.y + side.y * middle)
+				if enterable:
+					_room(vertices, normals, colors, uvs, centre, step, -out, room.x, room.y, look)
+				else:
+					# A shut door, set a little into the wall.
+					_wall(vertices, normals, colors, uvs, from - out * 0.12, step, out, left, right, sill, sill + DOOR_HEIGHT, Color(COLOR_DOOR, 0.0), along)
+				fronts.append({"id": Vector3i(key.x, key.y, building), "door": centre, "along": step, "out": out,
+					"occupant": occupant, "wealth": flags >> 1 & 3, "tidy": flags & 8 != 0, "enterable": enterable,
+					"width": room.x, "depth": room.y, "look": look, "height": top - threshold})
+			else:
+				_wall(vertices, normals, colors, uvs, from, step, out, 0.0, length, 0.0, height, wall, along)
 			along += length
 		var roof := Color(COLOR_ROOF, 0.0)
 		var triangles := Geometry2D.triangulate_polygon(outline)
@@ -178,3 +211,54 @@ static func _mesh(key: Vector2i, _near: bool) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+## A rectangle of wall: from `from` it runs along `step` between two
+## distances and up between two heights, facing `out`.
+static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		from: Vector3, step: Vector3, out: Vector3, start: float, end: float, low: float, high: float, color: Color, along: float) -> void:
+	if end - start < 0.01 or high - low < 0.01:
+		return
+	for corner: Vector2 in [Vector2(start, low), Vector2(start, high), Vector2(end, high), Vector2(start, low), Vector2(end, high), Vector2(end, low)]:
+		vertices.append(from + step * corner.x + Vector3.UP * corner.y)
+		normals.append(out)
+		colors.append(color)
+		uvs.append(Vector2(along + corner.x, corner.y))
+
+
+## The shell of a room behind a door: floor, ceiling and walls, with the
+## doorway left open in the front. `centre` is the middle of the threshold.
+static func _room(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		centre: Vector3, step: Vector3, inward: Vector3, width: float, depth: float, look: int) -> void:
+	var paint := Color(INTERIOR_WALLS[look % INTERIOR_WALLS.size()], 0.0)
+	var floor_color := Color(INTERIOR_FLOORS[(look >> 2) % INTERIOR_FLOORS.size()], 0.0)
+	var front := centre + inward * ROOM_INSET - step * width / 2
+	var back := front + inward * depth
+	var half_door := DOOR_WIDTH / 2
+	# Front wall either side of the doorway and over it, then the other three.
+	_wall(vertices, normals, colors, uvs, front, step, inward, 0.0, width / 2 - half_door, 0.0, ROOM_HEIGHT, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front, step, inward, width / 2 + half_door, width, 0.0, ROOM_HEIGHT, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front, step, inward, width / 2 - half_door, width / 2 + half_door, DOOR_HEIGHT, ROOM_HEIGHT, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, back, step, -inward, 0.0, width, 0.0, ROOM_HEIGHT, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front, inward, step, 0.0, depth, 0.0, ROOM_HEIGHT, paint, 0.0)
+	_wall(vertices, normals, colors, uvs, front + step * width, inward, -step, 0.0, depth, 0.0, ROOM_HEIGHT, paint, 0.0)
+	# The door frame through the thickness of the outer wall.
+	for side: float in [-1.0, 1.0]:
+		_wall(vertices, normals, colors, uvs, centre + step * half_door * side - inward * 0.02, inward, -step * side, 0.0, ROOM_INSET + 0.02, 0.0, DOOR_HEIGHT, Color(COLOR_FRAME, 0.0), 0.0)
+	for level: float in [0.0, ROOM_HEIGHT]:
+		var a := front + Vector3.UP * level
+		var b := a + step * width
+		var c := b + inward * depth
+		var d := a + inward * depth
+		for corner: Vector3 in [a, b, c, a, c, d]:
+			vertices.append(corner)
+			normals.append(Vector3.UP if level == 0.0 else Vector3.DOWN)
+			colors.append(floor_color if level == 0.0 else Color(0.8, 0.8, 0.78, 0.0))
+			uvs.append(Vector2.ZERO)
+	# The threshold between the street and the floor.
+	var sill_a := centre - step * half_door - inward * 0.05
+	for corner: Vector3 in [sill_a, sill_a + step * DOOR_WIDTH, sill_a + step * DOOR_WIDTH + inward * 0.4, sill_a, sill_a + step * DOOR_WIDTH + inward * 0.4, sill_a + inward * 0.4]:
+		vertices.append(corner)
+		normals.append(Vector3.UP)
+		colors.append(Color(COLOR_FRAME, 0.0))
+		uvs.append(Vector2.ZERO)

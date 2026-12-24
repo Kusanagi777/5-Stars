@@ -201,6 +201,7 @@ func _ready() -> void:
 	var terrain := Terrain.new()
 	terrain.name = "Terrain"
 	add_child(terrain)
+	add_child(Interiors.new(terrain))
 
 
 func _build_ground() -> void:

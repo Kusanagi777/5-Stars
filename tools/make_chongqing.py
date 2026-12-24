@@ -528,8 +528,39 @@ def guess_height(area: float, standing: float, rng: np.random.Generator) -> floa
     return height
 
 
+# Who occupies a building, in the order the game knows them by.
+OCCUPANTS = ["flat", "corner_shop", "noodle_shop", "teahouse", "mahjong_parlour", "pawn_shop", "pharmacy",
+    "net_cafe", "workshop", "office", "tower_lobby", "warehouse", "clinic", "bank"]
+# Likely occupants by footprint: (largest area, [(occupant, weight), ...]).
+OCCUPANTS_BY_SIZE = [
+    (90, [("corner_shop", 4), ("noodle_shop", 4), ("flat", 5), ("pawn_shop", 1), ("mahjong_parlour", 2), ("teahouse", 1)]),
+    (350, [("flat", 6), ("noodle_shop", 3), ("corner_shop", 3), ("teahouse", 2), ("mahjong_parlour", 2), ("pharmacy", 2),
+        ("net_cafe", 2), ("workshop", 2), ("pawn_shop", 1), ("clinic", 1)]),
+    (1200, [("flat", 4), ("office", 3), ("workshop", 2), ("net_cafe", 1), ("pharmacy", 1), ("clinic", 2), ("bank", 1), ("teahouse", 1)]),
+    (1e9, [("warehouse", 4), ("office", 3), ("workshop", 2), ("bank", 1)]),
+]
+TOWER_FROM = 60.0
+DOOR_WIDTH = 1.6
+ROOM_INSET = 0.25
+ROOM_DEPTHS = (10.0, 8.0, 6.5, 5.0)
+WIDEST_ROOM = 12.0
+HIGHEST_STEP = 0.45     # a room's floor may stand this far above the street outside
+ENTERABLE_SHARE = 0.25
+
+
+def pick_occupant(area: float, height: float, rng: np.random.Generator) -> str:
+    if height >= TOWER_FROM:
+        return "tower_lobby" if rng.random() < 0.7 else "office"
+    for largest, choices in OCCUPANTS_BY_SIZE:
+        if area < largest:
+            names, weights = zip(*choices)
+            return str(rng.choice(names, p=np.array(weights) / sum(weights)))
+    return "flat"
+
+
 def write_buildings(net: Network, heights: np.ndarray, land: Land) -> None:
     import shapely
+    from shapely.geometry.polygon import orient
     from shapely.strtree import STRtree
 
     with gzip.open(os.path.join(HERE, "data", "chongqing_buildings.json.gz"), "rt") as file:
@@ -549,9 +580,10 @@ def write_buildings(net: Network, heights: np.ndarray, land: Land) -> None:
     tree = STRtree(roads)
     slab = shapely.box(PAD_MIN, PAD_MIN, PAD_MAX, PAD_MAX)
     rng = np.random.default_rng(BUILDING_SEED)
-    chunks = defaultdict(list)
-    far = []
-    kept = 0
+
+    # First every building's outline and height, then, knowing its neighbours,
+    # its door and whether there is a room behind it.
+    built = []
     for known_height, floors, flat in footprints:
         shape = shapely.Polygon(np.array(flat).reshape(-1, 2))
         if not shape.is_valid:
@@ -566,6 +598,9 @@ def write_buildings(net: Network, heights: np.ndarray, land: Land) -> None:
         if shape.is_empty or shape.geom_type != "Polygon" or shape.area < SMALLEST_BUILDING:
             continue
         shape = shapely.Polygon(shape.exterior).simplify(1.0)
+        if shape.is_empty or shape.geom_type != "Polygon" or not shape.is_valid:
+            continue
+        shape = orient(shape, 1.0)
         ring = np.array(shape.exterior.coords[:-1])
         if len(ring) < 3 or len(ring) > 60:
             continue
@@ -573,16 +608,82 @@ def write_buildings(net: Network, heights: np.ndarray, land: Land) -> None:
         if land.at(np.array([centre.x]), np.array([centre.y]))[0] < land.water_level + 1.0:
             continue
         height = known_height or floors * 3.2 or guess_height(shape.area, land.standing(centre.x, centre.y), rng)
+        built.append({"shape": shape, "ring": ring, "centre": centre, "height": height})
+    shapes = STRtree([entry["shape"] for entry in built])
+
+    fits = 0
+    for entry in built:
+        shape, ring = entry["shape"], entry["ring"]
+        entry["occupant"] = pick_occupant(shape.area, entry["height"], rng)
+        entry["wealth"] = int(np.clip(rng.integers(0, 3) + (entry["height"] > 45) + (entry["occupant"] == "bank"), 0, 3))
+        entry["tidy"] = bool(rng.random() < 0.35 + 0.15 * entry["wealth"])
+        entry["door"] = 255
+        entry["room"] = (0.0, 0.0, 0.0)
+        # The door goes on the wall nearest a street, if it has room for one.
+        best = None
+        for edge in range(len(ring)):
+            a, b = ring[edge], ring[(edge + 1) % len(ring)]
+            length = float(np.linalg.norm(b - a))
+            if length < 4.0:
+                continue
+            along = (b - a) / length
+            out = np.array([along[1], -along[0]])
+            middle = (a + b) / 2
+            step = shapely.Point(middle + out * 1.5)
+            if len(shapes.query(step, predicate="intersects")):
+                continue
+            to_street = roads[tree.nearest(step)].distance(step)
+            if best is None or to_street < best[0]:
+                best = (to_street, edge, length, along, out, middle)
+        if best is None:
+            continue
+        to_street, edge, length, along, out, middle = best
+        entry["door"] = edge
+        outside = middle + out * 1.5
+        street_level = land.at(np.array([outside[0]]), np.array([outside[1]]))[0]
+        width = min(length - 1.0, WIDEST_ROOM)
+        if width < 4.0 or to_street > 30.0:
+            continue
+        for depth in ROOM_DEPTHS:
+            inward = -out
+            corners = np.array([middle - along * width / 2 + inward * ROOM_INSET, middle + along * width / 2 + inward * ROOM_INSET,
+                middle + along * width / 2 + inward * (depth + ROOM_INSET), middle - along * width / 2 + inward * (depth + ROOM_INSET)])
+            if not shape.contains(shapely.Polygon(corners).buffer(0.2)):
+                continue
+            probes = np.vstack([corners, corners.mean(axis=0, keepdims=True), [outside]])
+            floor = float(land.at(probes[:, 0], probes[:, 1]).max()) + 0.12
+            if floor - street_level <= HIGHEST_STEP:
+                entry["room"] = (width, depth, floor)
+                fits += 1
+            break
+
+    chance = min(1.0, ENTERABLE_SHARE * len(built) / max(fits, 1))
+    chunks = defaultdict(list)
+    far = []
+    opened = 0
+    for entry in built:
+        ring, centre, height = entry["ring"], entry["centre"], entry["height"]
         ground = land.at(ring[:, 0], ring[:, 1])
         base, top = ground.min() - 2.0, ground.max() + height
         look = int(rng.integers(0, 256))
-        record = lambda points: struct.pack("<ffBB", base, top, look, len(points)) + points.astype("<f4").tobytes()
+        width, depth, floor = entry["room"]
+        enterable = width > 0 and rng.random() < chance
+        if enterable:
+            top = max(top, floor + 4.5)
+            opened += 1
+        else:
+            width = depth = floor = 0.0
+        flags = (1 if enterable else 0) | entry["wealth"] << 1 | (8 if entry["tidy"] else 0)
+
+        def record(points, door=entry["door"], width=width, depth=depth, floor=floor, flags=flags):
+            return struct.pack("<ffBBBBBBfff", base, top, look, len(points), OCCUPANTS.index(entry["occupant"]), flags, door, 0,
+                width, depth, floor) + points.astype("<f4").tobytes()
+
         key = (int((centre.x / land.cell + land.origin_x) // CHUNK_CELLS), int((centre.y / land.cell + land.origin_y) // CHUNK_CELLS))
         chunks[key].append(record(ring))
         if height >= FAR_BUILDING:
-            box = np.array(shape.minimum_rotated_rectangle.exterior.coords[:-1])
-            far.append(record(box))
-        kept += 1
+            box = np.array(orient(entry["shape"].minimum_rotated_rectangle, 1.0).exterior.coords[:-1])
+            far.append(record(box, 255, 0.0, 0.0, 0.0, 0))
     chunks[(32767, 32767)] = far
     table, body = b"", b""
     table_size = 8 + 12 * len(chunks)
@@ -590,8 +691,10 @@ def write_buildings(net: Network, heights: np.ndarray, land: Land) -> None:
         table += struct.pack("<hhII", cx, cz, table_size + len(body), len(records))
         body += b"".join(records)
     with open(os.path.join(OUT, "buildings.bin"), "wb") as file:
-        file.write(b"CQB1" + struct.pack("<I", len(chunks)) + table + body)
-    print(f"  buildings.bin {len(table) + len(body) + 8} bytes, {kept} of {len(footprints)} buildings, {len(far)} in the far skyline")
+        file.write(b"CQB2" + struct.pack("<I", len(chunks)) + table + body)
+    with_door = sum(entry["door"] != 255 for entry in built)
+    print(f"  buildings.bin {len(table) + len(body) + 8} bytes, {len(built)} of {len(footprints)} buildings, {len(far)} in the far skyline")
+    print(f"  {with_door} have a door, {fits} have room for an interior, {opened} can be entered ({opened / len(built):.0%})")
 
 
 def write_height(land: Land) -> None:
