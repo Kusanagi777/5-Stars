@@ -108,6 +108,8 @@ const STREET_FROM := 22.0
 const STREET_EVERY := 2.0
 const ACCELERATION := 18.0
 const KNOCK_DECAY := 10.0
+## A push harder than this from in front, as from a bat, floors them.
+const KNOCK_DOWN := 4.0
 ## Seconds to choke somebody out from behind.
 const CHOKE_TIME := 2.2
 ## How long someone put to sleep stays down, unless a friend finds them.
@@ -578,13 +580,20 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 ## Pushed by a blow. Takes effect while staggered.
 func shove(push: Vector3) -> void:
 	_knock = push
+	if _model != null and push.length() > KNOCK_DOWN and push.dot(global_basis.z) > 0.0:
+		var down := _model.knock_down()
+		_stagger_left = maxf(_stagger_left, down)
+		_dazed_left = maxf(_dazed_left, down)
+		_gun_wait = maxf(_gun_wait, down)
+		_taser_aim = 0.0
+		arrest_progress = 0.0
 
 
 func take_damage(amount: float) -> bool:
 	health -= amount
 	is_held_up = false
 	_model.flinch()
-	_stagger_left = STAGGER_TIME
+	_stagger_left = maxf(_stagger_left, STAGGER_TIME)
 	_gun_wait = maxf(_gun_wait, STAGGER_TIME)
 	_taser_aim = 0.0
 	Sfx.play_at(&"hurt", global_position)
