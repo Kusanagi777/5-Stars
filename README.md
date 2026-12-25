@@ -308,6 +308,26 @@ guesses to tune.
   after it. With no side arm drawn, fire shoves the door into whoever is
   beside you.
 
+## Look and feel pass
+
+No new features: what is there, made to look and play better.
+
+- **Light and air.** Distant buildings fade into haze, the sun is warmer and
+  its shadows softer, and bright things glow a little
+  (`scenes/world/city_block.tscn`). Shading in corners is switched on too; it
+  only shows with the Forward+ renderer.
+- **Real-city roads.** They were lit from underneath, so they looked black and
+  took no shadows. They are lit from above now.
+- **Real-city buildings.** Windows have frames, sills and a bar down the
+  middle, some have blinds drawn, the glass catches the sky, and the ground
+  floor has shop glass under a coloured fascia.
+- **Ground.** Grass and pavements are less glaring.
+- **Screen.** The list of controls fades after 14 seconds and comes back when
+  you stand still for five, or when it changes. Notices sit below the cash
+  instead of over it.
+- **Streets.** The real city keeps 18 people and 7 cars round you, up from 12
+  and 5.
+
 ## Interiors and verticality
 
 - **The office.** Meridian Trust, north-east of the hideout, is three floors high (`scripts/world/office.gd`). The front door is locked like a house door. Stairs zigzag up inside: petty cash at reception ($200), two laptops on the first floor ($350 each), and bearer bonds ($900) and a safe ($2,500, ten seconds to crack, quicker with lock picks) at the top. A guard walks the ground floor and one member of staff works on each floor above. Being seen anywhere inside is a burglary.

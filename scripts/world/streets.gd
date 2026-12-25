@@ -59,9 +59,9 @@ const PAINT_TWO_WAY := 1.0
 
 const COLOR_ASPHALT := Color(0.15, 0.15, 0.17)
 const COLOR_DECK := Color(0.2, 0.2, 0.22)
-const COLOR_CONCRETE := Color(0.5, 0.5, 0.48)
-const COLOR_PAVING := Color(0.46, 0.45, 0.42)
-const COLOR_KERB := Color(0.58, 0.58, 0.56)
+const COLOR_CONCRETE := Color(0.4, 0.4, 0.39)
+const COLOR_PAVING := Color(0.39, 0.385, 0.37)
+const COLOR_KERB := Color(0.44, 0.44, 0.43)
 const COLOR_TUBE := Color(0.34, 0.33, 0.31)
 
 static var _bytes := PackedByteArray()
@@ -141,9 +141,14 @@ render_mode cull_disabled;
 uniform sampler2D tarmac : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D paving : filter_linear_mipmap_anisotropic, repeat_enable;
 void fragment() {
+	// Both sides are drawn, and each is lit as the side it was built to
+	// be: a road seen from above is lit from above whichever way it winds.
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
 	// Mid-grey textures over the road's own colour: slabs on pavements and
 	// paths (the paler surfaces), tarmac on the carriageway.
-	float pale = smoothstep(0.3, 0.42, dot(COLOR.rgb, vec3(0.333)));
+	float pale = smoothstep(0.34, 0.375, dot(COLOR.rgb, vec3(0.333)));
 	vec3 color = COLOR.rgb * mix(texture(tarmac, UV / 4.0).rgb, texture(paving, UV / 2.0).rgb, pale) * 2.0;
 	float paint = COLOR.a;
 	float side = abs(UV.x);

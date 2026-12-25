@@ -7,8 +7,8 @@ extends Node3D
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const CHECK_EVERY := 0.5
 ## How many of each are kept near the player.
-const PEOPLE := 12
-const CARS := 5
+const PEOPLE := 18
+const CARS := 7
 const PATROLS := 2
 ## Seconds between one armoured truck and the next, and how far off one is
 ## still followed.
@@ -16,7 +16,7 @@ const TRUCK_EVERY := 210.0
 const TRUCK_FIRST := 60.0
 const TRUCK_FORGET := 320.0
 ## Newcomers appear between these distances from the player, in metres.
-const APPEAR_NEAR := 55.0
+const APPEAR_NEAR := 45.0
 const APPEAR_FAR := 110.0
 ## Anyone further than this from the player is cleared away.
 const FORGET := 150.0

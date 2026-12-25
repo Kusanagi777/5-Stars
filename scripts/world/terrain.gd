@@ -26,7 +26,7 @@ const CHUNKS_PER_FRAME := 1
 const FAR_STEP := 4
 const HOLE_RADIUS := (NEAR_CHUNKS - 0.6) * CHUNK_SIZE
 
-const COLOR_GRASS := Color(0.24, 0.31, 0.2)
+const COLOR_GRASS := Color(0.17, 0.215, 0.14)
 const COLOR_EARTH := Color(0.33, 0.3, 0.25)
 const COLOR_ROCK := Color(0.36, 0.35, 0.34)
 const COLOR_SHORE := Color(0.42, 0.39, 0.32)

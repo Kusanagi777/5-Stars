@@ -188,14 +188,39 @@ void fragment() {
 		detail = texture(roof, world.xz / 4.0).rgb;
 	}
 	vec2 cell = fract(UV / vec2(3.2, 3.2));
-	float glass = step(0.18, cell.x) * step(cell.x, 0.82) * step(0.3, cell.y) * step(cell.y, 0.8) * outside;
-	float shopfront = step(UV.y, 3.2) * outside;
 	vec2 pane = floor(UV / vec2(3.2, 3.2));
-	float lit = step(0.82, fract(sin(dot(pane, vec2(12.9898, 78.233))) * 43758.5453));
-	vec3 window = mix(vec3(0.1, 0.13, 0.17), vec3(0.75, 0.68, 0.45), lit * 0.6);
-	vec3 wall = mix(COLOR.rgb, COLOR.rgb * 0.55, shopfront) * detail * 2.0;
+	float chance = fract(sin(dot(pane, vec2(12.9898, 78.233))) * 43758.5453);
+	// Only upright walls above the ground have windows: not canopies, nor
+	// the footings that run down a slope.
+	float windowed = outside * step(facing.y, 0.5) * step(0.0, UV.y);
+	float shopfront = step(UV.y, 3.2) * windowed;
+	// Upstairs a window in each bay, with a frame, a bar down the middle
+	// and a sill. At street level wide shop glass under a coloured fascia.
+	vec4 hole = mix(vec4(0.18, 0.82, 0.3, 0.8), vec4(0.07, 0.93, 0.1, 0.74), shopfront);
+	float opening = step(hole.x - 0.035, cell.x) * step(cell.x, hole.y + 0.035) * step(hole.z - 0.035, cell.y) * step(cell.y, hole.w + 0.035) * windowed;
+	float glass = step(hole.x, cell.x) * step(cell.x, hole.y) * step(hole.z, cell.y) * step(cell.y, hole.w) * windowed;
+	glass *= 1.0 - step(abs(cell.x - 0.5), 0.012) * (1.0 - shopfront);
+	float sill = step(hole.z - 0.075, cell.y) * step(cell.y, hole.z - 0.035) * step(hole.x - 0.06, cell.x) * step(cell.x, hole.y + 0.06) * windowed * (1.0 - shopfront);
+	float fascia = step(0.8, cell.y) * step(cell.y, 0.97) * shopfront;
+	float band = step(cell.y, 0.035) * windowed * (1.0 - shopfront);
+	float lit = step(0.82, chance);
+	// Glass darkens towards the foot, as if the sky showed in the top of it,
+	// and some rooms have blinds drawn.
+	vec3 window = mix(vec3(0.07, 0.09, 0.12), vec3(0.2, 0.26, 0.33), smoothstep(hole.z, hole.w, cell.y));
+	window = mix(window, vec3(0.5, 0.48, 0.42), step(chance, 0.14) * step(0.45 + chance, cell.y) * (1.0 - shopfront));
+	window = mix(window, vec3(0.75, 0.68, 0.45), lit * 0.6);
+	vec3 wall = COLOR.rgb * detail * 2.0;
+	vec3 trim = mix(wall * 0.45, vec3(0.62, 0.61, 0.58) * detail * 2.0, step(0.5, pick));
+	wall = mix(wall, wall * 0.78, band);
+	wall = mix(wall, wall * 0.6, max(shopfront, outside - windowed));
+	wall = mix(wall, trim, max(opening, sill));
+	// Each shop's fascia has its own colour.
+	vec3 sign_color = 0.22 + 0.26 * fract(vec3(chance * 7.3, chance * 13.7 + pick, chance * 29.1 + pick * 3.0));
+	wall = mix(wall, sign_color * mix(0.8, 1.0, detail.r), fascia);
 	ALBEDO = mix(wall, window, glass);
-	ROUGHNESS = mix(0.95, 0.25, glass);
+	EMISSION = vec3(0.75, 0.62, 0.38) * lit * glass * 0.18;
+	SPECULAR = mix(0.5, 0.9, glass);
+	ROUGHNESS = mix(0.95, 0.12, glass);
 }
 """
 	if _bytes.size() < 8:
