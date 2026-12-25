@@ -3,8 +3,8 @@ extends Node3D
 ## An office block that can be burgled, three floors high. The front door
 ## is locked like a house door. Stairs zigzag up inside, and the best loot
 ## is at the top: petty cash at reception, laptops on the first floor, and
-## a safe and bearer bonds on the second. A guard walks the ground floor
-## and staff work upstairs. A ladder in the alley leads to the roof, where
+## a safe and bearer bonds on the second. A guard walks every floor,
+## the one at the top with a rifle, and staff work upstairs. A ladder in the alley leads to the roof, where
 ## a hatch drops onto the top floor, past everyone below.
 ##
 ## Being seen inside is a burglary, counted once per visit.
@@ -44,6 +44,8 @@ const COLOR_STAFF := Color(0.75, 0.75, 0.8)
 
 var is_open := false
 var guard: Officer
+## The guards above the ground floor, the top one armed.
+var upstairs: Array[Officer] = []
 var staff: Array[Civilian] = []
 var valuables: Array[Interactable] = []
 
@@ -108,19 +110,30 @@ func lock() -> void:
 	_door.add_child(lock_interaction)
 
 
-## Puts the guard on the ground floor. Called after the navigation mesh is
-## baked, like the store's guard.
-func hire_guard() -> void:
-	guard = OFFICER_SCENE.instantiate()
-	guard.name = "Guard"
+## Posts a guard on every floor that is without one. Called after the
+## navigation mesh is baked, like the store's guard.
+func hire_guards() -> void:
 	var rounds: Array[Vector3] = [
 		Vector3(0, 0, _door_sign * 8), Vector3(-3, 0, 0), Vector3(-3, 0, -_door_sign * 9), Vector3(1, 0, -_door_sign * 9),
 	]
-	guard.position = rounds[0]
-	add_child(guard)
-	guard.make_guard()
+	if not is_instance_valid(guard):
+		guard = _hire(rounds, false)
+	upstairs.resize(FLOORS - 1)
+	for storey in range(1, FLOORS):
+		if not is_instance_valid(upstairs[storey - 1]):
+			var y := storey * STOREY
+			upstairs[storey - 1] = _hire([Vector3(-3.0, y, 7.0), Vector3(-3.0, y, -7.0)], storey == FLOORS - 1)
+
+
+func _hire(rounds: Array[Vector3], armed: bool) -> Officer:
+	var hired: Officer = OFFICER_SCENE.instantiate()
+	hired.name = "Guard"
+	hired.position = rounds[0]
+	add_child(hired, true)
+	hired.make_guard(armed)
 	for point in rounds:
-		guard.waypoints.append(to_global(point))
+		hired.waypoints.append(to_global(point))
+	return hired
 
 
 func _physics_process(_delta: float) -> void:
@@ -221,6 +234,10 @@ func _build_loot() -> void:
 	var safe := _add_valuable("Safe", "crack the safe", Vector3(inner.x - 1.0, STOREY * 2, _door_sign * (inner.y - 1.0)),
 		COLOR_SAFE, SAFE_TIME, SAFE_CASH, false)
 	safe.tool_tag = &"lock"
+	# A camera across the room from the safe, straight to the police.
+	var north := _door_sign < 0.0
+	add_child(SecurityCamera.create(Vector3(-inner.x + 0.5, STOREY * 2 + 3.0, _door_sign * (inner.y - 5.0)),
+		-PI / 2 - 0.5 if not north else -PI / 2 - 0.2, -PI / 2 + 0.2 if not north else -PI / 2 + 0.5))
 	# Somebody on the first floor has the code written down by their laptop.
 	var note := SafeCode.create()
 	note.position = Vector3(1.15, STOREY + 0.8, -8.15)
@@ -323,3 +340,4 @@ func _on_upkeep() -> void:
 		(take.get_parent() as Node3D).visible = true
 	lock()
 	_hire_staff()
+	hire_guards()

@@ -65,7 +65,7 @@ func tend(centre: Vector3) -> void:
 			var car := child as TrafficCar
 			var abandoned := car.has_driver and (car.is_lost or car.held_up > TrafficCar.STUCK_TIME)
 			# The car the player drove last is theirs to come back to.
-			if car.driver == null and car != _player.last_car and car.trunk_count == 0 and (far or (abandoned and car.global_position.distance_to(centre) > APPEAR_NEAR)):
+			if car.driver == null and car != _player.last_car and car.trunk_count == 0 and car.captive_ransom == 0 and (far or (abandoned and car.global_position.distance_to(centre) > APPEAR_NEAR)):
 				car.queue_free()
 			elif car.has_driver:
 				cars += 1

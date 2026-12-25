@@ -335,6 +335,8 @@ func _draw_happenings() -> void:
 	for truck: ArmouredTruck in get_tree().get_nodes_in_group(&"armoured_trucks"):
 		if truck.bags_left > 0:
 			_draw_badge(truck.global_position, "$", CityMap.MARKER_KINDS[&"money"]["color"])
+	for outing: PublicOuting in get_tree().get_nodes_in_group(&"heists").filter(func(job: Heist) -> bool: return job is PublicOuting and job.is_awake):
+		_draw_badge(outing.global_position, "X", CityMap.MARKER_KINDS[&"target"]["color"])
 	for events: StreetEvents in get_tree().get_nodes_in_group(&"street_events"):
 		if events.place.is_finite():
 			_draw_badge(events.place, "!", UiTheme.GOLD)

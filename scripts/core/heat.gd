@@ -35,6 +35,9 @@ const CRIME_HEAT: Dictionary[StringName, float] = {
 	&"kidnapping": 35.0,
 	&"murder": 40.0,
 	&"armoured_robbery": 45.0,
+	&"heist": 55.0,
+	&"political_kidnapping": 75.0,
+	&"military_raid": 100.0,
 	&"murder_officer": 60.0,
 }
 

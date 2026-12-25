@@ -47,6 +47,9 @@ var has_alarm := false
 var alarm_left := 0.0
 var valuables: Array[Interactable] = []
 
+## A house with that much in it has someone walking up and down outside.
+var guard: Officer
+
 var _size := Vector3.ZERO
 ## +1 if the door is on the south wall, -1 if it is on the north wall.
 var _door_sign := 1.0
@@ -77,6 +80,21 @@ func build(size: Vector3, color: Color, door_side: String, alarmed := false) -> 
 	upkeep.autostart = true
 	upkeep.timeout.connect(_on_upkeep)
 	add_child(upkeep)
+
+
+## Posts a guard in front of an alarmed house. Called after the navigation
+## mesh is baked, like the store's guard.
+func hire_guard() -> void:
+	if not has_alarm or is_instance_valid(guard):
+		return
+	guard = (load("res://scenes/police/officer.tscn") as PackedScene).instantiate()
+	guard.name = "Guard"
+	var out := _door_sign * (_size.z / 2 + 1.4)
+	guard.position = Vector3(-_size.x / 2, 0, out)
+	add_child(guard)
+	guard.make_guard()
+	for x: float in [-_size.x / 2, _size.x / 2]:
+		guard.waypoints.append(to_global(Vector3(x, 0, out)))
 
 
 ## Fits and locks the front door. Called once the navigation mesh has been
@@ -242,6 +260,7 @@ func _on_inside_changed(body: Node3D, entered: bool) -> void:
 func _on_upkeep() -> void:
 	if _player_inside != null:
 		return
+	hire_guard()
 	if is_open:
 		reset()
 	if not is_instance_valid(resident):

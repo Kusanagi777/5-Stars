@@ -3,18 +3,18 @@ extends TrafficCar
 ## An armoured truck on its rounds. A gun waved at the driver only makes
 ## them drive faster: it has to be stopped, by shooting or ramming it until
 ## the engine gives out, or by blocking it in. Then the money doors at the
-## back can be forced. Two armed guards get out to stop that, and the money
+## back can be forced. Four guards with rifles get out to stop that, and the money
 ## is marked, so only a fence will take it.
 
 const BODY := Vector3(2.2, 2.3, 5.4)
 ## What it takes to stop it, and how hard being rammed counts.
-const TOUGHNESS := 400.0
+const TOUGHNESS := 900.0
 const RAM_DAMAGE := 9.0
 const FORCE_TIME := 8.0
 const GRAB_TIME := 0.8
 const BAGS := 4
 const BAG_VALUE := 75_000
-const CREW := 2
+const CREW := 4
 const COLOR_BODY := Color(0.42, 0.46, 0.44)
 const COLOR_BAND := Color(0.85, 0.65, 0.15)
 const COLOR_DARK := Color(0.12, 0.13, 0.14)
@@ -112,12 +112,12 @@ func _send_crew_out() -> void:
 		return
 	Heat.report_crime(&"armoured_robbery", _robbery_id, player.global_position)
 	for index in CREW:
-		var side := -1.0 if index == 0 else 1.0
+		var side := -1.0 if index % 2 == 0 else 1.0
 		var guard := dispatch.make_officer(
-			global_position + global_basis.x * side * (BODY.x / 2 + 0.8) - global_basis.z * 1.5 + Vector3.UP * 0.4)
+			global_position + global_basis.x * side * (BODY.x / 2 + 0.8) + global_basis.z * (-1.5 if index < 2 else 1.5) + Vector3.UP * 0.4)
 		guard.name = "TruckGuard"
 		get_parent().add_child(guard, true)
-		guard.make_guard()
+		guard.make_guard(true)
 		guard.waypoints = PackedVector3Array([guard.global_position])
 		guard.state = Officer.State.CHASE
 

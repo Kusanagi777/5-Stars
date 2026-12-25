@@ -1,5 +1,5 @@
 class_name GangHideout
-extends Node3D
+extends Stronghold
 ## Somewhere a gang keeps its takings, with people to look after them.
 ## Better guarded ones hold more. It can be cleaned out quietly, or shot
 ## up, which brings the police; they and the gang then fight each other as
@@ -43,26 +43,21 @@ static var _notes: Dictionary[Vector2i, String] = {}
 var key := ""
 ## 0 to 2, see SECURITY.
 var security := 0
-## How far from the middle a visitor is trespassing.
-var radius := 8.0
 var worth := 1.0
 ## Where each guard walks and where the stash lies, in the world.
 var beats: Array[PackedVector3Array] = []
 var stash_spots := PackedVector3Array()
-var is_hostile := false
-var last_seen := Vector3.ZERO
 
-var _since_seen := 0.0
 var _police_wait := 0.0
 var _told := false
 var _people: Node3D
 var _stash: Array[Interactable] = []
 var _police: Array[Officer] = []
-var _player: Player
 
 
 func _ready() -> void:
 	add_to_group(&"gang_hideouts")
+	add_to_group(&"strongholds")
 	# People stand in the world's own space, whichever way this is turned.
 	_people = Node3D.new()
 	_people.top_level = true
@@ -124,11 +119,6 @@ func holds(player: Player) -> bool:
 
 func is_being_robbed(player: Player) -> bool:
 	return player.focused in _stash and player.interact_progress > 0.0
-
-
-func saw(who: Node3D) -> void:
-	_since_seen = 0.0
-	last_seen = who.global_position
 
 
 ## One of them has seen enough. Everyone here now shoots on sight.
@@ -207,7 +197,8 @@ func _fill() -> void:
 	for index in mini(GUARDS[security], beats.size()):
 		var guard: Gangster = (load(GANGSTER_SCENE) as PackedScene).instantiate()
 		guard.hideout = self
-		guard.is_tough = security == 2 and index % 2 == 0
+		# One good shot at a middling place; at the richest, all of them.
+		guard.is_tough = security == 2 or (security == 1 and index == 0)
 		guard.look = &"civilian" if index % 3 != 2 else &"civilian_b"
 		guard.color = [Color(0.5, 0.08, 0.08), Color(0.12, 0.12, 0.13), Color(0.35, 0.05, 0.08)][index % 3]
 		guard.squad_index = index

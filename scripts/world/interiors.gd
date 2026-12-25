@@ -52,6 +52,8 @@ const LIGHTS := {
 ## What an occupant has worth taking, by how well off they are. The best
 ## off are banks and offices in towers, which are guarded to match.
 const WEALTH_VALUE := [0.5, 1.5, 5.0, 15.0]
+## Seconds to crack a bank's vault, by how rich the bank is.
+const VAULT_TIME: Array[float] = [14.0, 14.0, 20.0, 30.0]
 
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const FURNITURE := "res://assets/furniture/%s.gltf"
@@ -211,13 +213,12 @@ func _fence_counter(holder: Node3D) -> void:
 func _dealer_hatch(holder: Node3D) -> void:
 	var hatch := Greybox.box(holder, "DealerHatch", Vector3(HATCH_ASIDE, 0.6, 0.3), Vector3(1.4, 1.2, 0.6), Color(0.25, 0.12, 0.3))
 	var trade := Interactable.create("trade with the dealer", 0.5, &"", false, 1.0)
-	var has_captive := func(player: Player) -> bool: return player.carried != null and player.carried.alive
 	trade.dynamic_prompt = func(player: Player) -> String:
-		return "hand over the captive for $%s" % UiTheme.grouped(player.carried.ransom) if has_captive.call(player) else trade.prompt
+		var ransom := CaptiveTrade.worth(player, trade.global_position)
+		return "hand over the captive for $%s" % UiTheme.grouped(ransom) if ransom > 0 else trade.prompt
 	trade.completed.connect(func(player: Player) -> void:
-		if has_captive.call(player):
-			Wallet.add_cash(player.carried.ransom)
-			player.take_carried()
+		if CaptiveTrade.worth(player, trade.global_position) > 0:
+			CaptiveTrade.hand_over(player, trade.global_position)
 		else:
 			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")
@@ -654,8 +655,15 @@ func _clinic(plan: Dictionary) -> void:
 func _bank(plan: Dictionary) -> void:
 	var half: float = plan.half
 	var depth: float = plan.depth
-	# A bank always has a guard on the floor.
-	_guard(plan, [Vector3(-half * 0.6, 0, 1.4), Vector3(half * 0.6, 0, 1.4)])
+	# A bank always has a guard on the floor. The richer it is the more
+	# there are, and the better they are armed.
+	var wealth := int(plan.wealth)
+	for index in maxi(wealth, 1):
+		var z := 1.4 + index * 0.9
+		var ends: Array[Vector3] = [Vector3(-half * 0.6, 0, z), Vector3(half * 0.6, 0, z)]
+		if index % 2 == 1:
+			ends.reverse()
+		_guard(plan, ends, wealth >= 2)
 	_box(plan, "Tellers", Vector3(0, 0.6, depth * 0.55), Vector3(half * 2 - 0.2, 1.2, 0.6), DARK_WOOD)
 	_box(plan, "Glass", Vector3(0, 1.9, depth * 0.55), Vector3(half * 2 - 0.2, 1.4, 0.05), Color(0.6, 0.8, 0.85, 0.35), false)
 	for side: float in [-1.0, 1.0]:
@@ -667,7 +675,12 @@ func _bank(plan: Dictionary) -> void:
 	_box(plan, "VaultWheel", Vector3(0, 1.2, depth - 0.6), Vector3(0.6, 0.6, 0.1), GOLD, false)
 	_cameras(plan, Vector3(-half + 0.45, 0, depth - 0.45))
 	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 2000, false, true)
-	_loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, 14.0, 40000, false, true)
+	var vault := _loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, VAULT_TIME[wealth], 40000, false, true)
+	if vault != null and wealth >= 2:
+		# The rich ones are wired straight to the police.
+		vault.completed.connect(func(player: Player) -> void:
+			Heat.report_crime(&"store_robbery", vault.last_crime_id, player.global_position)
+			get_tree().call_group(&"hud", &"warn", "The vault was wired to the police", 4.0))
 	_person(plan, "Teller", [Vector3(half * 0.4, 0, depth * 0.55 + 0.9)], 5.0, STAFF_COLORS[plan.occupant], false)
 	_person(plan, "Customer", [Vector3(0, 0, depth * 0.55 - 1.0), Vector3(0, 0, 1.2)], 10.0, _pick(plan, PLAIN_CLOTHES), true)
 
@@ -720,6 +733,8 @@ func _back_office(plan: Dictionary) -> void:
 	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
 	_safe(plan, "crack the office safe", Vector3(half - 0.5, 1.05, depth - 0.5), 8.0, 3000)
 	_code_note(plan, Vector3(half - 2.2, 0.77, depth - 1.7))
+	if int(plan.wealth) >= 3:
+		_guard(plan, [Vector3(half * 0.2, 0, depth - 3.2), Vector3(half * 0.2, 0, 1.6)], true)
 	_loot(plan, "Laptop", "take the boss's laptop", Vector3(half - 1.6, 0.84, depth - 1.7), Color(0.6, 0.6, 0.62), 2.0, 400, true)
 
 
@@ -934,7 +949,7 @@ func _fill_till(plan: Dictionary, person: Civilian) -> void:
 
 ## A security guard who walks between `spots`, given in the room's own
 ## space. Does nothing where there are no police to hire one from.
-func _guard(plan: Dictionary, spots: Array) -> void:
+func _guard(plan: Dictionary, spots: Array, armed := false) -> void:
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	if dispatch == null:
 		return
@@ -943,7 +958,7 @@ func _guard(plan: Dictionary, spots: Array) -> void:
 	guard.name = "Guard"
 	plan.people.add_child(guard, true)
 	guard.global_position = room.to_global(spots[0] + Vector3(0, 0.05, 0))
-	guard.make_guard()
+	guard.make_guard(armed)
 	for spot: Vector3 in spots:
 		guard.waypoints.append(room.to_global(spot))
 

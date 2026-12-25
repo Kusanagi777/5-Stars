@@ -197,6 +197,9 @@ const TOWER_LIFT := Vector3(20.0, KERB_HEIGHT, 28.2)
 const INDUSTRIAL_CAR_DROP := Rect2(114.4, 14.0, 4.2, 8)
 ## The middle of the gang's yard in the slums.
 const GANG_YARD := Vector2(72.0, 88.5)
+## The high-rise garage stands in place of one of the downtown towers.
+const GARAGE_BLOCK := Vector2(0.0, -70.0)
+const GARAGE_FOR := "TowerSouthEast"
 const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south": "north"}
 
 
@@ -215,9 +218,10 @@ func _ready() -> void:
 	# Doors go on after the bake so the doorways stay walkable for police.
 	for house: House in get_tree().get_nodes_in_group(&"houses"):
 		house.lock()
+		house.hire_guard()
 	for office: Office in get_tree().get_nodes_in_group(&"offices"):
 		office.lock()
-		office.hire_guard()
+		office.hire_guards()
 	_spawn_police()
 	_build_car_drop(CAR_DROP)
 	_build_car_drop(INDUSTRIAL_CAR_DROP)
@@ -235,6 +239,8 @@ func _ready() -> void:
 	life.name = "CityLife"
 	add_child(life)
 	add_child(StreetEvents.new())
+	add_child(PublicOuting.new())
+	add_child(MilitaryBase.new())
 	# A script run from the command line starts where the scene puts it.
 	if SaveGame.enabled:
 		_start_at_home.call_deferred()
@@ -407,6 +413,12 @@ func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void
 	var centre := local_centre + origin
 	footprints.append(Rect2(rect.position + origin, rect.size))
 	var body: Node3D
+	if origin == GARAGE_BLOCK and (building["name"] as String).begins_with(GARAGE_FOR):
+		var garage := ParkingTower.new()
+		garage.position = Vector3(centre.x, KERB_HEIGHT, centre.y)
+		add_child(garage)
+		garage.build()
+		return
 	if building.get("group") == "store":
 		body = _build_store(centre, Vector3(rect.size.x, height, rect.size.y), building["color"])
 	elif building.get("group") == "house":
@@ -518,19 +530,15 @@ func _add_dealer_hatch(centre: Vector2, footprint: Vector2) -> void:
 	# The dealer buys captives as well as selling gear.
 	var trade := Interactable.create("trade with the dealer", 0.5, &"", false, 1.0)
 	trade.dynamic_prompt = func(player: Player) -> String:
-		return "hand over the captive for $%s" % UiTheme.grouped(player.carried.ransom) if _has_captive(player) else trade.prompt
+		var ransom := CaptiveTrade.worth(player, trade.global_position)
+		return "hand over the captive for $%s" % UiTheme.grouped(ransom) if ransom > 0 else trade.prompt
 	trade.completed.connect(func(player: Player) -> void:
-		if _has_captive(player):
-			Wallet.add_cash(player.carried.ransom)
-			player.take_carried()
+		if CaptiveTrade.worth(player, trade.global_position) > 0:
+			CaptiveTrade.hand_over(player, trade.global_position)
 		else:
 			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")
 	hatch.add_child(trade)
-
-
-func _has_captive(player: Player) -> bool:
-	return player.carried != null and player.carried.alive
 
 
 ## A home for each rank of the player's career, from a shack in the slums
