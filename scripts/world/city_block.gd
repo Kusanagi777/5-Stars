@@ -81,6 +81,8 @@ const PEDESTRIAN_REPLACE_TIME := 30.0
 ## The outline of every building here on the ground, for the map to draw.
 var footprints: Array[Rect2] = []
 
+## The buildings of every block that gets street dressing, by its middle.
+var _dressed: Dictionary[Vector2, Array] = {}
 var _parked: Array[Car] = []
 var _car_owners: Array[Civilian] = []
 var _pedestrians_spawned := 0
@@ -137,19 +139,27 @@ const RESIDENTIAL_BUILDINGS: Array[Dictionary] = [
 	{"name": "MapleGarages", "rect": Rect2(-7, 18, 14, 9), "height": 4.0, "color": Color(0.55, 0.55, 0.55),
 		"ladder": "north"},
 ]
+## `style` is what a plain building is made of: a look from the wall kit, or
+## "tin" for corrugated sheet. `wash` is the colour its walls have faded to.
 const SLUM_BUILDINGS: Array[Dictionary] = [
 	{"name": "HouseSlumOne", "rect": Rect2(-27, -27, 11, 10), "height": 4.0,
 		"color": Color(0.45, 0.4, 0.36), "group": "house", "door_side": "north"},
 	{"name": "HouseSlumTwo", "rect": Rect2(16, 17, 11, 10), "height": 4.0,
 		"color": Color(0.42, 0.42, 0.38), "group": "house", "door_side": "south"},
-	{"name": "TenementNorth", "rect": Rect2(-12, -27, 16, 12), "height": 9.0, "color": Color(0.45, 0.4, 0.35)},
-	{"name": "TenementEast", "rect": Rect2(8, -27, 19, 12), "height": 7.0, "color": Color(0.4, 0.38, 0.35)},
-	{"name": "Squat", "rect": Rect2(-27, -11, 12, 14), "height": 5.0, "color": Color(0.38, 0.36, 0.33),
-		"ladder": "east", "billboard": "west"},
-	{"name": "Rowhouses", "rect": Rect2(-9, -9, 22, 10), "height": 6.0, "color": Color(0.44, 0.4, 0.37)},
-	{"name": "Workshop", "rect": Rect2(17, -9, 10, 20), "height": 5.0, "color": Color(0.4, 0.4, 0.4)},
-	{"name": "TenementSouth", "rect": Rect2(-27, 9, 18, 18), "height": 10.0, "color": Color(0.42, 0.38, 0.34)},
-	{"name": "Shacks", "rect": Rect2(-5, 7, 16, 20), "height": 4.0, "color": Color(0.46, 0.42, 0.36)},
+	{"name": "TenementNorth", "rect": Rect2(-12, -27, 16, 12), "height": 9.0, "color": Color(0.45, 0.4, 0.35),
+		"style": "brick", "wash": Color(1.0, 0.94, 0.88)},
+	{"name": "TenementEast", "rect": Rect2(8, -27, 19, 12), "height": 7.0, "color": Color(0.4, 0.38, 0.35),
+		"style": "stone", "wash": Color(0.95, 0.9, 0.8)},
+	{"name": "Squat", "rect": Rect2(-27, -11, 12, 14), "height": 5.0, "color": Color(0.5, 0.4, 0.33),
+		"ladder": "east", "billboard": "west", "style": "tin"},
+	{"name": "Rowhouses", "rect": Rect2(-9, -9, 22, 10), "height": 6.0, "color": Color(0.44, 0.4, 0.37),
+		"style": "brick", "wash": Color(0.86, 0.84, 0.8)},
+	{"name": "Workshop", "rect": Rect2(17, -9, 10, 20), "height": 5.0, "color": Color(0.45, 0.46, 0.45),
+		"style": "tin"},
+	{"name": "TenementSouth", "rect": Rect2(-27, 9, 18, 18), "height": 10.0, "color": Color(0.42, 0.38, 0.34),
+		"style": "stone", "wash": Color(0.84, 0.9, 0.86)},
+	{"name": "Shacks", "rect": Rect2(-5, 7, 16, 20), "height": 4.0, "color": Color(0.55, 0.5, 0.44),
+		"style": "tin"},
 ]
 ## The other blocks of the City Centre: towers round a pair of alleys.
 const DOWNTOWN_BUILDINGS: Array[Dictionary] = [
@@ -200,6 +210,8 @@ const GANG_YARD := Vector2(72.0, 88.5)
 ## The high-rise garage stands in place of one of the downtown towers.
 const GARAGE_BLOCK := Vector2(0.0, -70.0)
 const GARAGE_FOR := "TowerSouthEast"
+## Districts whose streets are finished by hand rules: see StreetDressing.
+const DRESSED_DISTRICTS: Array[String] = ["The Slums"]
 const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south": "north"}
 
 
@@ -231,6 +243,13 @@ func _ready() -> void:
 		office.lock()
 		office.hire_guards()
 	_spawn_police()
+	# After the bake too: poles and clutter are for the eye, and for the
+	# player to bump into, not for the police to plan round.
+	for origin: Vector2 in _dressed:
+		var dressing := StreetDressing.new()
+		dressing.name = "StreetDressing"
+		add_child(dressing, true)
+		dressing.dress(origin, _dressed[origin], _dressing_gaps(origin))
 	_build_car_drop(CAR_DROP)
 	_build_car_drop(INDUSTRIAL_CAR_DROP)
 	_build_spray_bay()
@@ -383,6 +402,8 @@ func _street_side(centre: Vector2) -> String:
 func _build_buildings() -> void:
 	for origin in Districts.blocks():
 		var district := Districts.at(Vector3(origin.x, 0, origin.y))
+		if district["name"] in DRESSED_DISTRICTS:
+			_dressed[origin] = []
 		var plans: Dictionary = DISTRICT_PLANS[district["name"]]
 		var home: Vector2 = district["home"]
 		if origin == home:
@@ -418,6 +439,8 @@ func _mirrored(building: Dictionary, flip_x: bool, flip_z: bool) -> Dictionary:
 
 func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void:
 	var rect: Rect2 = building["rect"]
+	if _dressed.has(origin):
+		_dressed[origin].append(building)
 	var height: float = building["height"]
 	var local_centre := rect.get_center()
 	var centre := local_centre + origin
@@ -450,8 +473,11 @@ func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void
 	else:
 		var size := Vector3(rect.size.x, height, rect.size.y)
 		body = _add_box(building["name"], Vector3(centre.x, height / 2, centre.y), size, building["color"])
-		Models.dress_building(body, size, building.get("sign_side", _street_side(local_centre)),
-			int(absf(centre.x * 7 + centre.y * 13)), tint)
+		if building.get("style") == "tin":
+			Greybox.paint(body, StreetDressing.tin(building["color"]))
+		else:
+			Models.dress_building(body, size, building.get("sign_side", _street_side(local_centre)),
+				int(absf(centre.x * 7 + centre.y * 13)), tint * building.get("wash", Color.WHITE), building.get("style", ""))
 		_add_roof_access(body, size, building)
 		if building.has("sign"):
 			Greybox.sign(body, building["sign"], building["sign_side"], rect.size,
@@ -794,6 +820,29 @@ func _build_dumpsters() -> void:
 			var by: Vector3 = spots[ALLEY_CRATES[district["name"]]]
 			var along := Vector3(0, 0, ALLEY_CRATE_ASIDE) if by.z > 0.0 else Vector3(ALLEY_CRATE_ASIDE, 0, 0)
 			_add_crate(self, Vector3(origin.x + by.x, KERB_HEIGHT, origin.y + by.y) + along, PI / 2 if by.z > 0.0 else 0.0)
+
+
+## Places in a block that clutter has to keep clear of: x and z, and in the
+## third place how far to keep away.
+func _dressing_gaps(origin: Vector2) -> Array[Vector3]:
+	var gaps: Array[Vector3] = []
+	var district := Districts.at(Vector3(origin.x, 0, origin.y))
+	var home: Vector2 = district["home"]
+	var flip := Vector2(1.0 if is_equal_approx(origin.x, home.x) else -1.0,
+		1.0 if is_equal_approx(origin.y, home.y) else -1.0)
+	for spot: Vector3 in DISTRICT_DUMPSTERS[district["name"]]:
+		gaps.append(Vector3(origin.x + spot.x * flip.x, origin.y + spot.y * flip.y, 4.0))
+	for atm in ATMS:
+		gaps.append(Vector3(atm["at"].x, atm["at"].y, 2.5))
+	for spot in ROADSIDE_BILLBOARDS:
+		gaps.append(Vector3(spot["at"].x, spot["at"].y, 5.5))
+	for rank in Career.HOMES:
+		gaps.append(Vector3(rank["spot"].x, rank["spot"].z, 3.5))
+	gaps.append(Vector3(GANG_YARD.x, GANG_YARD.y, 10.0))
+	# The slums' own fence and dealer.
+	gaps.append(Vector3(101.5, 57.0, 3.0))
+	gaps.append(Vector3(111.0, 85.0, 3.0))
+	return gaps
 
 
 ## A hidden crate of gear, known by where it is.

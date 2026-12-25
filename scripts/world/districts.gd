@@ -23,7 +23,7 @@ const RESIDENTIAL := {
 	"pedestrians": 3, "patrols": 1,
 }
 const SLUMS := {
-	"name": "The Slums", "home": Vector2(84, 84), "heat": 0.7, "riches": 1.0, "tint": Color(0.6, 0.52, 0.45),
+	"name": "The Slums", "home": Vector2(84, 84), "heat": 0.7, "riches": 1.0, "tint": Color(0.84, 0.77, 0.68),
 	"pedestrians": 4, "patrols": 0,
 }
 ## Everything outside the ring road: the real city, not one of the four

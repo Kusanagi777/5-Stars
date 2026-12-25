@@ -1,6 +1,9 @@
 class_name Greybox
 ## Helpers for building placeholder geometry out of plain coloured boxes.
 
+const COLOR_SIGN_BOARD := Color(0.1, 0.12, 0.13)
+const COLOR_SIGN_TRIM := Color(0.55, 0.5, 0.4)
+
 static var _materials: Dictionary[Color, StandardMaterial3D] = {}
 static var _textured: Dictionary[String, StandardMaterial3D] = {}
 
@@ -100,7 +103,11 @@ static func sign(building: Node3D, text: String, side: String, footprint: Vector
 	label.font_size = 96
 	label.outline_size = 24
 	label.pixel_size = 0.012
-	const GAP := 0.05
+	# The lettering is painted on a board, proud of whatever the wall is made of.
+	const GAP := 0.2
+	var board := box(building, "SignBoard", Vector3.ZERO, Vector3(text.length() * 0.6 + 0.8, 1.5, 0.14), COLOR_SIGN_BOARD, false)
+	for edge: float in [-1.0, 1.0]:
+		box(board, "Trim", Vector3(0, edge * 0.78, 0), Vector3(text.length() * 0.6 + 0.96, 0.08, 0.2), COLOR_SIGN_TRIM, false)
 	match side:
 		"south":
 			label.position = Vector3(0, y, footprint.y / 2 + GAP)
@@ -114,4 +121,6 @@ static func sign(building: Node3D, text: String, side: String, footprint: Vector
 			label.position = Vector3(-footprint.x / 2 - GAP, y, 0)
 			label.rotation.y = -PI / 2
 	building.add_child(label)
+	board.rotation = label.rotation
+	board.position = label.position - label.basis.z * 0.09
 	return label
