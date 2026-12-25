@@ -17,8 +17,10 @@ const LIFT := 0.08
 const DECK_DEPTH := 1.2
 const PARAPET_HEIGHT := 1.0
 const PIER_EVERY := 4
-## A ground road this far above the land beside it gets a retaining wall.
+## A ground road this far above the land beside it gets a retaining wall,
+## and with a longer drop than RAIL_FROM, a parapet along the top of it.
 const WALL_FROM := 0.8
+const RAIL_FROM := 2.5
 const PIER_WIDTH := 2.2
 const PIER_MIN_HEIGHT := 4.0
 
@@ -50,6 +52,16 @@ const TWO_WAY := 16
 const OPEN := 1
 const TUBE := 2
 const ROOFED := 4
+## A ground road or path carried over an open road, so it needs a deck there.
+const DECKED := 8
+## Another road lies level against this edge, so nothing stands between them.
+const SHARED_LEFT := 16
+const SHARED_RIGHT := 32
+## A pier here would stand in a road below.
+const NO_PIER := 64
+## Above those, four bits each: metres of clear ground to the left and right.
+const ROOM_LEFT_AT := 7
+const ROOM_RIGHT_AT := 11
 
 ## What the shader paints on a surface, carried in vertex alpha.
 const PAINT_NONE := 0.0
@@ -257,12 +269,13 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 			var next_facing := next_out.cross(forward).normalized()
 			if next_facing.y < 0.0:
 				next_facing = -next_facing
-			if next_facing.is_zero_approx():
+			if next_facing.y < 0.7:
+				# Too steep to be real: two points all but on top of each other.
 				next_facing = Vector3.UP
 			if not foot and not bridge and (index == 0 or index == count - 1):
 				# A round end, so roads meet at a junction or a bend
 				# without a wedge of bare ground between them.
-				_cap(vertices, normals, colors, uvs, middle, half_width, Color(surface, PAINT_NONE))
+				_cap(vertices, normals, colors, uvs, middle, half_width, Color(surface, PAINT_NONE), next_facing)
 			if index > 0:
 				var step := ((left + right) / 2).distance_to(middle)
 				var open := (marks | was) & OPEN != 0
@@ -276,9 +289,11 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 					if marks & was & ROOFED != 0:
 						# Over a tunnel mouth the land is holed; this is what is stood on there.
 						var over := up + Vector3.UP * 0.4
-						var wide := ROOF_REACH
-						var slab := [left - out * wide + over, right + out * wide + over,
-							next_right + next_out * wide + over, next_left - next_out * wide + over]
+						# It stops short of any road alongside.
+						var wide_left := minf(ROOF_REACH, _room(marks, was, ROOM_LEFT_AT))
+						var wide_right := minf(ROOF_REACH, _room(marks, was, ROOM_RIGHT_AT))
+						var slab := [left - out * wide_left + over, right + out * wide_right + over,
+							next_right + next_out * wide_right + over, next_left - next_out * wide_left + over]
 						_quad(vertices, normals, colors, uvs, slab[0], slab[1], slab[2], slab[3], COLOR_EARTH)
 						# Banked down to the land at its edges, so there is no
 						# seeing in under it.
@@ -286,25 +301,39 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 						_wall(vertices, normals, colors, uvs, slab[2], slab[1], COLOR_EARTH)
 				elif (marks ^ was) & TUBE != 0 and detailed:
 					_portal(vertices, normals, colors, uvs, middle if marks & TUBE != 0 else (left + right) / 2,
-						next_out if marks & TUBE != 0 else out, half_width, tube_height)
-				if not bridge and not tube and detailed and not open:
-					# Where the land falls away beside a road, a retaining wall.
-					_wall(vertices, normals, colors, uvs, left, next_left)
-					_wall(vertices, normals, colors, uvs, next_right, right)
-				if paved and not open and not tube:
+						next_out if marks & TUBE != 0 else out, half_width, tube_height,
+						_room(marks, was, ROOM_LEFT_AT), _room(marks, was, ROOM_RIGHT_AT))
+				var shares_left := (marks | was) & SHARED_LEFT != 0
+				var shares_right := (marks | was) & SHARED_RIGHT != 0
+				var decked := not bridge and not tube and (marks | was) & DECKED != 0
+				var paves_left := paved and not open and not tube and not shares_left
+				var paves_right := paved and not open and not tube and not shares_right
+				if paves_left:
 					_pavement(vertices, normals, colors, uvs, left, next_left, -out, -next_out)
+				if paves_right:
 					_pavement(vertices, normals, colors, uvs, right, next_right, out, next_out)
-				if bridge:
+				if not bridge and not tube and not decked and detailed:
+					# Where the land falls away beside a road, a retaining wall,
+					# out at the far edge of the pavement if there is one.
+					var wide_left := PAVEMENT_WIDTH if paves_left else 0.0
+					var wide_right := PAVEMENT_WIDTH if paves_right else 0.0
+					_wall(vertices, normals, colors, uvs, left - out * wide_left, next_left - next_out * wide_left, COLOR_CONCRETE,
+						not open and not foot and not shares_left)
+					_wall(vertices, normals, colors, uvs, next_right + next_out * wide_right, right + out * wide_right, COLOR_CONCRETE,
+						not open and not foot and not shares_right)
+				if bridge or decked:
 					var drop := Vector3.DOWN * (DECK_DEPTH if not foot else FOOT_DECK_DEPTH)
 					_quad(vertices, normals, colors, uvs, left + drop, left, next_left, next_left + drop, COLOR_CONCRETE)
 					_quad(vertices, normals, colors, uvs, right, right + drop, next_right + drop, next_right, COLOR_CONCRETE)
 					_quad(vertices, normals, colors, uvs, right + drop, left + drop, next_left + drop, next_right + drop, COLOR_CONCRETE)
 					if detailed and not open:
 						var rise := Vector3.UP * PARAPET_HEIGHT
-						_quad(vertices, normals, colors, uvs, left, left + rise, next_left + rise, next_left, COLOR_CONCRETE)
-						_quad(vertices, normals, colors, uvs, right + rise, right, next_right, next_right + rise, COLOR_CONCRETE)
+						if not shares_left:
+							_quad(vertices, normals, colors, uvs, left, left + rise, next_left + rise, next_left, COLOR_CONCRETE)
+						if not shares_right:
+							_quad(vertices, normals, colors, uvs, right + rise, right, next_right, next_right + rise, COLOR_CONCRETE)
 				along += step
-			if bridge and index % PIER_EVERY == PIER_EVERY / 2:
+			if bridge and index % PIER_EVERY == PIER_EVERY / 2 and marks & NO_PIER == 0:
 				_pier(vertices, normals, colors, uvs, middle + Vector3.DOWN * DECK_DEPTH, PIER_WIDTH if not foot else FOOT_PIER_WIDTH)
 			left = next_left
 			right = next_right
@@ -339,15 +368,15 @@ static func _strip(vertices: PackedVector3Array, normals: PackedVector3Array, co
 		uvs.append(Vector2(across[index], run[index]))
 
 
-## A flat disc of road surface at the end of a run.
+## A disc of road surface at the end of a run, lying in the road's own slope.
 static func _cap(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
-		centre: Vector3, radius: float, color: Color) -> void:
+		centre: Vector3, radius: float, color: Color, facing: Vector3) -> void:
 	for slice in CAP_SLICES:
 		var from := TAU * slice / CAP_SLICES
 		var to := TAU * (slice + 1) / CAP_SLICES
-		for corner: Vector3 in [centre, centre + Vector3(cos(to), 0, sin(to)) * radius, centre + Vector3(cos(from), 0, sin(from)) * radius]:
-			vertices.append(corner)
-			normals.append(Vector3.UP)
+		for spoke: Vector3 in [Vector3.ZERO, Vector3(cos(to), 0, sin(to)) * radius, Vector3(cos(from), 0, sin(from)) * radius]:
+			vertices.append(centre + spoke + Vector3.DOWN * spoke.dot(facing) / facing.y)
+			normals.append(facing)
 			colors.append(color)
 			uvs.append(Vector2.ZERO)
 
@@ -363,19 +392,28 @@ static func _pavement(vertices: PackedVector3Array, normals: PackedVector3Array,
 	_quad(vertices, normals, colors, uvs, far + up, far, next_far, next_far + up, COLOR_KERB)
 
 
+## The least clear ground to one side at either end of a length of road.
+static func _room(marks: int, was: int, at: int) -> float:
+	return minf((marks >> at) & 15, (was >> at) & 15)
+
+
 ## The concrete face around a tunnel mouth: a panel either side and one above.
 static func _portal(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
-		middle: Vector3, out: Vector3, half_width: float, tube_height: float) -> void:
+		middle: Vector3, out: Vector3, half_width: float, tube_height: float, room_left: float, room_right: float) -> void:
 	var low := Vector3.DOWN * 2.0
 	var lintel := Vector3.UP * tube_height
 	var crown := tube_height + PORTAL_CROWN
 	# Each wing is only as tall as the hill behind it and stops where the
 	# hill has come down to the road, so nothing stands up on its own.
+	# Nor does it reach into a road alongside.
 	for side: float in [-1.0, 1.0]:
+		var reach := minf(PORTAL_REACH, room_left if side < 0.0 else room_right)
+		if reach < 0.5:
+			continue
 		var inner: Vector3 = middle + out * half_width * side
 		var hill_inner := Terrain.height_at(inner.x, inner.z) + PORTAL_PARAPET - inner.y
 		for part in PORTAL_PARTS:
-			var outer: Vector3 = middle + out * (half_width + PORTAL_REACH * (part + 1) / PORTAL_PARTS) * side
+			var outer: Vector3 = middle + out * (half_width + reach * (part + 1) / PORTAL_PARTS) * side
 			var hill_outer := Terrain.height_at(outer.x, outer.z) + PORTAL_PARAPET - outer.y
 			# Level-topped lengths that step down with the hill.
 			var top := clampf(maxf(hill_inner, hill_outer), 0.0, tube_height + PORTAL_RISE)
@@ -436,12 +474,15 @@ static func _lining(vertices: PackedVector3Array, normals: PackedVector3Array, c
 		uvs.append(Vector2(across[index], runs[index]))
 
 
-static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, a: Vector3, b: Vector3, color := COLOR_CONCRETE) -> void:
+static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, a: Vector3, b: Vector3, color := COLOR_CONCRETE, railed := false) -> void:
 	var foot_a := Terrain.height_at(a.x, a.z)
 	var foot_b := Terrain.height_at(b.x, b.z)
 	if a.y - foot_a < WALL_FROM and b.y - foot_b < WALL_FROM:
 		return
 	_quad(vertices, normals, colors, uvs, a, b, Vector3(b.x, foot_b - 0.5, b.z), Vector3(a.x, foot_a - 0.5, a.z), color)
+	if railed and maxf(a.y - foot_a, b.y - foot_b) > RAIL_FROM:
+		var rise := Vector3.UP * PARAPET_HEIGHT
+		_quad(vertices, normals, colors, uvs, a + rise, b + rise, b, a, color)
 
 
 ## A square column from under the deck down into the ground or the river bed.

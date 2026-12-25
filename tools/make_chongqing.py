@@ -8,7 +8,8 @@ Streets: OpenStreetMap roads (tools/data/chongqing_streets.json.gz, via
 Overture Maps). Every drivable road gets a height at each point: on the
 ground it follows the land, smoothed; on a bridge it runs straight between
 its ends, lifted over whatever it crosses; in a tunnel it runs straight
-between its ends, sunk under whatever it crosses. The land is then cut and
+between its ends, sunk under whatever it crosses. Roads that overlap without crossing
+are held level with each other. The land is then cut and
 filled to sit just under the ground roads. A tunnel with little land over it
 becomes an open cutting; the rest is a bored tube. Footpaths and steps ride
 on the land as it is.
@@ -29,6 +30,7 @@ Run: python3 tools/make_chongqing.py
 Needs numpy, scipy, shapely and Pillow. Elevation tiles are cached in /tmp.
 """
 import gzip
+import heapq
 import io
 import json
 import math
@@ -36,13 +38,14 @@ import os
 import ssl
 import struct
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage, sparse
 from scipy.sparse.linalg import cg
 from scipy.sparse.linalg import spsolve
+from scipy.spatial import cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "chongqing")
@@ -88,14 +91,39 @@ TUBE_COVER = 6.5        # a tunnel with less land than this over it is an open c
 SHORTEST_TUBE = 3       # road points
 CLASSES = list(WIDTHS)
 LINK_WIDTH = 6.5
+PAVEMENT = 2.0          # matches scripts/world/streets.gd
 GROUND_PULL = 0.02      # how hard a ground road is held to the land; lower is smoother
 CLEARANCE = 6.5         # metres a bridge keeps above a road it crosses
 WATER_CLEARANCE = 9.0
+LOWEST_ROAD = 1.0       # and never dip closer to it than this
 CAUSEWAY = 2.5          # ground roads stay this far above the water
 ROAD_BED = 0.35         # the land sits this far under a ground road
 SHOULDER = 12.0         # level ground kept either side of a road's edge
 UNDER_ROAD = 9.0       # the land is kept below a road this far past its edge
+UNDER_BRIDGE = 8.0      # and below a bridge deck this far
 BANK = 22.0             # and the width of the slope back to the real land
+# Roads whose surfaces overlap on the map must either lie level with each
+# other or pass one clear over the other. All in metres.
+BESIDE = 1.0            # roads this close to touching count as overlapping
+TWIN_GAP = 25.0         # the two halves of a divided road this close are kept level
+JOINED_WITHIN = 35.0    # overlapping roads that join this near by are kept level
+PARTED_BY = 90.0        # and a ramp has to be clear of its road this far from where they part
+LEVEL_PULL = 30.0       # how hard overlapping roads are held level
+TWIN_PULL = 2.0
+BEND_PULL = 3.0         # how hard a road resists a sudden change of slope
+STOREY = 5.0            # two bridges further apart than this pass over each other
+LANDING = 25.0
+SOLVE_ROUNDS = 24       # at most
+SETTLE_ROUNDS = 7
+SLACK = 5e-6            # metres a point gives under next to no load
+GIVE_UP_FROM = 10       # rounds before crossings that never settle are dropped
+CHASE = 0.8             # metres a round
+CHASE_APART = 250.0
+STEEP = 0.10            # slopes over this get stiffer each round
+STIFFEST = 12.0         # but never more than this many times as stiff
+STRAY = 6.0             # a ground road this far off the land is pulled back harder
+CONFLICT = 1.2          # overlapping roads still this far from level are left to differ
+NARROWEST = 0.6         # share of its width a road keeps when squeezed by its neighbour
 FAR_CLASSES = ("motorway", "trunk", "primary")
 SETTLE_NEAR = 60.0      # land this close to a road lies as a sheet between the roads
 SETTLE_FAR = 260.0      # and beyond this it keeps the shape the elevation data gives it
@@ -299,7 +327,7 @@ class Network:
                 point = (mark, start[1]) if axis == 0 else (start[0], mark)
                 run.append(self._node(point, True))
             self.pieces.append({"class": RING_CLASS, "width": two_way, "bridge": False, "tunnel": False, "foot": False,
-                "two_way": True, "level": 0, "nodes": run})
+                "two_way": True, "one_way": False, "name": None, "level": 0, "nodes": run})
             self.ring_nodes.update(run)
 
     def _node(self, point: tuple[float, float], shared: bool) -> int:
@@ -317,7 +345,214 @@ class Network:
         self.pieces.append({"class": way["class"], "width": width, "bridge": bool(way.get("bridge")),
             "tunnel": bool(way.get("tunnel")) and not foot and not way.get("bridge"), "foot": foot,
             "two_way": not way.get("oneway") and way.get("subclass") != "link",
-            "level": max(way.get("level") or 0, 0), "nodes": run})
+            "one_way": bool(way.get("oneway")), "name": way.get("name"),
+            "level": way.get("level") or 0, "nodes": run})
+
+
+class Meetings:
+    """Every place where a point of one road lies over, under or beside
+    another road: the point, the two ends of the other road's nearest link and
+    how far along it, how far apart they are, how nearly parallel, and how far
+    it is to drive from one to the other."""
+
+    def __init__(self, net: Network) -> None:
+        xz = net.xz_array
+        half = np.array([piece["width"] / 2 for piece in net.pieces])
+        self.links = np.array([(a, b, index) for index, piece in enumerate(net.pieces)
+            for a, b in zip(piece["nodes"][:-1], piece["nodes"][1:])])
+        marks = np.array([(node, index) for index, piece in enumerate(net.pieces) for node in piece["nodes"]])
+        start, end = xz[self.links[:, 0]], xz[self.links[:, 1]]
+        middles = cKDTree((start + end) / 2)
+        spots = cKDTree(xz[marks[:, 0]])
+        # Near enough for a divided road's two halves, or for the widest overlap.
+        pairs = spots.sparse_distance_matrix(middles, TWIN_GAP + ROAD_STEP, output_type="ndarray")
+        mark, link = pairs["i"], pairs["j"]
+        keep = marks[mark, 1] != self.links[link, 2]
+        mark, link = mark[keep], link[keep]
+        node, own, other = marks[mark, 0], marks[mark, 1], self.links[link, 2]
+        a, b = self.links[link, 0], self.links[link, 1]
+        run = xz[b] - xz[a]
+        along = np.clip(((xz[node] - xz[a]) * run).sum(1) / np.maximum((run ** 2).sum(1), 1e-9), 0, 1)
+        apart = np.linalg.norm(xz[node] - xz[a] - run * along[:, None], axis=1)
+        # Only the nearest link of each other road.
+        order = np.lexsort((apart, other, mark))
+        first = np.ones(len(order), bool)
+        first[1:] = (mark[order][1:] != mark[order][:-1]) | (other[order][1:] != other[order][:-1])
+        order = order[first]
+        order = order[(node[order] != a[order]) & (node[order] != b[order])]
+        self.node, self.own, self.other = node[order], own[order], other[order]
+        self.a, self.b, self.along, self.apart = a[order], b[order], along[order], apart[order]
+        self.mark = mark[order]
+        way = np.zeros((len(marks), 2))
+        at = 0
+        for piece in net.pieces:
+            count = len(piece["nodes"])
+            way[at:at + count] = np.gradient(xz[piece["nodes"]], axis=0)
+            at += count
+        way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-6)
+        run = run[order] / np.maximum(np.linalg.norm(run[order], axis=1, keepdims=True), 1e-6)
+        self.heading = (way[self.mark] * run).sum(1)
+        self.reach = half[self.own] + half[self.other]
+        self.drive = self._drive(net)
+
+    def _drive(self, net: Network) -> np.ndarray:
+        """How far it is along the roads between the two, up to PARTED_BY."""
+        near = defaultdict(list)
+        for a, b, _ in self.links:
+            length = math.dist(net.xz[a], net.xz[b])
+            near[int(a)].append((int(b), length))
+            near[int(b)].append((int(a), length))
+        found = np.full(len(self.node), np.inf)
+        by_node = defaultdict(list)
+        for index in np.flatnonzero(self.apart < self.reach + BESIDE):
+            by_node[int(self.node[index])].append(index)
+        for node, wanted in by_node.items():
+            reached = {node: 0.0}
+            waiting = [(0.0, node)]
+            while waiting:
+                gone, here = heapq.heappop(waiting)
+                if gone > reached[here]:
+                    continue
+                for there, length in near[here]:
+                    if gone + length < min(reached.get(there, np.inf), PARTED_BY):
+                        reached[there] = gone + length
+                        heapq.heappush(waiting, (gone + length, there))
+            for index in wanted:
+                found[index] = min(reached.get(int(self.a[index]), np.inf), reached.get(int(self.b[index]), np.inf))
+        return found
+
+    def heights(self, heights: np.ndarray) -> np.ndarray:
+        """How high the other road is at each meeting."""
+        return heights[self.a] + (heights[self.b] - heights[self.a]) * self.along
+
+
+def sort_meetings(net: Network, meet: Meetings) -> None:
+    """Decides which roads that meet lie level, and which pass over which."""
+    bridge, tunnel, foot, one_way, level = (np.array([piece[key] for piece in net.pieces])
+        for key in ("bridge", "tunnel", "foot", "one_way", "level"))
+    names = {name: number for number, name in enumerate({piece["name"] for piece in net.pieces if piece["name"]})}
+    name = np.array([names.get(piece["name"], -1) for piece in net.pieces])
+    own, other = meet.own, meet.other
+    # A bridge is above the ground and a tunnel below it, whatever the data
+    # says; between two bridges or two tunnels the data's stacking order rules.
+    storey = np.where(bridge, 100 + level, np.where(tunnel, -100 + level, 0))
+    drives = ~foot[own] & ~foot[other]
+    overlap = meet.apart < meet.reach + BESIDE
+    same = storey[own] == storey[other]
+    joined = meet.drive < JOINED_WITHIN
+    meet.is_level = overlap & drives & (same | joined)
+    meet.is_tied = joined | (storey[own] == 0)
+    twins = (name[own] >= 0) & (name[own] == name[other]) & one_way[own] & one_way[other]
+    meet.is_tied |= twins & (np.abs(meet.heading) > 0.9)
+    meet.is_twin = drives & same & twins & ~meet.is_level & (np.abs(meet.heading) > 0.9) & (meet.apart < meet.reach + TWIN_GAP)
+    # What the point passes over and under, once well away from any junction.
+    # Two that only brush edges side by side are narrowed instead.
+    half = np.array([piece["width"] / 2 for piece in net.pieces])
+    meet.is_brush = overlap & ~same & (np.abs(meet.heading) > 0.7) & (meet.apart > np.maximum(half[own], half[other]))
+    apart = overlap & ~same & ~(meet.drive < PARTED_BY) & ~meet.is_brush
+    # Just off the end of a bridge there is no height yet to clear a footpath
+    # or a road it only passes near.
+    landing = np.concatenate([bridge_landing(net, piece) for piece in net.pieces])[meet.mark]
+    apart &= ~(landing & (foot[other] | (meet.apart > half[other] + 1.0)))
+    meet.is_over = apart & (storey[own] > storey[other]) & bridge[own]
+    meet.is_under = apart & (storey[own] < storey[other]) & tunnel[own]
+
+    # A road cannot pass over one that runs on into the road above it (the
+    # approaches to a double-decked bridge are drawn that way). Between the
+    # two readings, the one that holds for longer is kept.
+    counts = Counter()
+    for one, two in zip(own[meet.is_over], other[meet.is_over]):
+        counts[(one, two)] += 1
+    for one, two in zip(own[meet.is_under], other[meet.is_under]):
+        counts[(two, one)] += 1
+    at_node = defaultdict(set)
+    for index, piece in enumerate(net.pieces):
+        for node in piece["nodes"]:
+            at_node[node].add(index)
+    joins = defaultdict(set)
+    for together in at_node.values():
+        for index in together:
+            joins[index] |= together
+    wrong = {(upper, lower) for (upper, lower), times in counts.items()
+        if any(counts[(above, upper)] > times for above in joins[lower] if (above, upper) in counts)
+        or any(counts[(lower, below)] > times for below in joins[upper] if (lower, below) in counts)}
+    meet.is_over &= ~np.fromiter(((one, two) in wrong for one, two in zip(own, other)), bool, len(own))
+    meet.is_under &= ~np.fromiter(((two, one) in wrong for one, two in zip(own, other)), bool, len(own))
+
+
+def bridge_landing(net: Network, piece: dict) -> np.ndarray:
+    """Which of a piece's points are close to either end of it."""
+    points = net.xz_array[np.array(piece["nodes"])]
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
+    return np.minimum(along, along[-1] - along) < LANDING
+
+
+def drop_chases(net: Network, meet: Meetings, pinned: np.ndarray, moved: np.ndarray) -> int:
+    """Finds roads still climbing (or sinking) away from each other round after
+    round: each has to clear something that is tied to the road above it.
+    Gives up the least of the crossings in each such place."""
+    chasing = pinned[meet.node] & ((meet.is_over & (moved > CHASE)) | (meet.is_under & (moved < -CHASE)))
+    counts = Counter(zip(meet.own[chasing], meet.other[chasing]))
+    places = []
+    for (one, two), _ in sorted(counts.items(), key=lambda item: (item[1], item[0])):
+        rows = np.flatnonzero((meet.own == one) & (meet.other == two))
+        place = net.xz_array[meet.node[rows[0]]]
+        if any(np.hypot(*(place - other)) < CHASE_APART for other in places):
+            continue
+        places.append(place)
+        meet.is_over[rows] = False
+        meet.is_under[rows] = False
+    return len(places)
+
+
+def fit_widths(net: Network, meet: Meetings) -> None:
+    """Narrows roads that run side by side until they no longer overlap. The
+    data has no widths, so roads get one by class, often too wide for the gap
+    between the two halves of a divided road."""
+    half = np.array([piece["width"] / 2 for piece in net.pieces])
+    foot = np.array([piece["foot"] for piece in net.pieces])
+    drives = ~foot[meet.own] & ~foot[meet.other]
+    beside = (meet.is_level | meet.is_brush & drives) & (np.abs(meet.heading) > 0.95) & (meet.apart > 2.0) & (meet.apart < meet.reach)
+    room = np.full(int(meet.mark.max()) + 1, np.inf)
+    np.minimum.at(room, meet.mark[beside], (meet.apart * 2 * half[meet.own] / meet.reach)[beside])
+    at = 0
+    narrowed = 0
+    for piece in net.pieces:
+        count = len(piece["nodes"])
+        limits = room[at:at + count]
+        at += count
+        limits = limits[np.isfinite(limits)]
+        if len(limits) * 2 > count:
+            piece["width"] = max(min(piece["width"], float(np.median(limits))), piece["width"] * NARROWEST)
+            narrowed += 1
+    print(f"  {narrowed} roads narrowed to fit beside their neighbours")
+
+
+def find_bends(net: Network) -> sparse.csr_matrix:
+    """One row for each point where a road runs on through: how much its slope
+    changes there, times ROAD_STEP."""
+    xz = net.xz_array
+    near = defaultdict(set)
+    for piece in net.pieces:
+        if not piece["foot"]:
+            for a, b in zip(piece["nodes"][:-1], piece["nodes"][1:]):
+                near[a].add(b)
+                near[b].add(a)
+    rows, columns, values = [], [], []
+    count = 0
+    for node, around in near.items():
+        around = [(other, xz[other] - xz[node]) for other in around]
+        around = [(other, step, max(float(np.hypot(*step)), 1e-6)) for other, step in around]
+        for index, (one, step, length) in enumerate(around):
+            for two, far_step, far_length in around[index + 1:]:
+                if float(step @ far_step) > -0.85 * length * far_length:
+                    continue
+                first, second = ROAD_STEP / max(length, 2.0), ROAD_STEP / max(far_length, 2.0)
+                rows += [count] * 3
+                columns += [one, two, node]
+                values += [first, second, -first - second]
+                count += 1
+    return sparse.csr_matrix((values, (rows, columns)), shape=(count, len(xz)))
 
 
 def solve_heights(net: Network, land: Land) -> np.ndarray:
@@ -327,7 +562,6 @@ def solve_heights(net: Network, land: Land) -> np.ndarray:
     on_ground = np.zeros(count, bool)
     on_road = np.zeros(count, bool)
     in_tunnel = np.zeros(count, bool)
-    rows, columns = [], []
     for piece in net.pieces:
         nodes = piece["nodes"]
         if piece["tunnel"]:
@@ -336,101 +570,110 @@ def solve_heights(net: Network, land: Land) -> np.ndarray:
             on_ground[nodes] = True
             if not piece["foot"]:
                 on_road[nodes] = True
-        rows += nodes[:-1]
-        columns += nodes[1:]
-    rows_a, columns_a = np.array(rows), np.array(columns)
+
+    meet = Meetings(net)
+    sort_meetings(net, meet)
+    fit_widths(net, meet)
+    print(f"  {count} road points; beside or across another road: {int(meet.is_level.sum())} held level, "
+        f"{int(meet.is_twin.sum())} level with a divided road's other half, {int(meet.is_over.sum())} pass over, {int(meet.is_under.sum())} pass under")
+
+    rows, columns = meet.links[:, 0], meet.links[:, 1]
     # Each link pulls its two ends level in proportion to how short it is,
     # so a road's slope changes evenly along it however its points are spaced.
-    reach = np.linalg.norm(net.xz_array[rows_a] - net.xz_array[columns_a], axis=1)
+    reach = np.linalg.norm(net.xz_array[rows] - net.xz_array[columns], axis=1)
     stiffness = ROAD_STEP / np.maximum(reach, 1.0)
-    adjacency = sparse.coo_matrix((stiffness, (rows_a, columns_a)), shape=(count, count)).tocsr()
-    adjacency = adjacency.maximum(adjacency.T).tocsr()
-    laplacian = sparse.diags(np.asarray(adjacency.sum(axis=1)).ravel()) - adjacency
+    drivable = ~np.array([piece["foot"] for piece in net.pieces])[meet.links[:, 2]]
+    ends = np.arange(len(rows))
+    rises = sparse.csr_matrix((np.r_[np.ones(len(rows)), -np.ones(len(rows))], (np.r_[ends, ends], np.r_[rows, columns])),
+        shape=(len(rows), count))
+    # Overlapping roads are pulled to the same height where they overlap.
+    held = np.flatnonzero(meet.is_level | meet.is_twin)
+    line = np.arange(len(held))
+    gaps = sparse.csr_matrix((np.r_[np.ones(len(held)), meet.along[held] - 1, -meet.along[held]],
+        (np.r_[line, line, line], np.r_[meet.node[held], meet.a[held], meet.b[held]])), shape=(len(held), count))
+    pulls = np.where(meet.is_level[held], np.where(meet.is_tied[held], LEVEL_PULL, 0.0), TWIN_PULL)
+    ground_pull = np.where(on_ground, np.where(on_road, GROUND_PULL, FOOT_PULL), 0.0)
+    bends = find_bends(net)
+    bending = bends.T @ bends * BEND_PULL
 
-    crossings, unders = find_crossings(net)
-    print(f"  {count} road points, {len(crossings)} bridges over roads, {len(unders)} tunnels under roads")
     in_air = ~on_ground & ~in_tunnel
+    sinks = in_tunnel & ~on_ground
     over_water = in_air & (ground < land.water_level)
     floor = np.where(in_air, np.where(over_water, land.water_level + WATER_CLEARANCE, ground + 0.5), -np.inf)
     pinned = np.full(count, np.nan)
-    heights = target.copy()
     x, z = net.xz_array[:, 0], net.xz_array[:, 1]
     beyond = np.maximum(np.maximum(RING_MIN - x, x - RING_MAX), np.maximum(RING_MIN - z, z - RING_MAX))
     level_with_ring = net.on_ring | (on_ground & (beyond < RING_BESIDE))
-    for round_number in range(8):
-        pull = np.where(on_ground, np.where(on_road, GROUND_PULL, FOOT_PULL), 0.0)
+    beside = np.zeros(len(meet.node))
+    dropped = 0
+    kept = np.zeros(count, bool)
+    for round_number in range(SOLVE_ROUNDS):
+        pull = ground_pull.copy()
         goal = target.copy()
-        held = ~np.isnan(pinned)
-        pull[held] = 2000.0
-        goal[held] = pinned[held]
+        is_pinned = ~np.isnan(pinned)
+        pull[is_pinned] = 2000.0
+        goal[is_pinned] = pinned[is_pinned]
         # The ring stays dead level with the centre it runs round, and so
         # does any street that runs close alongside it.
         pull[level_with_ring] = 2000.0
         goal[level_with_ring] = RING_HEIGHT
-        heights = spsolve((laplacian + sparse.diags(pull + 1e-9)).tocsc(), pull * goal + 1e-9 * target)
+        system = rises.T @ sparse.diags(stiffness) @ rises + gaps.T @ sparse.diags(pulls) @ gaps + bending + sparse.diags(pull + 1e-9)
+        heights = spsolve(system.tocsc(), pull * goal + 1e-9 * target)
+        last_beside = beside
+        beside = meet.heights(heights)
+        if GIVE_UP_FROM <= round_number < SOLVE_ROUNDS - SETTLE_ROUNDS + 2:
+            dropped += drop_chases(net, meet, ~np.isnan(pinned), beside - last_beside)
         need = floor.copy()
-        for upper, lower in crossings:
-            np.maximum.at(need, upper, heights[lower].max() + CLEARANCE)
+        np.maximum.at(need, meet.node[meet.is_over], beside[meet.is_over] + CLEARANCE)
+        need[in_tunnel] = -np.inf
+        need[on_ground] = land.water_level + LOWEST_ROAD
         cap = np.full(count, np.inf)
-        for lower, upper in unders:
-            np.minimum.at(cap, lower, heights[upper].min() - CLEARANCE)
-        cap[on_ground] = np.inf
+        np.minimum.at(cap, meet.node[meet.is_under], beside[meet.is_under] - CLEARANCE)
+        cap[~in_tunnel | on_ground] = np.inf
         short = heights < need - 0.25
         tall = (heights > cap + 0.25) & ~short
-        if not short.any() and not tall.any():
+        slope = np.abs(rises @ heights) / np.maximum(reach, 1.0)
+        steep = drivable & (slope > STEEP * 1.15)
+        print(f"  round {round_number}: lifting {int(short.sum())} bridge points, sinking {int(tall.sum())} tunnel points, "
+            f"easing {reach[steep].sum() / 1000:.1f} km of steep road")
+        if round_number == SOLVE_ROUNDS - 1:
             break
-        pinned[short] = np.fmax(pinned[short], need[short])
-        pinned[tall] = np.fmin(pinned[tall], cap[tall])
-        print(f"  round {round_number}: lifting {int(short.sum())} bridge points, sinking {int(tall.sum())} tunnel points")
+        # Points already held up (or down) follow whatever they clear as it
+        # settles, and are let go once they carry next to nothing.
+        lifted = is_pinned & ~sinks
+        sunk = is_pinned & sinks
+        # Near the end nothing is let go twice, so the last rounds settle
+        # instead of swinging to and fro.
+        settling = round_number >= SOLVE_ROUNDS - SETTLE_ROUNDS
+        free_up = (heights > goal - SLACK) & lifted & ~kept
+        free_down = (heights < goal + SLACK) & sunk & ~kept
+        pinned[lifted] = np.maximum(need[lifted], goal[lifted]) if settling else need[lifted]
+        pinned[sunk] = np.minimum(cap[sunk], goal[sunk]) if settling else cap[sunk]
+        pinned[free_up | free_down] = np.nan
+        if settling:
+            kept |= short | tall
+        pinned[short] = need[short]
+        pinned[tall] = cap[tall]
+        pinned[np.isinf(pinned)] = np.nan
+        stiffness[steep] = np.minimum(stiffness[steep] * np.minimum(slope[steep] / STEEP, 2.0), STIFFEST)
+        stray = np.abs(heights - target)
+        ground_pull = np.where(on_road, np.maximum(ground_pull, GROUND_PULL * np.minimum(stray / STRAY, 10.0) ** 2), ground_pull)
+        # Two bridges (or tunnels) the data puts on the same storey, but which
+        # do not join, only meet if they were about to anyway.
+        if round_number == 0:
+            loose = meet.is_level[held] & ~meet.is_tied[held]
+            pulls[loose & (np.abs(gaps @ heights) < STOREY)] = LEVEL_PULL
+        # Two roads that will not come level (one is on its way up to a
+        # bridge, say) are let go rather than dragging each other along.
+        if round_number >= 2:
+            apart = np.abs(gaps @ heights)
+            pulls[apart > np.where(meet.is_level[held], CONFLICT, CONFLICT * 6)] = 0.0
+    print(f"  {dropped} crossings given up, where the data puts two roads each above the other")
+    net.meet = meet
     net.under_tunnel = np.zeros(count, bool)
-    for lower, upper in unders:
-        net.under_tunnel[upper] = True
+    net.under_tunnel[meet.a[meet.is_under]] = True
+    net.under_tunnel[meet.b[meet.is_under]] = True
     return heights
-
-
-def find_crossings(net: Network) -> tuple[list, list]:
-    """Two lists of (first segment's nodes, second segment's nodes): where a
-    bridge passes over another road without joining it (bridge first), and
-    where a tunnel passes under one (tunnel first)."""
-    xz = net.xz_array
-    grid = defaultdict(list)
-    segments = []
-    for piece_index, piece in enumerate(net.pieces):
-        nodes = piece["nodes"]
-        for a, b in zip(nodes[:-1], nodes[1:]):
-            segments.append((a, b, piece_index))
-            mid = (xz[a] + xz[b]) / 2
-            grid[(int(mid[0] // 30), int(mid[1] // 30))].append(len(segments) - 1)
-
-    def crosses(p, q, r, s) -> bool:
-        def side(a, b, c):
-            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-        return side(p, q, r) * side(p, q, s) < 0 and side(r, s, p) * side(r, s, q) < 0
-
-    found = []
-    unders = []
-    for index, (a, b, piece_index) in enumerate(segments):
-        piece = net.pieces[piece_index]
-        if not piece["bridge"] and not piece["tunnel"]:
-            continue
-        mid = (xz[a] + xz[b]) / 2
-        cx, cz = int(mid[0] // 30), int(mid[1] // 30)
-        for gx in range(cx - 1, cx + 2):
-            for gz in range(cz - 1, cz + 2):
-                for other_index in grid.get((gx, gz), ()):
-                    c, d, other_piece_index = segments[other_index]
-                    if other_piece_index == piece_index or len({a, b, c, d}) < 4:
-                        continue
-                    other = net.pieces[other_piece_index]
-                    if piece["tunnel"]:
-                        if not other["tunnel"] and not other["bridge"] and crosses(xz[a], xz[b], xz[c], xz[d]):
-                            unders.append(([a, b], [c, d]))
-                        continue
-                    if other["level"] > piece["level"] or (other["level"] == piece["level"] and other["bridge"]):
-                        continue
-                    if crosses(xz[a], xz[b], xz[c], xz[d]):
-                        found.append(([a, b], [c, d]))
-    return found, unders
 
 
 def find_tubes(net: Network, heights: np.ndarray, land: Land) -> None:
@@ -504,6 +747,20 @@ def grade(net: Network, heights: np.ndarray, land: Land) -> None:
     land.height = np.where(touched, bed + (land.height - bed) * blend, land.height)
     land.height = np.minimum(land.height, lowest)
     settle(net, heights, land, touched & (nearest <= flat))
+    # No hillside pokes up through a bridge either.
+    for piece in net.pieces:
+        if not piece["bridge"]:
+            continue
+        reach = piece["width"] / 2 + UNDER_BRIDGE
+        for node in piece["nodes"]:
+            x, z = xz[node]
+            c0 = max(int((x - reach) / land.cell + land.origin_x), 0)
+            c1 = min(int((x + reach) / land.cell + land.origin_x) + 2, land.columns)
+            r0 = max(int((z - reach) / land.cell + land.origin_y), 0)
+            r1 = min(int((z + reach) / land.cell + land.origin_y) + 2, land.rows)
+            near = np.hypot(land.gx[None, c0:c1] - x, land.gz[r0:r1, None] - z) < reach
+            window = lowest[r0:r1, c0:c1]
+            window[near] = np.minimum(window[near], heights[node] - ROAD_BED)
     land.height = np.minimum(land.height, lowest)
 
     # Just inside a tunnel mouth the cutting's slope would lie across the
@@ -630,6 +887,68 @@ def write_graph(net: Network, heights: np.ndarray) -> None:
     print(f"  graph.bin {len(used)} points, {len(far)} arcs, {square_count} squares")
 
 
+def mark_neighbours(net: Network, heights: np.ndarray, land: Land) -> np.ndarray:
+    """Marks for each point of each piece, in order: 8 where a ground road or
+    path crosses over an open road and needs a deck, 16 and 32 where another
+    road lies level against its left or right edge, 64 where a pier would
+    stand in a road below. Then, in steps of 128 and of 2048, how many metres
+    of clear ground there are to the left and right, up to 15, for a tunnel's
+    mouth to spread into."""
+    meet, xz = net.meet, net.xz_array
+    half = np.array([piece["width"] / 2 for piece in net.pieces])
+    flag = lambda key: np.array([piece[key] for piece in net.pieces])
+    foot, bridge = flag("foot"), flag("bridge")
+    marks = np.zeros(sum(len(piece["nodes"]) for piece in net.pieces), int)
+    own, other = meet.own, meet.other
+    across = np.concatenate([road_across(xz[np.array(piece["nodes"])]) for piece in net.pieces])
+    tube = np.concatenate([piece["tube"] for piece in net.pieces])
+    spot = xz[meet.a] + (xz[meet.b] - xz[meet.a]) * meet.along[:, None]
+    side = ((spot - xz[meet.node]) * across[meet.mark]).sum(1)
+    step = meet.heights(heights) - heights[meet.node]
+    drives = ~foot[own] & ~foot[other]
+    # Pavements need room for both roads' own; parapets only go where the
+    # decks touch.
+    room = np.where(bridge[own], 0.4, 2 * PAVEMENT)
+    touching = drives & ~tube[meet.mark] & (np.abs(step) < 1.0) & (meet.apart < half[own] + half[other] + room)
+    np.bitwise_or.at(marks, meet.mark[touching], np.where(side[touching] < 0, 16, 32))
+    below = ~foot[other] & (step < -3.0) & (meet.apart < half[other] + 2.5)
+    np.bitwise_or.at(marks, meet.mark[below], 64)
+    nodes = np.concatenate([np.array(piece["nodes"]) for piece in net.pieces])
+    ground = np.concatenate([np.full(len(piece["nodes"]), not piece["bridge"] and not piece["tunnel"]) for piece in net.pieces])
+    crossed = ~foot[other] & (step < -3.0) & (meet.apart < half[own] + half[other] + PAVEMENT + 2.0)
+    over = np.zeros(len(marks), bool)
+    over[meet.mark[crossed]] = True
+    wide = across * np.concatenate([np.full(len(piece["nodes"]), piece["width"] / 2 + PAVEMENT) for piece in net.pieces])[:, None]
+    lowest = np.minimum.reduce([land.at(*(xz[nodes] + wide * part).T) for part in (-1.0, 0.0, 1.0)])
+    hollow = ground & over & (heights[nodes] - lowest > 2.5)
+    marks[hollow] |= 8
+    # Where two roads cross or merge on the level, nothing may stand on either.
+    merged = drives & (np.abs(step) < 2.5) & (meet.apart < half[own] + half[other]) & ((np.abs(meet.heading) < 0.95) | (meet.drive < JOINED_WITHIN))
+    # A path that crosses a road without a bridge high enough to clear it
+    # crosses on the road's own surface.
+    crossing = foot[own] & ~foot[other] & (meet.apart < half[other] + 1.0) & (np.abs(step) < 3.0)
+    net.on_surface = np.full(len(marks), np.nan)
+    net.on_surface[meet.mark[crossing]] = meet.heights(heights)[crossing] - 0.1
+    merged |= crossing
+    net.merged = np.zeros(len(marks), bool)
+    net.merged[meet.mark[merged]] = True
+    beside = ~foot[other] & (np.abs(step) < TUBE_HEIGHT + 3.0)
+    clear = np.maximum(meet.apart - half[own] - half[other], 0.0)
+    for sign, unit in ((-1, 128), (1, 2048)):
+        room = np.full(len(marks), 15.0)
+        there = beside & (side * sign > 0)
+        np.minimum.at(room, meet.mark[there], clear[there])
+        marks += np.floor(room).astype(int) * unit
+    return marks
+
+
+def road_across(points: np.ndarray) -> np.ndarray:
+    """The direction across a road at each of its points."""
+    tangent = np.gradient(points, axis=0)
+    tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-6)
+    return np.column_stack([-tangent[:, 1], tangent[:, 0]])
+
+
 def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
     xz = net.xz_array
     degree = np.zeros(len(net.xz), int)
@@ -645,12 +964,12 @@ def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
     far = []
     mask = Image.new("L", (land.columns * 2, land.rows * 2), 0)
     draw = ImageDraw.Draw(mask)
+    neighbours = mark_neighbours(net, heights, land)
+    at = 0
     for piece in net.pieces:
         nodes = np.array(piece["nodes"])
         points = xz[nodes]
-        tangent = np.gradient(points, axis=0)
-        tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-6)
-        across = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+        across = road_across(points)
         level = heights[nodes].copy()
         if piece["foot"] and not piece["bridge"]:
             # Footpaths are not graded into the land, so they ride on top of
@@ -660,13 +979,17 @@ def write_roads(net: Network, heights: np.ndarray, land: Land) -> None:
                 land.at(points[:, 0] + edge[:, 0], points[:, 1] + edge[:, 1]),
                 land.at(points[:, 0] - edge[:, 0], points[:, 1] - edge[:, 1])]) + 0.05
             level = np.where(on_road[nodes], level, np.maximum(level, top))
+        on_surface = net.on_surface[at:at + len(nodes)]
+        level = np.where(np.isnan(on_surface), level, on_surface)
         # Parapets, pavements and walls open up around junctions so joining
         # roads can get on, and where a tunnel passes underneath.
         joined = (degree[nodes] > 2) | net.under_tunnel[nodes]
         joined[0] |= degree[nodes[0]] > 1
         joined[-1] |= degree[nodes[-1]] > 1
+        joined |= net.merged[at:at + len(nodes)]
         opened = ndimage.binary_dilation(joined, iterations=2 if piece["width"] < 12 else 3)
-        marks = opened * 1.0 + piece["tube"] * 2.0 + piece["roofed"] * 4.0
+        marks = opened * 1.0 + piece["tube"] * 2.0 + piece["roofed"] * 4.0 + neighbours[at:at + len(nodes)]
+        at += len(nodes)
         rows = np.column_stack([points[:, 0], level, points[:, 1], across[:, 0], across[:, 1], marks]).astype("<f4")
         flags = (1 if piece["bridge"] else 0) | (2 if piece["tunnel"] else 0) | (4 if piece["class"] == "steps" else 0) \
             | (8 if piece["foot"] else 0) | (16 if piece["two_way"] else 0)
