@@ -42,6 +42,14 @@ const WHEEL_RADIUS := 170.0
 ## the player stands still before it comes back.
 const HINT_TIME := 14.0
 const HINT_STILL := 5.0
+## The counters close this share of the gap each second, and never slower
+## than `COUNT_LEAST` dollars a second.
+const COUNT_RATE := 5.0
+const COUNT_LEAST := 60.0
+const MONEY_SWELL := 0.16
+const POPUP_TIME := 1.5
+## Below this share of full health the edges of the screen pulse red.
+const LOW_HEALTH := 0.35
 const MINIMAP_SIZE := Vector2(256, 164)
 const MINIMAP_ZOOM := 1.05
 const MINIMAP_ZOOM_FAST := 0.45
@@ -49,6 +57,12 @@ const MINIMAP_FAST := 25.0
 var using_controller := false
 
 var _busted_time := 0.0
+var _shown_cash := -1.0
+var _shown_loot := 0.0
+var _money_pop := 0.0
+var _hurt := 0.0
+var _last_health := INF
+var _hurt_edges: ColorRect
 var _hints_left := 0.0
 var _still_for := 0.0
 var _hit_left := 0.0
@@ -127,6 +141,8 @@ func _ready() -> void:
 	_outfit_tag = _description_tag()
 	_car_tag = _description_tag()
 	_add_focus_bar()
+	_add_hurt_edges()
+	Juice.popup.connect(_on_popup)
 	_dress()
 	_add_minimap()
 	# Under the whole display, so that Focus leaves it in colour.
@@ -327,14 +343,95 @@ func _process(delta: float) -> void:
 		_verdict_label.modulate.a = clampf(_verdict_left, 0.0, 1.0)
 	_update_witnesses()
 	_update_prompt()
+	_update_counting(delta / maxf(Engine.time_scale, 0.05))
 
 
 func _update_money() -> void:
 	var bank := "     Bank $%s" % _grouped(Wallet.banked) if Wallet.banked > 0 else ""
 	var marked := "     Marked $%s" % _grouped(Wallet.marked) if Wallet.marked > 0 else ""
+	if _shown_cash < 0.0:
+		_shown_cash = Wallet.cash
+		_shown_loot = Wallet.loot_value
+	elif roundi(_shown_cash) != Wallet.cash or roundi(_shown_loot) != Wallet.loot_value:
+		_money_pop = 1.0
 	_money.text = "$%s%s%s     Loot $%s  (%d of %d)" % [
-		_grouped(Wallet.cash), bank, marked, _grouped(Wallet.loot_value), Wallet.loot_count, Loadout.loot_capacity]
+		_grouped(roundi(_shown_cash)), bank, marked, _grouped(roundi(_shown_loot)), Wallet.loot_count, Loadout.loot_capacity]
 	_money.reset_size()
+
+
+## The cash and loot on show count up or down to what is really held, and
+## the plate swells for a moment when either changes.
+func _update_counting(real: float) -> void:
+	var cash_off := Wallet.cash - _shown_cash
+	var loot_off := Wallet.loot_value - _shown_loot
+	if cash_off != 0.0 or loot_off != 0.0:
+		_shown_cash = move_toward(_shown_cash, Wallet.cash, maxf(absf(cash_off) * COUNT_RATE, COUNT_LEAST) * real)
+		_shown_loot = move_toward(_shown_loot, Wallet.loot_value, maxf(absf(loot_off) * COUNT_RATE, COUNT_LEAST) * real)
+		_update_money()
+	_money_pop = move_toward(_money_pop, 0.0, real * 3.0)
+	_money.pivot_offset = Vector2(0.0, _money.size.y / 2)
+	_money.scale = Vector2.ONE * (1.0 + MONEY_SWELL * _money_pop * _money_pop)
+
+
+## A line that floats up from under the cash and fades: money made or lost.
+func _on_popup(text: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = text
+	label.theme = UiTheme.theme()
+	label.add_theme_font_override(&"font", UiTheme.FONT)
+	label.add_theme_font_size_override(&"font_size", 22)
+	label.add_theme_color_override(&"font_color", color)
+	label.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	label.add_theme_constant_override(&"outline_size", 6)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Several at once line up under each other instead of piling up.
+	var waiting := get_tree().get_nodes_in_group(&"money_popups").size()
+	label.position = Vector2(28.0, 196.0 + 26.0 * waiting)
+	label.add_to_group(&"money_popups")
+	add_child(label)
+	label.pivot_offset = Vector2(0.0, 14.0)
+	label.scale = Vector2.ONE * 1.5
+	var rise := label.create_tween()
+	rise.set_ignore_time_scale(true)
+	rise.set_parallel(true)
+	rise.tween_property(label, ^"scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	rise.tween_property(label, ^"position:y", label.position.y - 34.0, POPUP_TIME).set_ease(Tween.EASE_OUT)
+	rise.tween_property(label, ^"modulate:a", 0.0, 0.4).set_delay(POPUP_TIME - 0.4)
+	rise.chain().tween_callback(label.queue_free)
+
+
+## Red at the edges of the screen: a flash when hurt, and a slow pulse when
+## nearly dead.
+func _add_hurt_edges() -> void:
+	var shader := Shader.new()
+	shader.code = """
+shader_type canvas_item;
+uniform float strength = 0.0;
+void fragment() {
+	vec2 from_middle = (UV - 0.5) * vec2(1.0, 0.8);
+	float edge = smoothstep(0.36, 0.72, length(from_middle));
+	COLOR = vec4(0.75, 0.04, 0.03, edge * strength);
+}
+"""
+	_hurt_edges = ColorRect.new()
+	_hurt_edges.name = "HurtEdges"
+	_hurt_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hurt_edges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	_hurt_edges.material = material
+	add_child(_hurt_edges)
+	move_child(_hurt_edges, 1)
+
+
+func _update_hurt_edges(player: Player, real: float) -> void:
+	if player.health < _last_health - 0.5:
+		_hurt = minf(_hurt + 0.35 + (_last_health - player.health) / 60.0, 1.0)
+	_last_health = player.health
+	_hurt = move_toward(_hurt, 0.0, real * 1.6)
+	var low := clampf(1.0 - player.health / (player.max_health * LOW_HEALTH), 0.0, 1.0)
+	var pulse := low * (0.22 + 0.13 * sin(Time.get_ticks_msec() / 260.0))
+	(_hurt_edges.material as ShaderMaterial).set_shader_parameter(&"strength", clampf(maxf(_hurt * 0.7, pulse), 0.0, 1.0))
 
 
 ## The list of controls is in the way once it is known. It shows for a
@@ -430,6 +527,7 @@ func _update_witnesses() -> void:
 		_update_minimap(player, get_process_delta_time())
 		district = Districts.at(player.global_position)["name"]
 		_district.text = district
+		_update_hurt_edges(player, get_process_delta_time() / maxf(Engine.time_scale, 0.05))
 		_health.max_value = player.max_health
 		_health.value = player.health
 		_focus.value = player.combat.focus

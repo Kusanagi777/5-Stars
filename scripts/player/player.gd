@@ -88,6 +88,11 @@ const LAND_SLOW := 0.45
 const RECOIL_RECOVERY := 0.25
 const SHAKE_TIME := 0.3
 const SHAKE := 0.06
+## The most the view is thrown about by a hard knock: metres to the side
+## and up, and radians of roll.
+const RATTLE := 0.22
+const RATTLE_ROLL := 0.035
+const FOV_PUNCH_FADE := 14.0
 ## Lock-on: aiming with a controller pulls the view onto the nearest
 ## person inside this angle and distance.
 const LOCK_ANGLE := deg_to_rad(16.0)
@@ -226,6 +231,9 @@ var _land_slow_left := 0.0
 var _lean := 0.0
 var _recoil := 0.0
 var _shake_left := 0.0
+var _fov_punch := 0.0
+var _fov_punched := 0.0
+var _rattle := Vector2.ZERO
 var _was_aiming := false
 var _lock_left := 0.0
 var _lock_yaw := 0.0
@@ -390,6 +398,11 @@ func face(direction: Vector3) -> void:
 	_visual.rotation.y = atan2(-direction.x, -direction.z)
 
 
+## Throws the view wider for an instant, as a shot does.
+func punch_fov(degrees: float) -> void:
+	_fov_punch = maxf(_fov_punch, degrees)
+
+
 ## Throws the view up a little, as a shot does. It settles by itself.
 func kick_camera(amount: float) -> void:
 	_recoil += amount
@@ -436,6 +449,7 @@ func take_damage(amount: float) -> void:
 	health -= amount
 	_since_hurt = 0.0
 	_shake_left = SHAKE_TIME
+	Juice.shake(clampf(amount / 40.0, 0.2, 0.6))
 	model.flinch()
 	if health <= 0.0:
 		health = 0.0
@@ -573,6 +587,9 @@ func _physics_process(delta: float) -> void:
 		if fall_speed > LAND_SPEED and _air_time > AIRBORNE_TIME:
 			var hard := fall_speed > HARD_LAND_SPEED
 			model.land(hard)
+			if hard:
+				Juice.puff(global_position + Vector3.UP * 0.1, Juice.COLOR_DUST, 8)
+				Juice.shake(0.3)
 			_land_slow_left = HARD_LAND_SLOW_TIME if hard else LAND_SLOW_TIME
 			Sfx.play(&"jump", -4.0 if hard else -10.0)
 	_air_time = 0.0 if is_on_floor() or is_climbing else _air_time + delta
@@ -983,7 +1000,13 @@ func _update_camera(delta: float) -> void:
 	_spring_arm.rotation.x = clampf(_spring_arm.rotation.x - settle, min_pitch, max_pitch)
 	# Being hurt rattles the view.
 	_shake_left = maxf(_shake_left - delta, 0.0)
-	_camera.v_offset = randf_range(-1.0, 1.0) * SHAKE * _shake_left / SHAKE_TIME
+	# So do blows, crashes and gunfire: a little for small knocks, a lot for
+	# big ones.
+	var rattle := Juice.trauma * Juice.trauma
+	var last_rattle := _rattle
+	_rattle = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * RATTLE * rattle
+	_camera.v_offset = randf_range(-1.0, 1.0) * SHAKE * _shake_left / SHAKE_TIME + _rattle.y
+	_camera.rotation.z = randf_range(-1.0, 1.0) * RATTLE_ROLL * rattle
 	# Next to a wall on the right, tuck the camera in so it stays indoors.
 	if offset > 0.0:
 		var from := _pivot.global_position
@@ -994,8 +1017,10 @@ func _update_camera(delta: float) -> void:
 			offset = maxf(from.distance_to(hit["position"]) - CAMERA_WALL_GAP, 0.0)
 	var weight := minf(CAMERA_LERP_SPEED * delta, 1.0)
 	_spring_arm.spring_length = lerpf(_spring_arm.spring_length, distance, weight)
-	_camera.h_offset = lerpf(_camera.h_offset, offset, weight)
-	_camera.fov = lerpf(_camera.fov, fov, weight)
+	_camera.h_offset = lerpf(_camera.h_offset - last_rattle.x, offset, weight) + _rattle.x
+	_camera.fov = lerpf(_camera.fov - _fov_punched, fov, weight) + _fov_punch
+	_fov_punched = _fov_punch
+	_fov_punch = move_toward(_fov_punch, 0.0, FOV_PUNCH_FADE * delta)
 
 
 ## Starting to aim with a controller swings the view onto the nearest

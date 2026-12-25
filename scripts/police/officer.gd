@@ -654,7 +654,8 @@ func _pull_trigger() -> void:
 		Sfx.play_at(&"reload", global_position)
 	else:
 		_model.shoot()
-	Sfx.play_at(&"shot", global_position, -2.0)
+	Sfx.play_at(&"shot", global_position, -2.0, randf_range(0.92, 1.05))
+	Juice.muzzle_flash(global_position + Vector3.UP * 1.35 - global_basis.z * 0.5, -global_basis.z)
 	_gun_wait = gun_interval
 	_since_shot = 0.0
 
