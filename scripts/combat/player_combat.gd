@@ -116,6 +116,15 @@ var focus := 1.0
 var is_focusing := false
 ## How fast time runs for the world while Focus slows it, or 1.
 var time_scale := 1.0
+## Reflex: when somebody is about to raise the alarm, the world slows for
+## this many real seconds so that they can be stopped first.
+const REFLEX_TIME := 2.6
+const REFLEX_TIME_SCALE := 0.3
+## Real seconds before it can happen again.
+const REFLEX_REST := 20.0
+var reflex_left := 0.0
+var _reflex_rest := 0.0
+var _reflex_who: Node
 
 @onready var _player: Player = get_parent()
 @onready var _camera: Camera3D = $"../CameraPivot/SpringArm3D/Camera3D"
@@ -199,6 +208,14 @@ func end_focus() -> void:
 func _update_focus(delta: float) -> void:
 	# The bar keeps real time, whatever the world is doing.
 	var real := delta / Engine.time_scale
+	_reflex_rest = maxf(_reflex_rest - real, 0.0)
+	if reflex_left > 0.0:
+		reflex_left = maxf(reflex_left - real, 0.0)
+		# Over as soon as whoever it was is no longer about to shout.
+		var who := _reflex_who
+		if not is_instance_valid(who) or who.is_queued_for_deletion() or who.get(&"is_asleep") \
+				or (who.get(&"perception") as Perception).awareness < 1.0 and not who.get(&"is_held_up"):
+			reflex_left = 0.0
 	var slows := is_focusing and is_armed
 	if slows:
 		focus = maxf(focus - real / FOCUS_TIME, 0.0)
@@ -207,7 +224,19 @@ func _update_focus(delta: float) -> void:
 	if is_focusing and (_player.is_stunned or slows and focus <= 0.0):
 		end_focus()
 	elif not wheel_open:
-		_set_time(FOCUS_TIME_SCALE if slows else 1.0)
+		_set_time(REFLEX_TIME_SCALE if reflex_left > 0.0 else (FOCUS_TIME_SCALE if slows else 1.0))
+
+
+## Somebody has seen the player and is about to say so. Time slows for a
+## moment, if it has not done so lately.
+func start_reflex(who: Node) -> void:
+	if _reflex_rest > 0.0 or _player.vehicle != null or _player.is_riding:
+		return
+	reflex_left = REFLEX_TIME
+	_reflex_rest = REFLEX_REST
+	_reflex_who = who
+	Sfx.play(&"star_up", -2.0, 0.6)
+	get_tree().call_group(&"hud", &"say", "Spotted! Stop them before they raise the alarm", 2.5)
 
 
 ## How fast time should be running, leaving aside the instants it is held
@@ -353,6 +382,12 @@ func attack() -> bool:
 		return false
 	if _player.vehicle != null and not can_fire_from_car:
 		return false
+	if _player.sneak.is_boxed or _player.sneak.is_spying:
+		# The first press only puts the box or the glasses away.
+		_player.sneak.drop_box()
+		_player.sneak.is_spying = false
+		_cooldown = 0.3
+		return false
 	if is_reloading:
 		return false
 	if magazine_size > 0 and rounds == 0:
@@ -370,6 +405,7 @@ func attack() -> bool:
 	var weapon_range: float = stats["range"]
 	var noise := noise_made()
 	_cooldown = stats["interval"]
+	_player.sneak.end_camo()
 
 	# Start the ray level with the player so nothing behind them is hit.
 	# The crosshair is the middle of the screen, wherever the camera sits.
@@ -445,6 +481,9 @@ func attack() -> bool:
 
 	if victim is Civilian and stats.get("tranquilliser", false):
 		victim.knock_out(_commit(&"kidnapping"))
+	elif victim is Officer and not victim is PoliceDog and stats.get("sleeps", false):
+		# A dart. Nobody hears it, but whoever finds them will know.
+		victim.dart(not hit.is_empty() and hit["position"].y - (victim as Node3D).global_position.y > HEAD_HEIGHT)
 	elif victim is Gangster and stats.get("tranquilliser", false):
 		victim.put_down()
 	elif victim is PoliceDog and stats.get("tranquilliser", false):

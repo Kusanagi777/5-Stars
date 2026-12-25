@@ -20,6 +20,10 @@ var is_warning: bool:
 		return _warned > 0.0
 
 var _warned := 0.0
+## Seconds they will spend on a noise before giving it up.
+const CURIOUS_TIME := 10.0
+var _curious_left := 0.0
+var _curious_point := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -36,12 +40,56 @@ func _ready() -> void:
 	cash_max = 260
 	super()
 	perception.view_range = 14.0
-	var grab := Interactable.create("take them down quietly", TAKE_DOWN_TIME, &"", false, 0.8)
-	grab.position = Vector3(0, 0.9, 0.5)
-	grab.usable_when = func(player: Player) -> bool:
-		return not hideout.is_hostile and not perception.can_see(player)
-	grab.completed.connect(func(_who: Player) -> void: put_down())
-	add_child(grab)
+	_add_grab("take them down quietly", TAKE_DOWN_TIME)
+
+
+func _can_be_grabbed() -> bool:
+	return not hideout.is_hostile
+
+
+func _is_calm() -> bool:
+	return not hideout.is_hostile
+
+
+func is_alert() -> bool:
+	return hideout.is_hostile
+
+
+func is_curious() -> bool:
+	return _curious_left > 0.0 or is_warning
+
+
+## Goes to see what the noise was, then back to the beat.
+func lure(point: Vector3) -> bool:
+	if is_asleep or is_held_up or hideout.is_hostile:
+		return false
+	_curious_point = point
+	_curious_left = CURIOUS_TIME
+	if _speech_left <= 0.0:
+		_speak(CURIOUS_LINES.pick_random())
+	return true
+
+
+func put_to_sleep(seconds := SLEEP_TIME) -> Body:
+	var was_calm := not hideout.is_hostile
+	var body := super(seconds)
+	if body != null:
+		body.found = true  # Nobody who sees them calls the police.
+		body.add_to_group(&"gang_fallen")
+		hideout.lost_one()
+		if was_calm:
+			hideout.went_quiet(body.global_position)
+	return body
+
+
+func _woke(_was_found: bool) -> void:
+	_speak("Somebody is in here!")
+	if hideout.holds(_player):
+		hideout.raise_alarm(self)
+
+
+func _held_broke() -> void:
+	hideout.raise_alarm(self)
 
 
 func _think(delta: float) -> Vector3:
@@ -77,14 +125,34 @@ func _foes() -> Array[Node3D]:
 func _keep_watch(delta: float) -> Vector3:
 	for body: Node3D in get_tree().get_nodes_in_group(&"gang_fallen"):
 		if perception.can_see_point(body.global_position + Vector3.UP * 0.4, BODY_RANGE):
+			if is_instance_valid((body as Body).sleeper):
+				(body as Body).wake_left = minf((body as Body).wake_left, WAKE_BY_FRIEND)
 			hideout.raise_alarm(self)
 			return Vector3.ZERO
+	# Someone who went quiet a while ago is missed.
+	if hideout.is_radio_due():
+		lure(hideout.answer_radio())
+		_speak("No answer on the radio. Going to look")
 	var inside := hideout.holds(_player)
 	perception.update(delta, _player, inside)
+	_note_glimpse()
 	if inside and perception.can_see(_player) and (hideout.is_being_robbed(_player) or perception.awareness >= 1.0 and hideout.shoots_on_sight(_player)):
-		hideout.raise_alarm(self)
+		_face(_player.global_position, delta)
+		if _spotted(delta):
+			hideout.raise_alarm(self)
+		return Vector3.ZERO
+	_spot_left = -1.0
+	if _turn_left > 0.0:
+		_turn_left -= delta
+		_face(_turn_point, delta)
 		return Vector3.ZERO
 	if perception.awareness < 1.0 and _warned <= 0.0:
+		if _curious_left > 0.0:
+			if _flat_distance(_curious_point) > 1.6:
+				_curious_left -= delta * 0.5
+				return _path_toward(_curious_point, PACE * 1.4)
+			_curious_left -= delta * 2.0
+			return Vector3.ZERO
 		return _walk_beat()
 	if not inside:
 		_warned = 0.0
@@ -115,10 +183,12 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 ## Out cold, without a sound.
 func put_down() -> void:
 	Sfx.play_at(&"punch", global_position, -6.0)
-	_fall()
+	put_to_sleep()
 
 
 func _fall() -> Body:
+	if not hideout.is_hostile:
+		hideout.went_quiet(global_position)
 	var body := super()
 	body.found = true  # Nobody who sees them calls the police.
 	body.add_to_group(&"gang_fallen")

@@ -26,10 +26,10 @@ var _warning_left := 0.0
 @onready var _crosshair: ColorRect = $Crosshair
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   P phone   H bandana   Click attack   Right-click aim   R reload   V focus   1-4 draw weapon   Q holster   F cover (hold to surrender)   Hold X weapon wheel   Z use gadget   5 next gadget   G drop"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   P phone   H bandana   Click attack   Right-click aim   R reload   V focus   1-4 draw weapon   Q holster   F cover (hold to surrender, E knocks on the wall)   Hold X weapon wheel   Z use gadget   5 next gadget   G drop"
 const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Z use gadget   Hold Ctrl duck when stopped   Click (no gun) shove door   T auto-drive   H bandana   M map   E get out, or jump out at speed"
 const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire or shove door   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad right use gadget, left next gadget (LB held: side arm), down bandana   L3 auto-drive   View map   X get out, or jump out at speed"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   L3+R3 focus   RB cover (hold to surrender)   Hold LB weapon wheel   D-pad right use gadget, left next gadget, up phone, down bandana"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   L3+R3 focus   RB cover (hold to surrender, X knocks on the wall)   Hold LB weapon wheel   D-pad right use gadget, left next gadget, up phone, down bandana"
 
 ## True once the last thing the player touched was a controller.
 const HIT_MARKER_TIME := 0.25
@@ -148,6 +148,7 @@ func _ready() -> void:
 	_gear = GearDisplay.new()
 	add_child(_gear)
 	move_child(_gear, 2)
+	add_child(ThreatRing.new())
 	Juice.popup.connect(_on_popup)
 	_dress()
 	_career = CareerPanel.new()

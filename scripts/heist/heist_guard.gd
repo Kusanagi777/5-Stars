@@ -47,6 +47,18 @@ func _ready() -> void:
 	_post_yaw = rotation.y
 
 
+func _is_hardened() -> bool:
+	return grade != Grade.SECURITY
+
+
+## Somebody who never leaves their post only looks toward a noise.
+func lure(point: Vector3) -> bool:
+	if stays_put or ward != null:
+		hear_steps(point, INF)
+		return false
+	return super(point)
+
+
 func _foes() -> Array[Node3D]:
 	var foes: Array[Node3D] = []
 	if not _player.is_riding and not _player.is_hidden:

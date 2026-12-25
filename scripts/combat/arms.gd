@@ -80,6 +80,13 @@ static func model(id: StringName) -> Node3D:
 			_rod(root, Vector3.ZERO, 0.034, 0.13, OLIVE if id == &"smoke" else STEEL)
 			_rod(root, Vector3(0, 0.01, 0), 0.036, 0.03, Color(0.9, 0.9, 0.88) if id == &"smoke" else DARK)
 			_box(root, Vector3(0, 0.08, 0), Vector3(0.03, 0.035, 0.03), DARK)
+		&"sleep_gas":
+			_rod(root, Vector3.ZERO, 0.034, 0.13, Color(0.35, 0.6, 0.3))
+			_rod(root, Vector3(0, 0.01, 0), 0.036, 0.03, YELLOW)
+			_box(root, Vector3(0, 0.08, 0), Vector3(0.03, 0.035, 0.03), DARK)
+		&"magazine":
+			_box(root, Vector3.ZERO, Vector3(0.035, 0.13, 0.06), DARK)
+			_box(root, Vector3(0, 0.07, 0), Vector3(0.03, 0.012, 0.05), STEEL)
 		&"decoy":
 			_box(root, Vector3.ZERO, Vector3(0.1, 0.06, 0.07), RED)
 			_rod(root, Vector3(0, 0.05, 0), 0.02, 0.04, STEEL)
@@ -96,7 +103,8 @@ static func model(id: StringName) -> Node3D:
 ## True if there is something to show for an item, and not only a parcel.
 static func is_known(id: StringName) -> bool:
 	return GUNS.has(id) or Loadout.ITEMS[id]["kind"] == "melee" or id in [
-		&"grenade_launcher", &"grenade", &"molotov", &"smoke", &"flashbang", &"decoy", &"charge", &"rocket"]
+		&"grenade_launcher", &"grenade", &"molotov", &"smoke", &"flashbang", &"decoy", &"charge", &"rocket",
+		&"sleep_gas", &"magazine"]
 
 
 ## A wrapped parcel, for things with no model of their own.

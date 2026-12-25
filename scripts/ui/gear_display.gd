@@ -87,11 +87,22 @@ func refresh(player: Player, beside: Vector2, using_controller: bool) -> void:
 		color = COLOR_READY
 	elif Loadout.gadget != &"":
 		words = "%s   %d" % [Loadout.ITEMS[Loadout.gadget]["name"], Loadout.count(Loadout.gadget)]
+		if Catalogue.is_kept(Loadout.gadget):
+			words = Loadout.ITEMS[Loadout.gadget]["name"]
+			if Loadout.gadget == &"sonar" and player.sneak.sonar_wait > 0.0:
+				words += "   %d s" % ceili(player.sneak.sonar_wait)
+	if player.sneak.camo_left > 0.0:
+		words = "Camouflaged %d s%s" % [ceili(player.sneak.camo_left), "   " + words if words != "" else ""]
+	if player.sneak.is_boxed:
+		words = "In the box: keep still   %s to get out" % button
+		color = COLOR_READY
 	if player.gadgets.jam_left > 0.0:
 		words = "Jamming %d s%s" % [ceili(player.gadgets.jam_left), "   " + words if words != "" else ""]
 	if player.combat.drawn == &"rocket_launcher":
 		words = "Rockets  %d%s" % [Loadout.count(&"rocket"), "   " + words if words != "" else ""]
-	_gadget.visible = words != "" and not player.is_scoped
+	if player.sneak.is_spying:
+		words = "Binoculars: look at someone to mark them   %s to lower" % button
+	_gadget.visible = words != "" and (not player.is_scoped or player.sneak.is_spying)
 	_gadget.text = words
 	_gadget.add_theme_color_override(&"font_color", color)
 	_gadget.reset_size()
