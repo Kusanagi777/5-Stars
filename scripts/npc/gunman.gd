@@ -32,6 +32,8 @@ func _physics_process(delta: float) -> void:
 		_player = get_tree().get_first_node_in_group(&"player") as Player
 		if _player == null:
 			return
+	if _update_sneaked(delta):
+		return
 	_gun_wait = maxf(_gun_wait - delta, 0.0)
 	_dazed_left = maxf(_dazed_left - delta, 0.0)
 	_since_shot += delta
@@ -66,6 +68,8 @@ func _clear_shot(target: Node3D) -> bool:
 	var to := (target as Player).get_aim_point() if target is Player else target.global_position + CHEST
 	if from.distance_to(to) > gun_range or _dazed_left > 0.0 or SmokeCloud.blocks(from, to):
 		return false
+	if target is Player and from.distance_to(to) > (target as Player).hidden_range:
+		return false
 	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
@@ -84,6 +88,30 @@ func _nearest_foe(among: Array[Node3D]) -> Node3D:
 
 func die(_crime: StringName, _crime_id: int) -> void:
 	_fall()
+
+
+func _body_look() -> Array:
+	return [color, look]
+
+
+func _is_hardened() -> bool:
+	return false
+
+
+func _went_quiet() -> void:
+	pass
+
+
+func _woke(_was_found: bool) -> void:
+	pass
+
+
+func _held_broke() -> void:
+	pass
+
+
+func lure(_point: Vector3) -> bool:
+	return false
 
 
 func will_talk() -> bool:

@@ -33,6 +33,9 @@ var car_key := 0
 
 ## What might be found on them besides cash: a table in `Catalogue.FINDS`.
 var pockets := &""
+## Whoever this is, if they are only asleep: an officer, a guard or a
+## gangster, waiting out of the way to get back up.
+var sleeper: Officer
 
 var _color := Color.GRAY
 var _kind := &"civilian"
@@ -89,6 +92,12 @@ func _ready() -> void:
 		get_tree().create_timer(LIFETIME, false).timeout.connect(func() -> void:
 			if not carried:
 				queue_free())
+
+
+func _notification(what: int) -> void:
+	# Taken away for good, whoever it was goes with the body.
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(sleeper) and sleeper.is_asleep:
+		sleeper.queue_free()
 
 
 func _process(delta: float) -> void:
@@ -160,6 +169,11 @@ func _offer_pick_up(prompt: String) -> void:
 
 ## Back on their feet, and going straight to the police.
 func _wake() -> void:
+	if is_instance_valid(sleeper):
+		sleeper.wake_up(global_position, found)
+		sleeper = null
+		queue_free()
+		return
 	var civilian: Civilian = load(CIVILIAN_SCENE_PATH).instantiate()
 	civilian.body_color = _color
 	civilian.model_kind = _kind

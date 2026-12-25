@@ -274,12 +274,14 @@ func _build_row(id: StringName) -> Control:
 func _offer_stock(button: Button, id: StringName) -> void:
 	var item: Dictionary = Loadout.ITEMS[id]
 	var carried := "%d of %d" % [Loadout.count(id), item["most"]]
+	if Catalogue.is_kept(id):
+		carried = "yours" if Loadout.count(id) > 0 else "kept for good"
 	if not _shop_mode:
 		button.text = ("In hand  (%s)" if Loadout.gadget == id or item["kind"] == "ammo" else "Pick  (%s)") % carried
 		button.disabled = Loadout.gadget == id or item["kind"] == "ammo"
 		button.pressed.connect(Loadout.equip.bind(id))
 		return
-	button.text = "Full  (%s)" % carried if Loadout.is_full(id) else "Buy  $%s\n%s" % [UiTheme.grouped(item["price"]), carried]
+	button.text = ("Yours" if Catalogue.is_kept(id) else "Full  (%s)" % carried) if Loadout.is_full(id) else "Buy  $%s\n%s" % [UiTheme.grouped(item["price"]), carried]
 	button.disabled = Loadout.is_full(id) or Wallet.funds < item["price"]
 	_lock(button, Career.sale_refusal(id))
 	button.pressed.connect(Loadout.buy.bind(id))

@@ -28,7 +28,7 @@ const BITE_EVERY := 5.0
 ## Seconds a dog that has been hit keeps away, and one that has been put
 ## to sleep lies there.
 const COWED_TIME := 14.0
-const SLEEP_TIME := 60.0
+const DOZE_TIME := 60.0
 ## The hop that takes it up a kerb or a step.
 const HOP := 3.4
 const COLOR_COAT := Color(0.52, 0.34, 0.16)
@@ -196,7 +196,7 @@ func take_damage(amount: float) -> bool:
 
 ## Put to sleep by a dart, which does it no harm.
 func doze() -> void:
-	_asleep_left = SLEEP_TIME
+	_asleep_left = DOZE_TIME
 	_hold_left = 0.0
 
 
@@ -262,3 +262,17 @@ func _update_indicator() -> void:
 	elif Heat.stars >= 2 and _has_scent():
 		_indicator.text = "!"
 		_indicator.modulate = Color(1.0, 0.25, 0.2)
+
+
+## Gas and darts send a dog to sleep where it stands.
+func put_to_sleep(_seconds := 0.0) -> Body:
+	doze()
+	return null
+
+
+func lure(_point: Vector3) -> bool:
+	return false
+
+
+func hear_steps(_point: Vector3, _reach: float) -> void:
+	pass

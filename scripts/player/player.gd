@@ -173,7 +173,7 @@ var visibility: float:
 			stance = 0.5
 		elif is_sprinting:
 			stance = 1.5
-		return stance * Loadout.visibility_multiplier * Upgrades.less(&"low_profile")
+		return stance * Loadout.visibility_multiplier * Upgrades.less(&"low_profile") * sneak.visibility()
 
 ## True while the aim button is held with a gun drawn. Aimed shots do not
 ## stray, and the player turns to face where the camera looks.
@@ -185,7 +185,7 @@ var is_aiming: bool:
 ## True while looking down a scope.
 var is_scoped: bool:
 	get:
-		return is_aiming and vehicle == null and combat.zoom > 0.0
+		return vehicle == null and (sneak.is_spying or is_aiming and combat.zoom > 0.0)
 ## True while hanging from the parachute.
 var is_gliding := false
 ## Seconds of adrenaline left.
@@ -214,7 +214,7 @@ var hidden_range: float:
 		if is_riding:
 			return 0.0
 		if not is_hidden:
-			return INF
+			return sneak.hidden_range()
 		return DUCK_SEEN_FROM_KNOWN if Heat.fits_car else DUCK_SEEN_FROM
 ## True while the player stands with their hands up, waiting for the cuffs.
 var is_surrendering := false
@@ -307,6 +307,8 @@ var _surrender_alone := 0.0
 var talk: PlayerTalk
 ## Throwing, laying down and taking what is carried by number.
 var gadgets: PlayerGadgets
+## The box, the camouflage, the binoculars and the noise the player makes.
+var sneak: PlayerSneak
 var _canopy: Node3D
 ## The animated figure. Combat tells it when to shoot and reload.
 var model: CharacterModel
@@ -325,6 +327,9 @@ func _ready() -> void:
 	gadgets = PlayerGadgets.new()
 	gadgets.name = "Gadgets"
 	add_child(gadgets)
+	sneak = PlayerSneak.new()
+	sneak.name = "Sneak"
+	add_child(sneak)
 	model = CharacterModel.create(&"player")
 	_visual.add_child(model)
 	_steps = AudioStreamPlayer.new()
@@ -489,6 +494,7 @@ func stun(duration: float) -> void:
 ## gets `past_armour`, such as a fall.
 func take_damage(amount: float, past_armour := false) -> void:
 	health -= amount if past_armour else Loadout.absorb(amount)
+	sneak.drop_box()
 	_since_hurt = 0.0
 	_shake_left = SHAKE_TIME
 	Juice.shake(clampf(amount / 40.0, 0.2, 0.6))
@@ -585,6 +591,8 @@ func _physics_process(delta: float) -> void:
 	var speed := walk_speed
 	if in_cover:
 		speed = COVER_SPEED
+	elif sneak.is_spying:
+		speed = crouch_speed
 	elif is_crouching:
 		speed = crouch_speed
 	elif is_sprinting:
@@ -950,7 +958,7 @@ func _update_mantle(delta: float) -> void:
 ## Keeps the animation and the footsteps in step with how the player moves.
 func _update_figure(delta: float) -> void:
 	var ground_speed := Vector2(velocity.x, velocity.z).length()
-	model.visible = not is_scoped
+	model.visible = not is_scoped and not sneak.is_boxed
 	if combat.is_armed:
 		model.hold_gun(carried == null, combat.drawn)
 	else:
@@ -1107,6 +1115,10 @@ func _update_camera(delta: float) -> void:
 		else:
 			# The view widens with speed.
 			fov += DRIVING_SPEED_FOV * clampf(absf(vehicle.speed) / Car.HIGHWAY_SPEED, 0.0, 1.0)
+	elif sneak.is_spying:
+		distance = SCOPE_DISTANCE
+		offset = SCOPE_OFFSET
+		fov = PlayerSneak.SPY_FOV
 	elif is_aiming:
 		distance = AIM_DISTANCE
 		offset = AIM_SHOULDER_OFFSET
@@ -1194,6 +1206,8 @@ func _update_stick_look(delta: float) -> void:
 
 ## The view turns slower when aiming, and slower still down a scope.
 func _look_scale() -> float:
+	if sneak.is_spying:
+		return AIM_LOOK_SCALE * PlayerSneak.SPY_FOV / AIM_FOV
 	if not is_aiming:
 		return 1.0
 	return AIM_LOOK_SCALE * (combat.zoom / AIM_FOV if is_scoped else 1.0)
@@ -1201,7 +1215,7 @@ func _look_scale() -> float:
 
 func _update_crouch(delta: float) -> void:
 	# Behind low cover the player keeps their head down until they aim.
-	var wants_crouch := Input.is_action_pressed("crouch") or (in_cover and _cover_low and not is_aiming)
+	var wants_crouch := Input.is_action_pressed("crouch") or (in_cover and _cover_low and not is_aiming) or sneak.is_boxed
 	if wants_crouch and is_on_floor():
 		is_crouching = true
 	elif not wants_crouch and is_crouching and not _headroom.is_colliding():

@@ -28,6 +28,8 @@ response climbs through five stars.
 | Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists or melee | Hold the left bumper for the wheel |
 | Use the gadget in hand | Z or middle click | D-pad right |
 | Next gadget | 5 | D-pad left |
+| Knock on the wall you are in cover behind | E | X |
+| Hold someone up | Aim a gun at their back from close by | The same |
 | Parachute, once you own one | Space in mid air | A in mid air |
 | Talk (no weapon drawn): greet, taunt | Hold right click, then E or R | Hold left trigger, then X or right-stick click |
 | Drop what you carry | G | D-pad down |
@@ -276,26 +278,28 @@ Each district's main block is laid out by hand in `scripts/world/city_block.gd`;
 
 ## Weapons, gadgets and gear
 
-There are 58 things to own, all in `scripts/core/catalogue.gd` with their prices
+There are 67 things to own, all in `scripts/core/catalogue.gd` with their prices
 and numbers. The dealer sells them on six pages, and opens up the dearer ones as
 you rise in rank. Prices are first guesses.
 
 - **Guns.** Side arms: pistol, silenced pistol, tranquilliser, stun gun, heavy
   revolver, sawn-off shotgun and machine pistol. Heavy: shotgun, submachine gun,
-  combat shotgun, rifle, sniper rifle (aiming looks down the scope), machine
+  combat shotgun, rifle, sniper rifle (aiming looks down the scope), tranquilliser rifle, machine
   gun, grenade launcher and rocket launcher. The launchers use up the grenades
   and rockets you carry.
 - **Melee.** Brass knuckles, bat, knife, machete and sledgehammer take the place
   of fists. A knife kills outright anyone who has not seen you.
 - **Gadgets** are used up, and you carry a few of each: smoke, noisemaker,
   molotov, first aid kit, flashbang, grenade, spike strip, adrenaline, body
-  armour, signal jammer and remote charge. They work from a car too. With a
+  armour, signal jammer, remote charge, sleeping gas, stealth camouflage and
+  extraction balloon. Four are kept and used again: empty magazines, binoculars,
+  the cardboard box and the sonar (see Sneaking). Most work from a car too. With a
   charge out, the gadget button sets it off. Blasts wreck police cars, open
   locked doors and safes, and are reported as explosions.
 - **Tools** work just by owning them. New ones: angle grinder, safe drill,
   hiking pack, cargo rig, running shoes, climbing gloves, parachute, laser
   sight, extended magazines, suppressors and run-flat tyres.
-- **Clothes.** Tracksuit, work overalls, tailored suit and riot gear join the
+- **Clothes.** Tracksuit, work overalls, tailored suit, sneaking suit and riot gear join the
   hoodie and ski mask.
 - **Finding things.** Weapon crates are hidden on rooftops and in alleys of the
   old centre, and beside roads across the real city. The first time
@@ -304,6 +308,51 @@ you rise in rank. Prices are first guesses.
   soldiers and now and then a passer-by have something on them when searched. About
   half the rooms you can enter have something left lying about that suits whoever
   lives or works there.
+
+## Sneaking
+
+Borrowed from Metal Gear Solid V, and fitted to a city.
+
+- **Who is noticing you.** An arc round the middle of the screen points at
+  anyone who is starting to notice you. It thickens as they grow sure and turns
+  red once they are after you.
+- **Half sure.** A guard, a gang member or an officer who half sees you and
+  then loses you walks over to where you were.
+- **The moment before the alarm.** When an officer, a guard or a gang lookout
+  is sure, they take a moment to say so, and time slows for a couple of seconds
+  (at most once every 20). Kill them, stun them or put them to sleep in that
+  moment and nobody hears about it. Breaking their line of sight works too.
+- **Footsteps.** Walking is heard from 3 metres behind and sprinting from 8:
+  they turn round. Crouching is silent.
+- **From behind.** Hold interact behind an officer or a guard who has not seen
+  you to choke them out, as you already could with gang members. They sleep for
+  a minute and a half, then get up and report it. A friend who finds them wakes
+  them at once.
+- **Hold-ups.** Aim a gun at the back of an officer, a guard or a gang member
+  from close by and their hands go up. Hold interact to question them: every
+  other guard and camera within 70 metres is marked, and if there is a safe
+  nearby you get its code. Hold it again to put them out. Leave them unwatched
+  for five seconds and they raise the alarm. Armed police, armed guards,
+  bodyguards and soldiers do not fall for it.
+- **Marks.** A marked person or camera wears a small arrow that shows through
+  walls: white when calm, yellow when curious, red when after you.
+- **Lures.** Everybody has empty magazines to throw (pick them with the gadget
+  buttons): the nearest guard within 13 metres walks over to the clatter. In
+  cover, interact knocks on the wall and does the same.
+- **Radio checks.** A guard who goes down quietly is missed after about 40
+  seconds: one of the others comes to where they were. If the body is still
+  lying there the alarm goes up, so hide it. The police do the same for an
+  officer on the beat.
+- **Darts.** The tranquilliser pistol and rifle now work on police, guards and
+  gangs: at once in the head, after three and a half seconds anywhere else.
+  Armoured ones need the head.
+- **Gear.** Binoculars mark whoever you look at. The cardboard box hides you
+  from anyone more than 3.5 metres off while it keeps still (7 once the police
+  are hunting you). The sonar marks everyone within 35 metres for 12 seconds.
+  Sleeping gas drops everyone in the cloud without a mask. Stealth camouflage
+  hides you for 14 seconds. The extraction balloon sends a captive to the
+  dealer for 60% of their price, or makes a body disappear; the final job's
+  captive is too valuable for it. The sneaking suit silences your footsteps.
 
 ## Upgrades
 
@@ -592,6 +641,7 @@ Sources and licences are in `assets/CREDITS.md`. Put new asset packs in a `From 
   `res://tests/save_test.gd` (saving, loading, new game),
   `res://tests/security_test.gd` (cameras, security box, guard),
   `res://tests/upgrades_test.gd` (buying upgrades, their effects, saving),
+  `res://tests/stealth_test.gd` (choke-outs, hold-ups, darts, lures, the box, sonar, the balloon),
   `res://tests/reactions_test.gd` (bystander temperaments, flanking, cover, search) and
   `res://tests/districts_test.gd` (districts, highways, street routes)
 

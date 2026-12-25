@@ -12,7 +12,9 @@ const CHARGE_SPEED := 9.0
 const JAM_TIME := 45.0
 const JAM_REACH := 40.0
 const JAM_EVERY := 0.5
-const THROWN: Array[StringName] = [&"grenade", &"molotov", &"smoke", &"flashbang", &"decoy", &"charge"]
+const THROWN: Array[StringName] = [&"grenade", &"molotov", &"smoke", &"flashbang", &"decoy", &"charge", &"magazine", &"sleep_gas"]
+## Things there is no using from behind the wheel.
+const ON_FOOT: Array[StringName] = [&"box", &"binoculars", &"balloon", &"camo"]
 
 ## The charge that is waiting to be set off, or null.
 var charge: Throwable
@@ -63,10 +65,16 @@ func use() -> bool:
 	var id := Loadout.gadget
 	if id == &"" or _player.carried != null and id in THROWN:
 		return false
+	if _player.vehicle != null and id in ON_FOOT:
+		return _refuse("Not from behind the wheel")
+	if (_player.sneak.is_boxed or _player.sneak.is_spying) and id not in [&"box", &"binoculars"]:
+		_player.sneak.drop_box()
+		_player.sneak.is_spying = false
 	if not _apply(id):
 		return false
 	_cooldown = COOLDOWN
-	Loadout.use_up(id)
+	if not Loadout.ITEMS[id].get("keeps", false):
+		Loadout.use_up(id)
 	return true
 
 
@@ -99,6 +107,21 @@ func _apply(id: StringName) -> bool:
 		&"spikes":
 			if not _lay_spikes():
 				return _refuse("There is no room for spikes here")
+		&"box":
+			return _player.sneak.toggle_box() or _refuse("There is no getting into a box just now")
+		&"binoculars":
+			return _player.sneak.toggle_spy()
+		&"sonar":
+			if not _player.sneak.ping():
+				return _refuse("The sonar is still recharging")
+			return true
+		&"camo":
+			if not _player.sneak.start_camo():
+				return _refuse("The camouflage is already on")
+		&"balloon":
+			var why_not := _player.sneak.send_up()
+			if why_not != "":
+				return _refuse(why_not)
 	if _player.vehicle == null:
 		_player.model.reach()
 	return true

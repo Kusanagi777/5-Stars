@@ -108,6 +108,49 @@ const STREET_FROM := 22.0
 const STREET_EVERY := 2.0
 const ACCELERATION := 18.0
 const KNOCK_DECAY := 10.0
+## Seconds to choke somebody out from behind.
+const CHOKE_TIME := 2.2
+## How long someone put to sleep stays down, unless a friend finds them.
+const SLEEP_TIME := 90.0
+const WAKE_BY_FRIEND := 4.0
+## A dart anywhere but the head takes this long to work.
+const DART_TIME := 3.5
+## The moment between being sure of what they see and calling it in. Put
+## them down inside it and nobody hears a word.
+const SPOT_TIME := 0.8
+const HOLD_UP_RANGE := 6.5
+## How near the gun has to stay to keep their hands up, and how long they
+## wait once it is gone before they do something about it.
+const HOLD_UP_KEEPS := 14.0
+const HOLD_UP_UNWATCHED := 5.0
+const QUESTION_TIME := 1.0
+## Seconds spent looking round at the sound of footsteps.
+const TURN_TIME := 2.2
+## From this sure, someone who loses sight of the player goes to look.
+const GLIMPSE := 0.5
+const CURIOUS_LINES: Array[String] = ["What was that?", "Huh?", "Who is there?", "Did you hear that?"]
+
+## True while out cold. The body on the ground stands in for them.
+var is_asleep := false
+## True while they stand with their hands up and a gun at their back.
+var is_held_up := false
+## True for those a dart to the body, gas or a gun in the back will not
+## stop: they are armoured, masked and trained for it.
+var gas_proof: bool:
+	get:
+		return _is_hardened()
+var _questioned := false
+var _held_unwatched := 0.0
+var _dart_left := 0.0
+var _spot_left := -1.0
+var _turn_left := 0.0
+var _turn_point := Vector3.ZERO
+var _glimpse_point := Vector3.ZERO
+var _awareness_was := 0.0
+var _was_groups: Array[StringName] = []
+var _layer := 0
+var _grab: Interactable
+var _grab_time := 0.0
 var _knock := Vector3.ZERO
 var _insults := 0
 var _insult_left := 0.0
@@ -194,6 +237,255 @@ func _ready() -> void:
 	_model = CharacterModel.create(&"police", CharacterModel.outfit(UNIFORM_COLOR))
 	_model.walk = &"Walk_Formal"  # The measured pace of someone on the beat.
 	add_child(_model)
+	_add_grab("choke them out", CHOKE_TIME, &"assault")
+
+
+## Lets the player deal with them from behind: put them out, or, with
+## their hands up, ask them what they know first.
+func _add_grab(words: String, seconds: float, crime := &"") -> void:
+	_grab_time = seconds
+	_grab = Interactable.create(words, seconds, crime, false, 0.8)
+	_grab.position = Vector3(0, 0.9, 0.5)
+	_grab.usable_when = func(player: Player) -> bool:
+		return is_held_up or (_can_be_grabbed() and not perception.can_see(player))
+	_grab.dynamic_prompt = func(_who: Player) -> String:
+		return "question them" if is_held_up and not _questioned else words
+	_grab.completed.connect(func(_who: Player) -> void:
+		if is_held_up and not _questioned:
+			_questioned = true
+			_grab.hold_time = _grab_time
+			get_tree().call_group(&"hud", &"say", Stealth.interrogate(self), 6.0)
+		else:
+			Sfx.play_at(&"punch", global_position, -6.0)
+			put_to_sleep())
+	add_child(_grab)
+
+
+func _is_hardened() -> bool:
+	return is_armed_response or is_armed_guard
+
+
+## True unless they are after the player already.
+func _can_be_grabbed() -> bool:
+	return state != State.CHASE
+
+
+## True while they have nothing on their mind but the beat.
+func _is_calm() -> bool:
+	return state in [State.PATROL, State.INVESTIGATE]
+
+
+## True while they are after the player.
+func is_alert() -> bool:
+	return state == State.CHASE
+
+
+func is_curious() -> bool:
+	return state in [State.INVESTIGATE, State.SEARCH, State.RESPOND]
+
+
+## What their body looks like: its colour, and the kind of figure.
+func _body_look() -> Array:
+	if is_guard:
+		return [GUARD_COLOR, &"police"]
+	return [ARMED_RESPONSE_COLOR if is_armed_response else UNIFORM_COLOR, &"police"]
+
+
+## A sound worth a look: they walk over to it. Returns false if they have
+## better things to do.
+func lure(point: Vector3) -> bool:
+	if is_asleep or is_held_up or state != State.PATROL:
+		return false
+	state = State.INVESTIGATE
+	_investigate_point = point
+	_investigate_left = investigate_time
+	if _speech_left <= 0.0:
+		_speak(CURIOUS_LINES.pick_random())
+	return true
+
+
+## Footsteps close behind make them look round.
+func hear_steps(point: Vector3, reach: float) -> void:
+	if is_asleep or is_held_up or not _is_calm() or global_position.distance_to(point) > reach:
+		return
+	if perception.can_see_point(point + Vector3.UP, reach):
+		return  # They are looking that way already.
+	_turn_point = point
+	_turn_left = TURN_TIME
+
+
+## Out cold, without a mark on them. They come round after a while, sooner
+## if a friend finds them, and then they have something to say about it.
+func put_to_sleep(seconds := SLEEP_TIME) -> Body:
+	if is_asleep or health <= 0.0 or is_queued_for_deletion():
+		return null
+	_went_quiet()
+	is_asleep = true
+	is_held_up = false
+	_dart_left = 0.0
+	_spot_left = -1.0
+	_was_groups.clear()
+	for group in get_groups():
+		if not String(group).begins_with("_"):
+			_was_groups.append(group)
+			remove_from_group(group)
+	_layer = collision_layer
+	collision_layer = 0
+	visible = false
+	velocity = Vector3.ZERO
+	set_physics_process(false)
+	if _grab != null:
+		_grab.enabled = false
+	var looks := _body_look()
+	var body := Body.create_captive(looks[0], Heat.new_crime_id(), Heat.new_crime_id(), looks[1])
+	body.wake_left = seconds
+	body.sleeper = self
+	get_parent().add_child(body)
+	body.global_transform = global_transform
+	return body
+
+
+## Back on their feet where the body lay.
+func wake_up(at: Vector3, was_found: bool) -> void:
+	is_asleep = false
+	for group in _was_groups:
+		add_to_group(group)
+	collision_layer = _layer
+	global_position = at
+	visible = true
+	health = max_health
+	perception.awareness = 0.0
+	_awareness_was = 0.0
+	if _grab != null:
+		_grab.enabled = true
+		_grab.hold_time = _grab_time
+	_questioned = false
+	set_physics_process(true)
+	daze(2.0)
+	_woke(was_found)
+
+
+## What they do about having been put out.
+func _woke(was_found: bool) -> void:
+	state = State.LEAVE if is_reinforcement else State.PATROL
+	_speak("Someone jumped me!")
+	if not was_found and _player != null:
+		Heat.report_crime(&"assault", Heat.new_crime_id(), global_position)
+
+
+## Somebody on the beat has stopped answering. The others will wonder.
+func _went_quiet() -> void:
+	if not is_guard and dispatch != null and _is_calm():
+		dispatch.officer_quiet(global_position)
+
+
+## Hit by a tranquilliser dart. In the head it works at once; anywhere
+## else it takes a few seconds, and does nothing through armour.
+func dart(in_head: bool) -> void:
+	if is_asleep:
+		return
+	if in_head:
+		put_to_sleep()
+	elif _is_hardened():
+		_model.flinch()
+		_speak("Something hit my vest")
+	else:
+		_model.flinch()
+		_dart_left = DART_TIME if _dart_left <= 0.0 else _dart_left
+
+
+## The moment before they call it in. Returns true once it is up; anything
+## that stops them seeing the player first starts it again.
+func _spotted(delta: float) -> bool:
+	if _spot_left < 0.0:
+		_spot_left = SPOT_TIME
+		_player.combat.start_reflex(self)
+		if _speech_left <= 0.0:
+			_speak("Hey! You!")
+	_spot_left -= delta
+	if _spot_left > 0.0:
+		return false
+	_spot_left = -1.0
+	return true
+
+
+## Keeps track of where the player was last glimpsed. Someone half sure
+## who loses sight of them goes over to look.
+func _note_glimpse() -> void:
+	var sure := perception.awareness
+	if sure > _awareness_was:
+		_glimpse_point = _player.global_position
+	elif sure < _awareness_was and sure >= GLIMPSE and sure < 1.0:
+		lure(_glimpse_point)
+	_awareness_was = sure
+
+
+## True if the player has a gun on them from behind and close by.
+func _gun_at_back() -> bool:
+	if _grab == null or not _player.is_aiming or not _player.combat.is_armed or _player.vehicle != null or _is_hardened():
+		return false
+	if not _can_be_grabbed() or _flat_distance(_player.global_position) > HOLD_UP_RANGE:
+		return false
+	var camera := get_viewport().get_camera_3d()
+	var chest := global_position + Vector3.UP * 1.2
+	if camera == null or (-camera.global_basis.z).dot(camera.global_position.direction_to(chest)) < 0.97:
+		return false
+	return not perception.can_see(_player) and _open_to_player(chest)
+
+
+func _open_to_player(from: Vector3) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(from, _player.get_aim_point(), 1)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
+## Everything that being sneaked up on does to them: a dart taking hold,
+## and standing with their hands up. Returns true while they can do
+## nothing else.
+func _update_sneaked(delta: float) -> bool:
+	if _dart_left > 0.0:
+		_dart_left -= delta
+		if _dart_left <= 0.0:
+			put_to_sleep()
+			return true
+	if not is_held_up:
+		if not _gun_at_back():
+			return false
+		is_held_up = true
+		_questioned = false
+		_held_unwatched = 0.0
+		_grab.hold_time = QUESTION_TIME
+		perception.awareness = 0.0
+		_spot_left = -1.0
+		arrest_progress = 0.0
+		_speak("Don't shoot!")
+		Sfx.play_at(&"hurt", global_position, -8.0, 1.2)
+	var watched: bool = _player.combat.is_armed and _flat_distance(_player.global_position) < HOLD_UP_KEEPS \
+		and _open_to_player(global_position + Vector3.UP * 1.2)
+	_held_unwatched = 0.0 if watched else _held_unwatched + delta
+	if _held_unwatched > HOLD_UP_UNWATCHED:
+		is_held_up = false
+		_grab.hold_time = _grab_time
+		_held_broke()
+		return false
+	_speech_left = maxf(_speech_left - delta, 0.0)
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if not is_on_floor():
+		velocity += get_gravity() * delta
+	move_and_slide()
+	_model.hold_gun(false)
+	_model.move(0.0, delta, false, false, false, false, false, true)
+	_indicator.font_size = 56
+	_indicator.outline_size = 14
+	_indicator.text = _speech if _speech_left > 0.0 else "HANDS UP"
+	_indicator.modulate = Color.WHITE
+	return true
+
+
+## Left alone with their hands up for too long, they call it in.
+func _held_broke() -> void:
+	_speak("Suspect is armed!")
+	Heat.report_crime(&"assault", Heat.new_crime_id(), _player.global_position)
 
 
 ## Turns this officer into a security guard. An armed one carries a rifle
@@ -226,6 +518,8 @@ func make_armed_response() -> void:
 
 ## An officer who sees a crime that happens in an instant reports it at once.
 func witness_instant_crime(crime: StringName, crime_id: int, certain := false) -> void:
+	if is_held_up or is_asleep:
+		return
 	if _player != null and (certain or perception.can_see(_player)):
 		Heat.report_crime(crime, crime_id, _player.global_position)
 
@@ -246,6 +540,7 @@ func shove(push: Vector3) -> void:
 
 func take_damage(amount: float) -> bool:
 	health -= amount
+	is_held_up = false
 	_model.flinch()
 	_stagger_left = STAGGER_TIME
 	_gun_wait = maxf(_gun_wait, STAGGER_TIME)
@@ -266,6 +561,7 @@ func daze(seconds: float) -> void:
 
 
 func die(crime: StringName, crime_id: int) -> void:
+	_went_quiet()
 	_leave_body(UNIFORM_COLOR, crime, crime_id)
 
 
@@ -278,17 +574,16 @@ func hit_by(damage: float) -> void:
 
 ## Goes down, leaving a body that nobody has to report.
 func _fall() -> Body:
-	var body := _leave_body(UNIFORM_COLOR, &"assault", Heat.new_crime_id())
+	var looks := _body_look()
+	var body := _leave_body(looks[0], &"assault", Heat.new_crime_id(), looks[1])
 	body.found = true
 	return body
 
 
 func _leave_body(color: Color, crime: StringName, crime_id: int, kind := &"police") -> Body:
 	health = 0.0
-	if is_guard:
-		color = GUARD_COLOR
-	elif is_armed_response:
-		color = ARMED_RESPONSE_COLOR
+	if kind == &"police":
+		color = _body_look()[0]
 	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max), kind)
 	body.pockets = _pockets()
 	get_parent().add_child(body)
@@ -324,6 +619,8 @@ func _physics_process(delta: float) -> void:
 		dispatch = get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 		if dispatch == null:
 			return
+	if _update_sneaked(delta):
+		return
 
 	var wanted := Heat.stars >= 2
 	var sees_player := perception.can_see(_player) and _recognises()
@@ -439,6 +736,10 @@ func _patrol(delta: float, wanted: bool) -> Vector3:
 	_patrol_watch(delta, wanted)
 	if state != State.PATROL:
 		return Vector3.ZERO
+	if _turn_left > 0.0:
+		_turn_left -= delta
+		_face(_turn_point, delta)
+		return Vector3.ZERO
 	if is_guard and _shadow(delta):
 		if _flat_distance(_shadow_point) > SHADOW_KEEP:
 			return _path_toward(_shadow_point, patrol_speed)
@@ -521,7 +822,10 @@ func _patrol_watch(delta: float, wanted: bool) -> Vector3:
 	# So is a face from the last chase, back where it happened.
 	var remembered := Heat.is_remembered(_player.global_position)
 	perception.update(delta, _player, Heat.active_crime != &"" or armed or remembered)
-	if perception.awareness >= 1.0:
+	_note_glimpse()
+	if perception.awareness < 1.0:
+		_spot_left = -1.0
+	elif _spotted(delta):
 		perception.awareness = 0.0
 		if Heat.active_crime != &"":
 			Heat.report_crime(Heat.active_crime, Heat.active_crime_id, _player.global_position)
@@ -533,6 +837,9 @@ func _patrol_watch(delta: float, wanted: bool) -> Vector3:
 	var body := perception.find_body()
 	if body != null:
 		body.found = true
+		if is_instance_valid(body.sleeper):
+			body.wake_left = minf(body.wake_left, WAKE_BY_FRIEND)
+			_speak("Officer down! Wake up!")
 		Heat.report_crime(body.crime, body.crime_id, body.global_position)
 	if wanted and (Heat.fits_description or dispatch.player_spotted or perception.can_see(_player) and _recognises()):
 		state = State.RESPOND

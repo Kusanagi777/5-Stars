@@ -19,6 +19,10 @@ class_name Catalogue
 ##   fires:      what it launches instead of a bullet, used up from stock.
 ##   pace:       multiplies sprinting speed.
 ##   protection: multiplies the harm done to the wearer.
+##   quiet:      footsteps are not heard, short of a sprint.
+##   sleeps:     its darts put police, guards and gangsters to sleep too.
+##   keeps:      a gadget that is used again and again, not used up.
+##   free:       everybody has it.
 const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"street": {"name": "Street clothes", "kind": "costume", "price": 0,
 		"description": "What you walked in wearing.", "color": Color(0.2, 0.45, 0.85)},
@@ -38,6 +42,9 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"riot_gear": {"name": "Riot gear", "kind": "costume", "price": 40_000,
 		"description": "Hides your face and takes 30% off every hit. You are noticed 40% faster.",
 		"color": Color(0.12, 0.14, 0.12), "visibility": 1.4, "covers_face": true, "protection": 0.7},
+	&"sneaking_suit": {"name": "Sneaking suit", "kind": "costume", "price": 18_000,
+		"description": "Soft soles and matt black. Your footsteps are silent unless you sprint, and you are noticed 35% slower.",
+		"color": Color(0.1, 0.12, 0.16), "visibility": 0.65, "quiet": true},
 	&"bandana": {"name": "Bandana", "kind": "tool", "price": 150,
 		"description": "Pull it up (H or D-pad down) before a crime and nobody can describe your face. People notice you 25% faster while it is up."},
 	&"crowbar": {"name": "Crowbar", "kind": "tool", "price": 250,
@@ -87,14 +94,14 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "Concealed side arm. Only heard close by.",
 		"damage": 45.0, "interval": 0.4, "range": 35.0, "noise": 8.0,
 		"magazine": 10, "reload": 1.3, "spread": 3.0},
-	&"tranquilliser": {"name": "Tranquilliser pistol", "kind": "side_arm", "price": 700,
-		"description": "Silent. Knocks a civilian out without killing them. Useless on officers.",
-		"damage": 0.0, "interval": 0.3, "range": 20.0, "noise": 0.0, "tranquilliser": true,
-		"magazine": 1, "reload": 1.5, "spread": 2.0},
 	&"stun_gun": {"name": "Stun gun", "kind": "side_arm", "price": 650,
 		"description": "Silent, and only good up close. Drops a civilian alive and leaves an officer helpless for five seconds.",
 		"damage": 0.0, "interval": 0.5, "range": 6.0, "noise": 0.0, "tranquilliser": true, "daze": 5.0,
 		"magazine": 1, "reload": 2.5, "spread": 1.0},
+	&"tranquilliser": {"name": "Tranquilliser pistol", "kind": "side_arm", "price": 700,
+		"description": "Silent. Puts anyone to sleep for a minute and a half: at once with a dart in the head, after a few seconds anywhere else. Armoured police and guards need the head.",
+		"damage": 0.0, "interval": 0.3, "range": 20.0, "noise": 0.0, "tranquilliser": true, "sleeps": true,
+		"magazine": 1, "reload": 1.5, "spread": 2.0},
 	&"revolver": {"name": "Heavy revolver", "kind": "side_arm", "price": 1800,
 		"description": "Six slow, very hard shots. Kills most people with one or two.",
 		"damage": 95.0, "interval": 0.7, "range": 50.0, "noise": 55.0,
@@ -127,6 +134,10 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "Aim to look down the scope. Nobody survives a hit, however far away.",
 		"damage": 320.0, "interval": 1.4, "range": 220.0, "noise": 80.0, "zoom": 14.0,
 		"magazine": 5, "reload": 2.8, "spread": 8.0},
+	&"tranquilliser_rifle": {"name": "Tranquilliser rifle", "kind": "heavy", "price": 9000,
+		"description": "The pistol's darts through a scope, from as far away as you like. Silent.",
+		"damage": 0.0, "interval": 1.2, "range": 160.0, "noise": 0.0, "tranquilliser": true, "sleeps": true, "zoom": 16.0,
+		"magazine": 3, "reload": 2.6, "spread": 7.0},
 	&"machine_gun": {"name": "Machine gun", "kind": "heavy", "price": 75_000,
 		"description": "A hundred rounds without stopping. Slow to reload.",
 		"damage": 60.0, "interval": 0.09, "range": 90.0, "noise": 70.0,
@@ -157,6 +168,14 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"damage": 170.0, "interval": 1.2, "range": 2.9, "noise": 0.0, "knockback": 2.6,
 		"speeds": {&"smash": 0.4}},
 
+	&"magazine": {"name": "Empty magazine", "kind": "gadget", "price": 0, "most": 1, "keeps": true, "free": true,
+		"description": "Throw it and the nearest guard walks over to see what the clatter was. You never run out."},
+	&"binoculars": {"name": "Binoculars", "kind": "gadget", "price": 400, "most": 1, "keeps": true,
+		"description": "Look through them and whoever is in the middle of the view is marked: you see them through walls from then on, coloured by how wary they are."},
+	&"box": {"name": "Cardboard box", "kind": "gadget", "price": 250, "most": 1, "keeps": true,
+		"description": "Get in and keep still, and nobody sees you who is not close enough to trip over it. A box that walks draws the eye."},
+	&"sonar": {"name": "Sonar", "kind": "gadget", "price": 7500, "most": 1, "keeps": true,
+		"description": "A ping marks everyone within 35 metres for 12 seconds, walls or no walls. Anyone right beside you hears it."},
 	&"smoke": {"name": "Smoke grenade", "kind": "gadget", "price": 200, "most": 5,
 		"description": "Nobody can see through the cloud for 14 seconds: not witnesses, police, cameras or the helicopter."},
 	&"decoy": {"name": "Noisemaker", "kind": "gadget", "price": 100, "most": 5,
@@ -167,6 +186,8 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "Full health at once."},
 	&"flashbang": {"name": "Flashbang", "kind": "gadget", "price": 400, "most": 5,
 		"description": "Blinds and stuns everyone in view of it for five seconds, you included if you stand close."},
+	&"sleep_gas": {"name": "Sleeping gas", "kind": "gadget", "price": 450, "most": 4,
+		"description": "A cloud that puts whoever stands in it to sleep. Armed police and armed guards have masks."},
 	&"grenade": {"name": "Grenade", "kind": "gadget", "price": 600, "most": 6,
 		"description": "Three seconds, then a blast that kills people and wrecks police cars."},
 	&"spikes": {"name": "Spike strip", "kind": "gadget", "price": 400, "most": 3,
@@ -179,6 +200,10 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "For 45 seconds cameras within 40 metres are blind and nobody nearby can phone the police."},
 	&"charge": {"name": "Remote charge", "kind": "gadget", "price": 5000, "most": 3,
 		"description": "Sticks where it lands. Use it again to set it off. Doors, safes and money doors beside it are left open."},
+	&"balloon": {"name": "Extraction balloon", "kind": "gadget", "price": 2500, "most": 3,
+		"description": "Under open sky, whoever you carry or stand over is whisked away. The dealer pays 60% for a captive sent this way. A body sent up is never found."},
+	&"camo": {"name": "Stealth camouflage", "kind": "gadget", "price": 6000, "most": 2,
+		"description": "For 14 seconds nobody sees you who is not within arm's reach. Attacking ends it."},
 	&"rocket": {"name": "Rocket", "kind": "ammo", "price": 7500, "most": 4,
 		"description": "For the rocket launcher."},
 }
@@ -187,8 +212,8 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 ## already has is worth a little cash instead.
 const FINDS: Dictionary[StringName, Array] = {
 	&"officer": [&"stun_gun", &"medkit", &"spikes", &"flashbang"],
-	&"guard": [&"stun_gun", &"medkit", &"decoy"],
-	&"armed_response": [&"rifle", &"flashbang", &"armour_plates", &"smoke", &"grenade"],
+	&"guard": [&"stun_gun", &"medkit", &"decoy", &"binoculars"],
+	&"armed_response": [&"rifle", &"flashbang", &"armour_plates", &"smoke", &"grenade", &"sleep_gas"],
 	&"gangster": [&"knife", &"machete", &"sawn_off", &"molotov", &"revolver", &"bat"],
 	&"tough": [&"machine_pistol", &"smg", &"grenade", &"armour_plates"],
 	&"soldier": [&"rifle", &"grenade", &"armour_plates", &"machine_gun", &"rocket"],
@@ -199,8 +224,8 @@ const FINDS: Dictionary[StringName, Array] = {
 	&"workshop": [&"crowbar", &"wiring_kit", &"sledgehammer", &"angle_grinder", &"overalls"],
 	&"office": [&"lock_picks", &"smoke", &"decoy"],
 	&"pawn": [&"revolver", &"knuckles", &"laser_sight", &"parachute", &"climbing_gloves"],
-	&"store_room": [&"backpack", &"spikes", &"molotov", &"smoke", &"charge"],
-	&"security": [&"flashbang", &"armour_plates", &"jammer"],
+	&"store_room": [&"backpack", &"spikes", &"molotov", &"smoke", &"charge", &"box"],
+	&"security": [&"flashbang", &"armour_plates", &"jammer", &"sleep_gas", &"binoculars"],
 }
 ## How likely a body is to have anything on it.
 const ON_BODY: Dictionary[StringName, float] = {
@@ -210,20 +235,25 @@ const ON_BODY: Dictionary[StringName, float] = {
 ## The gear in a hidden crate, by how rough or rich the district is. A
 ## crate holds one of these that the player does not have, and gadgets.
 const CRATE_GEAR: Array[Array] = [
-	[&"bat", &"knuckles", &"sawn_off", &"stun_gun", &"crowbar", &"machete", &"running_shoes"],
-	[&"revolver", &"sledgehammer", &"climbing_gloves", &"parachute", &"machine_pistol", &"angle_grinder", &"overalls"],
-	[&"laser_sight", &"smg", &"backpack", &"extended_magazines", &"combat_shotgun", &"suppressors", &"suit"],
+	[&"bat", &"knuckles", &"sawn_off", &"stun_gun", &"crowbar", &"machete", &"running_shoes", &"box", &"binoculars"],
+	[&"revolver", &"sledgehammer", &"climbing_gloves", &"parachute", &"machine_pistol", &"angle_grinder", &"overalls", &"tranquilliser"],
+	[&"laser_sight", &"smg", &"backpack", &"extended_magazines", &"combat_shotgun", &"suppressors", &"suit", &"sonar", &"tranquilliser_rifle"],
 ]
 const CRATE_GADGETS: Array[Array] = [
 	[&"smoke", &"decoy", &"molotov", &"medkit"],
-	[&"smoke", &"molotov", &"grenade", &"spikes", &"flashbang", &"medkit"],
-	[&"grenade", &"flashbang", &"adrenaline", &"armour_plates", &"jammer", &"charge"],
+	[&"smoke", &"molotov", &"grenade", &"spikes", &"flashbang", &"medkit", &"sleep_gas"],
+	[&"grenade", &"flashbang", &"adrenaline", &"armour_plates", &"jammer", &"charge", &"sleep_gas", &"camo", &"balloon"],
 ]
 
 
 ## True for things that are used up and counted, not owned once.
 static func is_stock(id: StringName) -> bool:
 	return ITEMS[id]["kind"] in ["gadget", "ammo"]
+
+
+## True for a gadget that is kept and used again.
+static func is_kept(id: StringName) -> bool:
+	return ITEMS[id].get("keeps", false)
 
 
 ## Something off one of the lists in `FINDS`: whatever the player could

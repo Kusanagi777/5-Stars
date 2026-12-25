@@ -66,6 +66,12 @@ var _since_sighting := INF
 var _helicopter_wait := 0.0
 var _spikes_wait := SPIKES_EVERY / 3.0
 var _officers_spawned := 0
+## Seconds before an officer who has stopped answering is looked for, and
+## how far away the one sent can be.
+const RADIO_TIME := 45.0
+const RADIO_REACH := 150.0
+var _quiet_at := Vector3.ZERO
+var _quiet_left := 0.0
 var _top_up_wait := TOP_UP_INTERVAL
 # The officer walking each patrol route, by route index.
 var _patrols: Array[Officer] = []
@@ -83,7 +89,31 @@ func _ready() -> void:
 		_patrols.append(officer)
 
 
+## An officer on the beat has gone quiet. After a while the nearest other
+## one is sent to where they last were.
+func officer_quiet(at: Vector3) -> void:
+	if _quiet_left <= 0.0:
+		_quiet_at = at
+		_quiet_left = RADIO_TIME
+
+
+func _check_on_quiet() -> void:
+	var nearest: Officer
+	var best := RADIO_REACH
+	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
+		var away := officer.global_position.distance_to(_quiet_at)
+		if not officer.is_guard and officer.state == Officer.State.PATROL and away < best:
+			nearest = officer
+			best = away
+	if nearest != null and nearest.lure(_quiet_at):
+		nearest._speak("No answer from them. Going to look")
+
+
 func _physics_process(delta: float) -> void:
+	if _quiet_left > 0.0:
+		_quiet_left -= delta
+		if _quiet_left <= 0.0:
+			_check_on_quiet()
 	_since_sighting += delta
 	_helicopter_wait = maxf(_helicopter_wait - delta, 0.0)
 	for car: PoliceCar in get_tree().get_nodes_in_group(&"police_cars"):

@@ -26,6 +26,8 @@ const SPARE_WORTH := 0.1
 const SPARE_MOST := 1500
 ## Minutes before a crate that has been emptied has gadgets in it again.
 const CRATE_REFILL := 20.0
+## The one thing to throw that everybody has.
+const FREE_GADGET := &"magazine"
 
 var owned: Dictionary[StringName, bool] = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
 var costume := DEFAULT_COSTUME
@@ -37,7 +39,7 @@ var melee := &""
 ## How many of each gadget, and of each kind of ammunition, are carried.
 var stock: Dictionary[StringName, int] = {}
 ## The gadget the use button uses, or &"" with none to use.
-var gadget := &""
+var gadget := FREE_GADGET
 ## Damage the armour being worn can still take.
 var armour := 0.0
 ## True while the bandana is pulled up over the player's face.
@@ -108,7 +110,7 @@ func is_equipped(id: StringName) -> bool:
 
 ## How many of a gadget are carried.
 func count(id: StringName) -> int:
-	return stock.get(id, 0)
+	return 1 if ITEMS[id].get("free", false) else stock.get(id, 0)
 
 
 ## True if there is no use for another: it is owned already, or no more of
@@ -186,6 +188,8 @@ func cycle_gadget(step: int) -> void:
 func _pick_gadget() -> void:
 	var carried := gadgets()
 	gadget = carried[0] if not carried.is_empty() else &""
+	if FREE_GADGET in carried:
+		gadget = FREE_GADGET
 
 
 ## Puts on fresh plates. Returns false if those worn are still whole.
@@ -334,7 +338,7 @@ func reset() -> void:
 	heavy_hip = &""
 	melee = &""
 	stock.clear()
-	gadget = &""
+	gadget = FREE_GADGET
 	armour = 0.0
 	_crates.clear()
 	_burned_costumes.clear()

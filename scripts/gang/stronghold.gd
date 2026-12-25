@@ -16,6 +16,11 @@ var warnings: Array[String] = ["This is private", "Wrong door, friend", "Nothing
 var patience := 5.0
 
 var _since_seen := 0.0
+## Seconds after a guard goes down quietly before the others miss them.
+const RADIO_TIME := 40.0
+var _quiet_at := Vector3.ZERO
+## The physics frame the radio check falls due on, or 0 for none.
+var _quiet_due := 0
 var _player: Player
 
 
@@ -45,6 +50,24 @@ func raise_alarm(_by: Gangster) -> void:
 ## A guard is down.
 func lost_one() -> void:
 	pass
+
+
+## A guard has gone down without anyone noticing. Before long somebody
+## calls them on the radio, gets no answer, and comes to where they were.
+func went_quiet(at: Vector3) -> void:
+	if _quiet_due == 0:
+		_quiet_at = at
+		_quiet_due = Engine.get_physics_frames() + int(RADIO_TIME * Engine.physics_ticks_per_second)
+
+
+func is_radio_due() -> bool:
+	return _quiet_due > 0 and Engine.get_physics_frames() >= _quiet_due
+
+
+## Where the missing guard was. Whoever asks goes to look.
+func answer_radio() -> Vector3:
+	_quiet_due = 0
+	return _quiet_at
 
 
 ## Back to business as usual.

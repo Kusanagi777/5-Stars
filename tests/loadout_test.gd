@@ -110,7 +110,8 @@ func _run() -> void:
 	_check(heat.heat == 0.0, "an officer ignores a player with only concealed weapons")
 	loadout.equip(&"shotgun")
 	player.global_position = officer.global_position - officer.global_basis.z * 5.0
-	await _physics_frames(120)
+	# Time runs slow for the moment before the officer calls it in.
+	await _physics_frames(300)
 	# The beat runs along the edge of Maple Row, where reports count for more.
 	var districts: Script = load("res://scripts/world/districts.gd")
 	var expected: float = 5.0 * districts.at(player.global_position)["heat"]
