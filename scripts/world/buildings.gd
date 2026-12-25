@@ -12,6 +12,8 @@ const DATA := "res://assets/chongqing/buildings.bin"
 const FAR_KEY := Vector2i(32767, 32767)
 const HEADER_BYTES := 26
 const NO_DOOR := 255
+## Walls start this far under the lowest ground their building stands on.
+const BURIED := 2.0
 const DOOR_WIDTH := 1.6
 const DOOR_HEIGHT := 2.3
 const ROOM_HEIGHT := 3.2
@@ -70,11 +72,14 @@ static func build(key: Vector2i) -> StaticBody3D:
 	if not _table.has(key):
 		return null
 	var fronts: Array[Dictionary] = []
-	var mesh := _mesh(key, true, fronts)
+	var roofs: Array[Dictionary] = []
+	var mesh := _mesh(key, true, fronts, roofs)
 	var body := StaticBody3D.new()
 	body.name = "Buildings"
 	# Every building's door, for Interiors to hang signs on and furnish behind.
 	body.set_meta(&"fronts", fronts)
+	# Every roof low enough to climb to, for RoofWays to put pipes up to.
+	body.set_meta(&"roofs", roofs)
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var instance := MeshInstance3D.new()
@@ -269,7 +274,7 @@ static func material(hole_radius: float) -> ShaderMaterial:
 	return made
 
 
-static func _mesh(key: Vector2i, near: bool, fronts: Array[Dictionary]) -> ArrayMesh:
+static func _mesh(key: Vector2i, near: bool, fronts: Array[Dictionary], roofs: Array[Dictionary] = []) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -290,6 +295,9 @@ static func _mesh(key: Vector2i, near: bool, fronts: Array[Dictionary]) -> Array
 			outline.append(Vector2(_bytes.decode_float(point), _bytes.decode_float(point + 4)))
 		at += HEADER_BYTES + corners * 8
 		var enterable := flags & 1 != 0
+		if near and top - base - BURIED <= RoofWays.TALLEST:
+			roofs.append({"id": Vector3i(key.x, key.y, building), "outline": outline, "top": top,
+				"occupant": occupant, "door_edge": door_edge})
 
 		var wall := WALLS[look % WALLS.size()]
 		if top - base > GLASS_TOWER_FROM:

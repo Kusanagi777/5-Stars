@@ -248,6 +248,7 @@ func _ready() -> void:
 	add_child(life)
 	add_child(StreetEvents.new())
 	add_child(CrateKeeper.new())
+	add_child(RoofWays.new(terrain))
 	add_child(PublicOuting.new())
 	add_child(MilitaryBase.new())
 	# A script run from the command line starts where the scene puts it.

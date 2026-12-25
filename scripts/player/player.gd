@@ -130,9 +130,12 @@ const BLOWN_TIME := 0.4
 ## in at the hip.
 const HOLSTER_DOWN := -0.22
 const HOLSTER_IN := 0.12
-## Climbing gloves: how high a jump can catch, and how fast ladders go by.
+## Climbing gloves: how high a jump can catch, and how fast ladders and
+## pipes go by.
 const CLIMB_GLOVED := 3.3
 const LADDER_GLOVED := 1.5
+## Seconds it takes to step across from a fire escape's ladder to a landing.
+const LANDING_STEP := 0.5
 ## The parachute: how fast it sinks and glides, how hard it brakes a fall,
 ## and the room there must be underneath to open it.
 const GLIDE_SINK := 2.6
@@ -777,7 +780,14 @@ func _update_climbing(direction: Vector3, delta: float) -> bool:
 		if is_on_floor():
 			_say_laden()
 			return false
-	velocity.y = climb * CLIMB_SPEED * (LADDER_GLOVED if Loadout.owns(&"climbing_gloves") else 1.0)
+	var gloved := Loadout.owns(&"climbing_gloves")
+	# Gloves hold a bare pipe as well as a ladder.
+	velocity.y = climb * CLIMB_SPEED * (LADDER_GLOVED if gloved else ladder.pace)
+	var across := direction.dot(ladder.global_basis.x)
+	if across > 0.7 and ladder.is_at_landing(global_position.y):
+		_ladder_ignore = LANDING_STEP
+		velocity = ladder.global_basis.x * walk_speed + Vector3.UP * 1.5
+		return false
 	if global_position.y >= ladder.top + 0.05 and climb > 0.0:
 		# Over the top: step onto the ledge.
 		velocity = ladder.into_wall * walk_speed

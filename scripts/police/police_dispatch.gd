@@ -23,6 +23,20 @@ const DOGS_BY_STARS: Array[int] = [0, 0, 0, 1, 2, 2]
 const DOG_SCENE := preload("res://scenes/police/police_dog.tscn")
 const HELICOPTER_REPLACED := 75.0
 const HELICOPTER_FROM := 190.0
+## A wanted player on a roof. From this height above whoever is below, out
+## of reach, the police watch the ways down instead of running underneath.
+const ROOF_HEIGHT := 2.2
+const ROOF_CHECK := 0.4
+## Ways down are looked for this far around, with tops this near the
+## height the player was seen at.
+const ROOF_WAYS_WITHIN := 45.0
+const ROOF_WAY_TOP := 1.5
+## The paths are found afresh once the player has moved this far.
+const ROOF_PATHS_FOR := 40.0
+## At this many stars a helicopter comes for a player who has been up on
+## the roofs this long, though the stars alone would not bring one.
+const ROOF_HELICOPTER_FROM_STARS := 3
+const ROOF_HELICOPTER_AFTER := 20.0
 ## From this many stars the police lay spikes ahead of the player's car,
 ## if it is going at least this fast, with this long between strips.
 const SPIKES_FROM_STARS := 3
@@ -39,6 +53,8 @@ const SURRENDER_PENALTY := 0.25
 ## Seconds between checks that replace officers who have been killed.
 const TOP_UP_INTERVAL := 10.0
 
+## Officers further away than this are not counted as part of the response.
+const ON_CALL_RANGE := 300.0
 ## Police do not arrive, or block the road, closer to the player than this.
 const ARRIVAL_MIN_DISTANCE := 60.0
 const ROADBLOCK_MIN_DISTANCE := 30.0
@@ -58,6 +74,16 @@ var last_known_heading := Vector3.ZERO
 var player_spotted: bool:
 	get:
 		return _since_sighting < 0.5
+
+## True while the place the police last knew the player to be is a roof, and
+## the ladders and pipes down from it, nearest first.
+var on_roof := false
+var ways_down: Array[Ladder] = []
+## Paths round the buildings about that roof. Null in the old centre, which
+## has a navigation mesh.
+var streets_round: RoundBuildings
+var _roof_wait := 0.0
+var _roof_time := 0.0
 
 ## True if the player gave themselves up the last time they were caught.
 var gave_up := false
@@ -120,6 +146,7 @@ func _physics_process(delta: float) -> void:
 		if car.crew_deployed and car.deployed_time > EMPTY_CAR_TIME:
 			car.queue_free()
 	_update_spikes(delta)
+	_update_roof(delta)
 	_top_up_wait -= delta
 	if _top_up_wait <= 0.0:
 		_top_up_wait = TOP_UP_INTERVAL
@@ -200,16 +227,76 @@ func _on_stars_changed(stars: int) -> void:
 		_send_dogs()
 
 
-## Sends a helicopter if the stars call for one and none is up. It comes
-## in from out of sight.
-func _send_helicopter() -> void:
-	if HELICOPTERS_BY_STARS[Heat.stars] == 0 or _helicopter_wait > 0.0:
+## Keeps track of whether the player is up on the roofs, and calls in the
+## helicopter if they stay there.
+func _update_roof(delta: float) -> void:
+	if Heat.stars < 2:
+		on_roof = false
+		_roof_time = 0.0
 		return
+	if on_roof and Heat.stars >= ROOF_HELICOPTER_FROM_STARS:
+		var was := _roof_time
+		_roof_time += delta
+		if was < ROOF_HELICOPTER_AFTER and _roof_time >= ROOF_HELICOPTER_AFTER and _send_helicopter(true):
+			get_tree().call_group(&"hud", &"warn", "You have been on the roofs too long. A helicopter is coming")
+	elif not on_roof:
+		_roof_time = maxf(_roof_time - delta, 0.0)
+	_roof_wait -= delta
+	if _roof_wait > 0.0:
+		return
+	_roof_wait = ROOF_CHECK
+	var was_up := on_roof
+	on_roof = _is_roof(last_known_position)
+	ways_down.clear()
+	if not on_roof:
+		return
+	if StreetGraph.in_centre(last_known_position):
+		streets_round = null
+	elif streets_round == null or streets_round.centre.distance_to(last_known_position) > ROOF_PATHS_FOR:
+		streets_round = RoundBuildings.new(last_known_position)
+	for way: Ladder in get_tree().get_nodes_in_group(&"ladders"):
+		if absf(way.top - last_known_position.y) < ROOF_WAY_TOP and _across(way) < ROOF_WAYS_WITHIN:
+			ways_down.append(way)
+	ways_down.sort_custom(func(a: Ladder, b: Ladder) -> bool: return _across(a) < _across(b))
+	if not was_up and player_spotted:
+		get_tree().call_group(&"hud", &"warn", "Police are covering the ways down from this roof")
+
+
+## Nothing at all for the way up to the very roof the player is on.
+func _across(way: Ladder) -> float:
+	if Geometry2D.is_point_in_polygon(Vector2(last_known_position.x, last_known_position.z), way.roof):
+		return 0.0
+	return Vector2(way.global_position.x - last_known_position.x, way.global_position.z - last_known_position.z).length()
+
+
+## True for a place on top of a building with the sky over it. In mid air,
+## on a jump between two, it stays as it was.
+func _is_roof(place: Vector3) -> bool:
+	var ground := 0.0 if StreetGraph.in_centre(place) else Terrain.height_at(place.x, place.z)
+	if place.y - ground < ROOF_HEIGHT:
+		return false
+	var space := get_world_3d().direct_space_state
+	var up := PhysicsRayQueryParameters3D.create(place + Vector3.UP * 1.5, place + Vector3.UP * 6.0, 1)
+	if not space.intersect_ray(up).is_empty():
+		return false
+	var down := PhysicsRayQueryParameters3D.create(place + Vector3.UP * 0.5, place + Vector3.DOWN * 60.0, 1)
+	var under := space.intersect_ray(down)
+	if under.is_empty() or place.y - (under["position"] as Vector3).y > 1.5:
+		return on_roof
+	return (under["collider"] as Node).name != &"Roads"  # A bridge is only a road.
+
+
+## Sends a helicopter if the stars call for one, or `early` before they do,
+## and none is up. It comes in from out of sight. True if one was sent.
+func _send_helicopter(early := false) -> bool:
+	if (HELICOPTERS_BY_STARS[Heat.stars] == 0 and not early) or _helicopter_wait > 0.0:
+		return false
 	for helicopter: PoliceHelicopter in get_tree().get_nodes_in_group(&"police_helicopters"):
 		if helicopter.state not in [PoliceHelicopter.State.FALLING, PoliceHelicopter.State.WRECK]:
-			return
+			return false
 	var from := last_known_position + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * HELICOPTER_FROM
 	add_child(PoliceHelicopter.create(self, from + Vector3.UP * 70.0), true)
+	return true
 
 
 ## Lets a dog loose, up to what the stars call for, if the player is on
@@ -300,7 +387,9 @@ func spawn_reinforcement(at: Vector3) -> Officer:
 func _send_reinforcements() -> void:
 	var on_duty := 0
 	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
-		if officer.state != Officer.State.LEAVE and not officer.is_guard:
+		# The old centre's patrols are no help to a chase across the city.
+		var away := officer.global_position.distance_to(last_known_position)
+		if officer.state != Officer.State.LEAVE and not officer.is_guard and away < ON_CALL_RANGE:
 			on_duty += 1
 	for i in OFFICERS_BY_STARS[Heat.stars] - on_duty:
 		spawn_reinforcement(_farthest_spawn_point())

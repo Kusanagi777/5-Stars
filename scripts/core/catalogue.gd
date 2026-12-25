@@ -74,7 +74,7 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"running_shoes": {"name": "Running shoes", "kind": "tool", "price": 900,
 		"description": "Jump further at a sprint, and land softly from higher up."},
 	&"climbing_gloves": {"name": "Climbing gloves", "kind": "tool", "price": 1200,
-		"description": "Jump and haul yourself onto things up to 3.3 metres high, and climb ladders half as fast again."},
+		"description": "Jump and haul yourself onto things up to 3.3 metres high, and climb ladders half as fast again. Drainpipes too, which are slow going without."},
 	&"parachute": {"name": "Parachute", "kind": "tool", "price": 4000,
 		"description": "Press jump in mid air to open it and glide. Press again to let go. It opens once, then takes four seconds on the ground to repack."},
 	&"extended_magazines": {"name": "Extended magazines", "kind": "tool", "price": 8000,

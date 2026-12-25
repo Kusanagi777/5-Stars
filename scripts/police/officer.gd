@@ -124,6 +124,33 @@ const HOLD_UP_RANGE := 6.5
 const HOLD_UP_KEEPS := 14.0
 const HOLD_UP_UNWATCHED := 5.0
 const QUESTION_TIME := 1.0
+## Nobody is arrested by an officer standing further below them than this.
+const ARREST_HEIGHT := 2.2
+## Below a player on a roof an officer stands this far out from the foot
+## of a way down, or this far round the building if there is none, and
+## this far from the next officer.
+const POST_OUT := 5.0
+const POST_ROUND := 14.0
+const POST_APART := 2.5
+const CLOSE_BY := 2.5
+## Seconds between looks for a new path round the buildings.
+const ROUND_EVERY := 1.5
+## The hop that takes an officer over something low.
+const VAULT_SPEED := 5.0
+## Armed response climbs after the player, this fast, one at a time.
+const CLIMB_FROM_STARS := 4
+const LADDER_SPEED := 1.6
+const LADDER_ROOM := 3.0
+const LADDER_STEP_IN := 0.9
+const LADDER_OVER := 0.4
+## Knocked off from higher than this, an officer is slow to get up.
+const LADDER_FALL := 2.5
+const LADDER_FALL_TIME := 3.5
+## The deepest drop an officer walks off, up on a roof.
+const ROOF_DROP := 1.2
+## Seconds at the edge, with the player across a gap, before going back
+## down to come up after them again.
+const EDGE_TIME := 6.0
 ## Seconds spent looking round at the sound of footsteps.
 const TURN_TIME := 2.2
 ## From this sure, someone who loses sight of the player goes to look.
@@ -158,6 +185,15 @@ var _speech := ""
 var _speech_left := 0.0
 var _stagger_left := 0.0
 var _dazed_left := 0.0
+# The ladder being climbed and which way, and the one that led up here.
+var _way: Ladder
+var _going_up := false
+var _came_by: Ladder
+# The path round the buildings being followed, and where it goes.
+var _round := PackedVector2Array()
+var _round_target := Vector3.INF
+var _round_wait := 0.0
+var _edge_time := 0.0
 var dispatch: PoliceDispatch
 ## Set by dispatch. Decides this officer's side in a chase and their slice
 ## of a search, so that officers spread out instead of bunching up.
@@ -682,6 +718,8 @@ func _physics_process(delta: float) -> void:
 				queue_free()
 			else:
 				move = _path_toward(exit_point, respond_speed)
+	if rival == null and not is_guard:
+		move = _roof_move(move, wanted, delta)
 
 	# Being hit stops an officer in their tracks for a moment.
 	_stagger_left = maxf(_stagger_left - delta, 0.0)
@@ -692,14 +730,16 @@ func _physics_process(delta: float) -> void:
 	var ground := Vector2(velocity.x, velocity.z).move_toward(Vector2(move.x, move.z), ACCELERATION * delta)
 	velocity.x = ground.x
 	velocity.z = ground.y
-	if not is_on_floor():
+	if _way != null:
+		_climb_way(delta)
+	elif not is_on_floor():
 		velocity += get_gravity() * delta
-	if not move.is_zero_approx():
+	if not move.is_zero_approx() and _way == null:
 		rotation.y = lerp_angle(rotation.y, atan2(-move.x, -move.z), 10.0 * delta)
 	move_and_slide()
 	_model.hold_gun(is_shooting or is_reloading, &"rifle" if is_armed_response or is_armed_guard else &"pistol")
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta, is_shooting, false, false, is_shooting,
-		arrest_progress > 0.0)
+		arrest_progress > 0.0 or _way != null)
 	_update_indicator()
 
 
@@ -867,7 +907,8 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 			return Vector3.ZERO
 
 	var distance := _flat_distance(_player.global_position)
-	if sees_player and distance <= arrest_range:
+	var is_level := absf(_player.global_position.y - global_position.y) <= ARREST_HEIGHT
+	if sees_player and distance <= arrest_range and is_level and (_way == null or global_position.y >= _way.top):
 		arrest_progress += delta / arrest_time
 		if arrest_progress >= 1.0:
 			dispatch.bust()
@@ -882,13 +923,16 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 		or (Heat.stars >= 2 and is_armed_guard)
 		or Heat.stars >= 5
 	)
-	if shoots:
+	if _way != null:
+		_taser_aim = 0.0  # Both hands are on the ladder.
+	elif shoots:
 		_taser_aim = 0.0
 		_update_gun(sees_player and distance <= gun_range, distance)
 	else:
-		_update_taser(delta, sees_player and distance <= taser_range and not _player.is_surrendering)
+		_update_taser(delta, sees_player and global_position.distance_to(_player.global_position) <= taser_range
+			and not _player.is_surrendering)
 
-	if distance <= arrest_range * 0.6:
+	if distance <= arrest_range * 0.6 and is_level:
 		return Vector3.ZERO  # Close enough; hold position and make the arrest.
 	var speed := chase_speed_three_stars if Heat.stars >= 3 else chase_speed
 	if shoots and is_reloading:
@@ -900,6 +944,141 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 		_face(_player.global_position, delta)
 		return Vector3.ZERO  # Trade shots from here instead of running onto the gun.
 	return _path_toward(_chase_point(sees_player, distance, speed), speed)
+
+
+## What an officer does about a player on a roof, in place of `move`: wait
+## where they have to come down, or go up after them.
+func _roof_move(move: Vector3, wanted: bool, delta: float) -> Vector3:
+	if _way != null:
+		return Vector3.ZERO
+	var target := dispatch.last_known_position
+	var hunting := wanted and state in [State.CHASE, State.RESPOND, State.SEARCH]
+	if _came_by != null and not is_instance_valid(_came_by):
+		# The way back down has gone with the street it was on.
+		_came_by = null
+		if is_reinforcement:
+			queue_free()
+		return Vector3.ZERO
+	if _came_by != null:
+		if global_position.y < _came_by.top - 1.0:
+			_came_by = null  # Down again, one way or another.
+			_edge_time = 0.0
+			return move
+		if hunting and dispatch.on_roof and target.y > global_position.y - ARREST_HEIGHT and _edge_time < EDGE_TIME:
+			return _along_roof(target, delta)
+		return _to_way(_came_by, false)
+	if not hunting or not dispatch.on_roof or target.y - global_position.y <= ARREST_HEIGHT:
+		return move
+	var ways := dispatch.ways_down.filter(func(way: Variant) -> bool: return is_instance_valid(way))
+	if is_armed_response and Heat.stars >= CLIMB_FROM_STARS and not ways.is_empty():
+		return _to_way(ways[0], true)
+	var post := target + Vector3.RIGHT.rotated(Vector3.UP, squad_index * 2.4) * POST_ROUND
+	if not ways.is_empty():
+		var way: Ladder = ways[squad_index % ways.size()]
+		var row := squad_index / ways.size()
+		var aside := (row + 1) / 2 * (1 if row % 2 == 1 else -1) * POST_APART
+		post = way.global_position + way.global_basis.z * POST_OUT + way.global_basis.x * aside
+	if _flat_distance(post) < 1.5:
+		_face(target, delta)
+		return Vector3.ZERO
+	return _path_round(post, respond_speed)
+
+
+## Goes to the foot of a way up, or to the top of it, and takes it once
+## there is nobody just ahead on it.
+func _to_way(way: Ladder, up: bool) -> Vector3:
+	var start := way.line if up else way.global_position + way.into_wall * LADDER_STEP_IN
+	var off := start - global_position
+	off.y = 0.0
+	var feet := global_position.y - way.global_position.y
+	if off.length() < 0.6 and (not up or feet < 1.5):
+		for other: Officer in get_tree().get_nodes_in_group(&"officers"):
+			if other != self and other._way == way and absf(other.global_position.y - global_position.y) < LADDER_ROOM:
+				return Vector3.ZERO
+		_way = way
+		_going_up = up
+		return Vector3.ZERO
+	if not up or off.length() < CLOSE_BY:
+		return off.normalized() * minf(respond_speed, off.length() * 4.0)
+	return _path_round(start, respond_speed)
+
+
+## A way there that goes round the buildings, out in the real city.
+func _path_round(target: Vector3, speed: float) -> Vector3:
+	var streets := dispatch.streets_round
+	if streets == null or not streets.covers(global_position) or not streets.covers(target):
+		return _path_toward(target, speed)
+	_round_wait -= get_physics_process_delta_time()
+	if _round_wait <= 0.0 or _round_target.distance_to(target) > 2.0:
+		_round_wait = ROUND_EVERY
+		_round_target = target
+		_round = streets.path(global_position, target)
+	var here := Vector2(global_position.x, global_position.z)
+	while _round.size() > 1 and here.distance_to(_round[0]) < 1.0:
+		_round.remove_at(0)
+	if _round.is_empty():
+		return _path_toward(target, speed)
+	var to_next := _round[0] - here
+	if to_next.length() < 0.4:
+		return Vector3.ZERO
+	var heading := Vector3(to_next.x, 0.0, to_next.y).normalized()
+	if is_on_floor() and is_on_wall() and get_wall_normal().dot(heading) < -0.3 and _wall_ahead(heading) == Vector3.ZERO:
+		# A kerb wall or the bank beside a road: over it.
+		velocity.y = VAULT_SPEED
+	return heading * speed
+
+
+## Hand over hand, and over the edge at the top.
+func _climb_way(delta: float) -> void:
+	if not is_instance_valid(_way):
+		_way = null
+		return
+	var feet := global_position.y - _way.global_position.y
+	if _stagger_left > 0.0:
+		# Hit while climbing: off they come.
+		velocity = -_way.into_wall * 2.0
+		_way = null
+		if feet > LADDER_FALL:
+			daze(LADDER_FALL_TIME)
+		return
+	var into := _way.into_wall
+	var hold := _way.line - global_position
+	hold.y = 0.0
+	velocity = hold.limit_length(0.4) * 6.0
+	if _going_up:
+		if global_position.y < _way.top + 0.05:
+			velocity.y = LADDER_SPEED
+		elif (-hold).dot(into) < LADDER_OVER + Ladder.STAND_OFF:
+			velocity = into * 2.0
+		else:
+			_came_by = _way
+			_way = null
+	elif hold.length() > 0.2 and feet > _way.height - 0.5:
+		velocity = hold.normalized() * 1.5  # Out over the edge first.
+	elif feet <= 0.1 or (is_on_floor() and feet < _way.height - 1.0):
+		_came_by = null
+		_edge_time = 0.0
+		_way = null
+	else:
+		velocity.y = -LADDER_SPEED
+	rotation.y = lerp_angle(rotation.y, atan2(-into.x, -into.z), 10.0 * delta)
+
+
+## Straight for a place on the roofs, stopping at the edge of a drop.
+func _along_roof(target: Vector3, delta: float) -> Vector3:
+	var straight := target - global_position
+	straight.y = 0.0
+	if straight.length() < 0.8:
+		return Vector3.ZERO
+	var heading := _round_walls(straight.normalized())
+	var ahead := global_position + heading * 1.0 + Vector3.UP * 0.5
+	var floor_ahead := PhysicsRayQueryParameters3D.create(ahead, ahead + Vector3.DOWN * (ROOF_DROP + 0.5), 1)
+	if get_world_3d().direct_space_state.intersect_ray(floor_ahead).is_empty():
+		_edge_time += delta
+		_face(target, delta)
+		return Vector3.ZERO
+	_edge_time = 0.0
+	return heading * chase_speed
 
 
 ## Where to run to in a chase. The first officer of every three goes
