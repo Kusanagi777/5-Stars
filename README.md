@@ -676,3 +676,7 @@ new thing to do; it is what the game gives back when you do it.
 
 All of it lives in `scripts/fx/juice.gd` (the `Juice` autoload), so strengths
 are in one place to tune. Every number is a first guess.
+
+## Street dressing
+
+The Slums are the first district finished to a standard the rest can follow. `scripts/world/street_dressing.gd` dresses a hand-built block by rule from its own buildings: kerbstones, gutters and drains, dirt at the foot of walls, road patches and oil, power poles and wires, awnings and shop boards, air conditioners, washing lines, and clutter against walls. Shacks and sheds are corrugated sheet (`assets/shaders/tin.gdshader`). To dress another district, add its name to `DRESSED_DISTRICTS` in `city_block.gd` and give its plain buildings a `style` and a `wash`.

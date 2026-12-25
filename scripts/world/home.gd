@@ -5,7 +5,9 @@ extends Node3D
 ## bought it, it is off the street: heat drains there and they come back to it
 ## after being caught.
 
-const COLOR_PAD := Color(0.25, 0.7, 0.35)
+const COLOR_PAD := Color(0.3, 0.62, 0.4)
+## The ground that is theirs is marked by a painted line round its edge.
+const PAD_LINE := 0.12
 const COLOR_FOR_SALE := Color(1.0, 0.82, 0.2)
 const ZONE_HEIGHT := 3.0
 
@@ -25,7 +27,12 @@ static func create(home: int, size: Vector2, door: Vector3, has_pad := true) -> 
 	made._zone = SafeZone.create(Vector3(size.x, ZONE_HEIGHT, size.y))
 	made._zone.position.y = ZONE_HEIGHT / 2
 	made.add_child(made._zone)
-	made._pad = Greybox.box(made, "Pad", Vector3(0, 0.01, 0), Vector3(size.x, 0.02, size.y), COLOR_PAD, false)
+	made._pad = Node3D.new()
+	made._pad.name = "Pad"
+	made.add_child(made._pad)
+	for side: float in [-1.0, 1.0]:
+		Greybox.box(made._pad, "Line", Vector3(0, 0.01, side * (size.y - PAD_LINE) / 2), Vector3(size.x, 0.02, PAD_LINE), COLOR_PAD, false)
+		Greybox.box(made._pad, "Line", Vector3(side * (size.x - PAD_LINE) / 2, 0.01, 0), Vector3(PAD_LINE, 0.02, size.y), COLOR_PAD, false)
 	made._pad.set_meta(&"wanted", has_pad)
 
 	var use := Interactable.create("buy this place", 0.8, &"", false, 1.1)

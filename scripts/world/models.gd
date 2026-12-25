@@ -94,11 +94,12 @@ static func fitted(path: String, size: Vector3, yaw := 0.0) -> Node3D:
 ## one building are merged into a single mesh, and buildings of the same
 ## size and look share it.
 static func dress_building(
-	body: Node3D, size: Vector3, _side: String, seed_value: int, tint := Color.WHITE
+	body: Node3D, size: Vector3, _side: String, seed_value: int, tint := Color.WHITE, style_name := ""
 ) -> void:
 	for mesh: MeshInstance3D in body.find_children("*", "MeshInstance3D", false, false):
 		mesh.visible = false
-	var style: String = STYLE_NAMES[posmod(seed_value, STYLE_NAMES.size())]
+	# A building can ask for a look; otherwise where it stands picks one.
+	var style: String = style_name if STYLES.has(style_name) else STYLE_NAMES[posmod(seed_value, STYLE_NAMES.size())]
 	var windows := posmod(seed_value / 3, 2)
 	var key := "%s:%s:%d:%s" % [size.snappedf(0.1), style, windows, tint.to_html()]
 	if not _facades.has(key):
