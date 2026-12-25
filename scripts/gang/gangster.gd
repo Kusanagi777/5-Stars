@@ -19,6 +19,8 @@ const TOUGH_HEALTH := 190.0
 
 var hideout: GangHideout
 var is_tough := false
+## If above zero this is the boss: how much they can take.
+var boss_health := 0.0
 var is_warning: bool:
 	get:
 		return _warned > 0.0
@@ -31,6 +33,10 @@ func _ready() -> void:
 	# In reach of fists and in earshot of shots, though no use as a witness.
 	add_to_group(&"witnesses")
 	max_health = TOUGH_HEALTH if is_tough else 100.0
+	if boss_health > 0.0:
+		is_tough = true
+		max_health = boss_health
+		color = Color(0.85, 0.83, 0.78)
 	gun_damage = 13.0 if is_tough else 9.0
 	gun_interval = 0.5 if is_tough else 0.95
 	gun_accuracy = 0.55

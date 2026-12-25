@@ -179,7 +179,9 @@ func report_crime(crime: StringName, crime_id: int, position := Vector3.ZERO) ->
 	# by a new star know where to go.
 	crime_reported.emit(crime, position)
 	# Some districts shrug at a crime that would have another on the phone.
-	var district_heat: float = Districts.at(position)["heat"]
+	# People also keep quiet about whoever runs the place.
+	var district := Districts.at(position)
+	var district_heat: float = district["heat"] * Career.turf_heat(district["name"])
 	_set_heat(heat + CRIME_HEAT.get(crime, 0.0) * witness_heat_multiplier * district_heat)
 	return true
 

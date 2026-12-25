@@ -55,7 +55,8 @@ A city block dressed in free low-poly models, with animated characters and sound
 - **Stars.** Heat shows as stars in the top right. It never drops below one
   star on the street.
 - **Fence.** Sell loot at the hatch on the pawn shop's north wall.
-- **Hideout.** Stand on the green pad outside the hideout to drain heat to zero.
+- **Home.** Stand on the green pad outside a home you own to drain heat to zero.
+  You start with a shack in the Slums (see From the slums to kingpin).
 
 - **Police.** Two officers walk beats and report any crime they see at once.
   At two stars more arrive, run to where you were last seen, and chase on
@@ -65,7 +66,7 @@ A city block dressed in free low-poly models, with animated characters and sound
   the heat starts to fall. The hideout pad only works once nobody has seen
   you for two seconds.
 - **Busted.** You lose the loot in your bag and half the cash in your pocket
-  (a quarter if you gave yourself up) and restart at the hideout. Money in the bank and loot in a car's trunk are
+  (a quarter if you gave yourself up) and restart at home. Money in the bank and loot in a car's trunk are
   safe.
 - **Hold-ups.** Aim a gun at the clerk, or at staff in any shop with a till,
   and keep it on them for 3.5 seconds: they empty the till for you ($350 at
@@ -168,6 +169,43 @@ A city block dressed in free low-poly models, with animated characters and sound
   robbery.
 
 Next up is the backlog in the design doc: bigger interiors, verticality, more vehicles, smarter AI and upgrades.
+
+## From the slums to kingpin
+
+You start as a nobody in the Slums and climb to run the city from the top of a
+tower in the City Centre. Each rank has a district and a short list of goals.
+Finish them and a home in the next district goes up for sale; moving in makes
+you the next rank.
+
+| Rank | District | Goals | Next home |
+| --- | --- | --- | --- |
+| Nobody | The Slums | Earn $1,500, break into 2 homes there, clean out the gang's yard | Lock-up, $1,500 |
+| Hustler | Industrial Estate | Earn $4,000, sell 3 stolen cars, deliver a captive | Garden flat, $4,000 |
+| Operator | Maple Row | Earn $8,000, break into 5 homes there, shake off a three-star chase | Hideout, $10,000 |
+| Underboss | City Centre | Earn $15,000, rob the corner store, empty the Meridian Trust safe, take Qiu's penthouse | The penthouse |
+| Kingpin | The city | None left | |
+
+- **Goals** show on the right of the screen when one moves or you stand still,
+  and always on the phone, where Show me where puts a tracked marker on the
+  next one. Earnings count from when the rank began.
+- **Homes** you own are all safe. You wake up at, and start each session from,
+  the best one.
+- **Your cut.** Every district you have left behind pays you by the minute:
+  $30, $70, $120 and, as kingpin, $400 more. Collect it at any home; it stops
+  growing after 15 minutes.
+- **Your turf.** Crimes reported in those districts bring 25% less heat.
+- **The dealer** keeps better gear and higher upgrade levels for higher ranks.
+  What you already own stays yours.
+- **Qiu** lives on the roof of his tower with four guards. With the other goals
+  done, the lift on the south side takes you up. Leave or go down and his crew
+  is back at full strength next time.
+- The Slums now have a fence and a dealer, and the Industrial Estate a dealer
+  and a car drop.
+- A save from before this starts as a nobody and keeps its money and gear.
+
+Goals, prices and pay are first guesses to tune, at the top of
+`scripts/core/career.gd`. Homes are in `scripts/world/home.gd` and the tower in
+`scripts/world/penthouse.gd`.
 
 ## Districts
 

@@ -82,6 +82,17 @@ static func _bar(color: Color) -> StyleBoxFlat:
 	return box
 
 
+## A number with commas between the thousands.
+static func grouped(amount: int) -> String:
+	var digits := str(absi(amount))
+	var out := ""
+	for index in digits.length():
+		if index > 0 and (digits.length() - index) % 3 == 0:
+			out += ","
+		out += digits[index]
+	return ("-" if amount < 0 else "") + out
+
+
 ## A bar's fill in another colour, for health and the like.
 static func fill(color: Color) -> StyleBoxFlat:
 	return _bar(color)

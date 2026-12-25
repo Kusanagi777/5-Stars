@@ -864,6 +864,7 @@ func _on_interact_pressed() -> void:
 	if drop != null:
 		# Whatever is in the trunk goes with the car, and is paid for.
 		Wallet.add_cash(sale_value + empty_trunk())
+		Career.did(&"car", global_position)
 		queue_free()
 
 

@@ -188,6 +188,7 @@ func _build_row(id: StringName) -> Control:
 	if not Loadout.owns(id):
 		button.text = "Buy  $%d" % item["price"]
 		button.disabled = Wallet.funds < item["price"]
+		_lock(button, Career.sale_refusal(id))
 		button.pressed.connect(Loadout.buy.bind(id))
 	elif item["kind"] == "tool":
 		button.text = "Owned"
@@ -202,6 +203,14 @@ func _build_row(id: StringName) -> Control:
 	_voice(button)
 	row.add_child(button)
 	return row
+
+
+## Greys out what the dealer will not sell to somebody of the player's
+## standing yet, with the rank it takes. `rank` is empty if they will.
+func _lock(button: Button, rank: String) -> void:
+	if rank != "":
+		button.text = "%s only" % rank
+		button.disabled = true
 
 
 func _build_upgrade_row(id: StringName) -> Control:
@@ -229,6 +238,7 @@ func _build_upgrade_row(id: StringName) -> Control:
 	else:
 		button.text = "Upgrade  $%d" % Upgrades.price(id)
 		button.disabled = Wallet.funds < Upgrades.price(id)
+		_lock(button, Career.sale_refusal(id, level + 1))
 		button.pressed.connect(Upgrades.buy.bind(id))
 	_voice(button)
 	row.add_child(button)

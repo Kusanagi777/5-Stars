@@ -278,6 +278,21 @@ func _note_places(at: Vector2) -> void:
 				unsaved = true
 
 
+## Takes a place off the map that is no longer what it was.
+func forget_place(kind: StringName, spot: Vector2) -> void:
+	places = places.filter(func(place: Dictionary) -> bool:
+		return place.kind != kind or spot.distance_to(place.at) >= SAME_PLACE)
+
+
+## Tracks a point on the map, with the marker already there if there is one.
+func track_point(at: Vector2, kind := &"target") -> void:
+	for marker in markers:
+		if marker.at.distance_to(at) < SAME_PLACE:
+			track(marker)
+			return
+	add_marker(at, kind)
+
+
 func _knows_place(kind: StringName, spot: Vector2) -> bool:
 	for place in places:
 		if place.kind == kind and spot.distance_to(place.at) < SAME_PLACE:
