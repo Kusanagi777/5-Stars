@@ -37,6 +37,9 @@ const COLOR_DUST := Color(0.7, 0.7, 0.68)
 ## How far a shot throws the view up, in radians.
 const RECOIL := 0.012
 const RECOIL_HEAVY := 0.03
+## Degrees the view jumps wider at each shot.
+const FOV_PUNCH := 1.2
+const FOV_PUNCH_HEAVY := 2.6
 const FISTS: Dictionary = {"name": "Fists", "damage": 34.0, "interval": 0.5, "range": 2.2, "noise": 0.0}
 ## How much a punch or a kick does to a dog: enough to see it off.
 const DOG_PUNCH := 0.2
@@ -179,6 +182,12 @@ func _update_focus(delta: float) -> void:
 		_set_time(FOCUS_TIME_SCALE if slows else 1.0)
 
 
+## How fast time should be running, leaving aside the instants it is held
+## still for a blow.
+func wanted_time_scale() -> float:
+	return WHEEL_TIME_SCALE if wheel_open else time_scale
+
+
 ## Slows the world down, or puts it back to normal.
 func _set_time(scale: float) -> void:
 	if scale == time_scale:
@@ -258,6 +267,8 @@ func _show_impact(at: Vector3, normal: Vector3, on_person: bool) -> void:
 	_player.get_parent().add_child(puff)
 	puff.global_position = at
 	get_tree().create_timer(0.8).timeout.connect(puff.queue_free)
+	if not on_person:
+		Juice.sparks(at, normal)
 
 
 ## The nearest person within arm's reach and roughly in front.
@@ -368,17 +379,22 @@ func attack() -> bool:
 	if is_armed:
 		_show_tracer(from, hit.get("position", to))
 		_player.model.shoot()
-		_player.kick_camera(RECOIL_HEAVY if Loadout.ITEMS[drawn].get("kind") == "heavy" else RECOIL)
+		var heavy: bool = Loadout.ITEMS[drawn].get("kind") == "heavy"
+		_player.kick_camera(RECOIL_HEAVY if heavy else RECOIL)
+		_player.punch_fov(FOV_PUNCH_HEAVY if heavy else FOV_PUNCH)
+		Juice.shake(0.22 if heavy else 0.1)
 		if noise > 0.0:
-			var heavy: bool = Loadout.ITEMS[drawn].get("kind") == "heavy"
-			# A silencer is heard only close by, and sounds like it.
-			Sfx.play(&"shot_heavy" if heavy else (&"shot_quiet" if noise < 20.0 else &"shot"), -3.0)
+			if noise >= 20.0:
+				Juice.muzzle_flash(from, from.direction_to(target), heavy)
+			# A silencer is heard only close by, and sounds like it. No two
+			# shots sound quite the same.
+			Sfx.play(&"shot_heavy" if heavy else (&"shot_quiet" if noise < 20.0 else &"shot"), -3.0, randf_range(0.94, 1.06))
 		else:
 			Sfx.play(&"click", -6.0)
 	else:
 		_player.model.punch()
 		if victim != null:
-			Sfx.play(&"punch", -2.0)
+			Sfx.play(&"punch", -2.0, randf_range(0.9, 1.1))
 
 	if noise > 0.0:
 		get_tree().call_group(&"witnesses", &"hear_noise", _player.global_position, noise)

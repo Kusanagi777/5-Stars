@@ -471,3 +471,29 @@ Sources and licences are in `assets/CREDITS.md`. Put new asset packs in a `From 
   `res://tests/upgrades_test.gd` (buying upgrades, their effects, saving),
   `res://tests/reactions_test.gd` (bystander temperaments, flanking, cover, search) and
   `res://tests/districts_test.gd` (districts, highways, street routes)
+
+## The sauce
+
+A first pass at making what you do feel like something. Nothing here is a
+new thing to do; it is what the game gives back when you do it.
+
+- **Guns.** A flash at the muzzle that lights what is near, sparks where a
+  bullet meets a wall, the view jumping wider for an instant, and every shot
+  pitched a little differently. Police guns flash too.
+- **Hits.** Time holds for a beat when a punch lands, on a headshot, and for
+  longer on a kill, which also has its own low thud.
+- **The camera** rattles and rolls with blows, crashes, hard landings, forced
+  doors and breaking glass, harder for bigger knocks. Glass throws shards and
+  a hard landing kicks up dust.
+- **Money.** Cash and loot count up to their new value instead of jumping,
+  the plate swells, and a line floats up under it: green for cash made, red
+  for cash lost, yellow for loot, which also chimes.
+- **Stars.** A star gained lands big and white, bounces and settles, with a
+  rising sting of sound. One lost shrinks away with a falling one.
+- **Being hurt.** The edges of the screen flash red, and pulse slowly when
+  you are close to dead.
+- **Cars.** Tyres squeal and smoke in a slide or on the handbrake. A crash
+  throws sparks, jolts the view and holds time for an instant.
+
+All of it lives in `scripts/fx/juice.gd` (the `Juice` autoload), so strengths
+are in one place to tune. Every number is a first guess.

@@ -26,6 +26,7 @@ Gps="*res://scripts/core/gps.gd"
 Profile="*res://scripts/core/profile.gd"
 SaveGame="*res://scripts/core/save_game.gd"
 Sfx="*res://scripts/core/sfx.gd"
+Juice="*res://scripts/fx/juice.gd"
 
 [display]
 

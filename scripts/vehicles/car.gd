@@ -49,6 +49,10 @@ const SPRING := 120.0
 const DAMPING := 11.0
 ## Share of its speed a car keeps after hitting a person, and how much of
 ## the blow another car takes.
+## Sideways metres a second at which tyres squeal and smoke, and the speed
+## above which the handbrake makes them.
+const SKID_SLIP := 2.6
+const SKID_SPEED := 6.0
 const HIT_PERSON_KEEPS := 0.8
 const SHUNT := 0.6
 ## A person hit this hard is thrown; `THROW_LIFT` is how far up they go.
@@ -172,6 +176,8 @@ var _crime_id := 0
 var _door: Interactable
 var _window: Node3D
 var _engine: AudioStreamPlayer3D
+var _skid: AudioStreamPlayer3D
+var _smoke: CPUParticles3D
 ## Which city model the car is drawn with.
 var model := "car_sedan"
 var _hit_wait := 0.0
@@ -259,7 +265,71 @@ func _ready() -> void:
 
 
 ## The engine note rises with speed and stops when the car is left parked.
+## How a crash feels to whoever is near: sparks where the metal met, and
+## the view thrown about by how hard it was.
+func _crash_feel(impact_speed: float, at: Vector3) -> void:
+	Juice.sparks(at, Vector3.UP, clampi(int(impact_speed), 4, 18))
+	if driver != null:
+		Juice.shake(clampf(impact_speed * 0.035, 0.1, 0.7))
+		if impact_speed > 9.0:
+			Juice.hit_stop(Juice.STOP_CRASH)
+	else:
+		Juice.shake_from(global_position, clampf(impact_speed * 0.03, 0.1, 0.5))
+
+
+## Tyres that are sliding squeal and leave smoke behind them.
+func _update_skid() -> void:
+	var sliding := is_grounded and (absf(slip) > SKID_SLIP or (is_handbraking and absf(speed) > SKID_SPEED))
+	var loud := clampf(maxf(absf(slip) / 9.0, 0.35 if sliding else 0.0), 0.0, 1.0)
+	if _skid == null:
+		if not sliding:
+			return
+		_skid = Sfx.loop_on(self, &"skid", -10.0)
+		_smoke = CPUParticles3D.new()
+		_smoke.amount = 40
+		_smoke.lifetime = 0.9
+		_smoke.local_coords = false
+		_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		_smoke.emission_box_extents = Vector3(SIZE.x * 0.5, 0.05, 0.2)
+		_smoke.direction = Vector3.UP
+		_smoke.spread = 50.0
+		_smoke.initial_velocity_min = 0.3
+		_smoke.initial_velocity_max = 1.1
+		_smoke.gravity = Vector3.UP * 0.7
+		_smoke.scale_amount_min = 0.8
+		_smoke.scale_amount_max = 1.5
+		var swell := Curve.new()
+		swell.add_point(Vector2(0.0, 0.35))
+		swell.add_point(Vector2(1.0, 1.8))
+		_smoke.scale_amount_curve = swell
+		var fade := Gradient.new()
+		fade.set_color(0, Color(Juice.COLOR_SMOKE, 0.4))
+		fade.set_color(1, Color(Juice.COLOR_SMOKE, 0.0))
+		_smoke.color_ramp = fade
+		var mesh := SphereMesh.new()
+		mesh.radius = 0.32
+		mesh.height = 0.64
+		mesh.radial_segments = 12
+		mesh.rings = 6
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.vertex_color_use_as_albedo = true
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mesh.material = material
+		_smoke.mesh = mesh
+		_smoke.position = Vector3(0.0, 0.15, SIZE.z * 0.38)
+		add_child(_smoke)
+	_smoke.emitting = sliding
+	if sliding and not _skid.playing:
+		_skid.play()
+	elif not sliding and _skid.playing:
+		_skid.stop()
+	_skid.volume_db = lerpf(-22.0, -7.0, loud)
+	_skid.pitch_scale = 0.85 + 0.3 * loud
+
+
 func _process(_delta: float) -> void:
+	_update_skid()
 	var running := driver != null or absf(speed) > 0.5 or left_running
 	if running and not _engine.playing:
 		_engine.play()
@@ -362,7 +432,8 @@ func _physics_process(delta: float) -> void:
 	for index in get_slide_collision_count():
 		_hit(get_slide_collision(index).get_collider(), absf(speed_before))
 	if absf(speed_before) - absf(speed) > CRASH_SPEED_LOSS:
-		Sfx.play_at(&"crash", global_position)
+		Sfx.play_at(&"crash", global_position, 0.0, randf_range(0.9, 1.1))
+		_crash_feel(absf(speed_before) - absf(speed), global_position + forward * signf(speed_before) * SIZE.z * 0.5 + Vector3.UP * 0.5)
 		if launched_by != null:
 			# Everyone hears it, and the police come to look at this instead.
 			_runaway_left = 0.0
@@ -633,7 +704,9 @@ func puncture() -> void:
 	_pull = FLAT_PULL * (1.0 if randf() < 0.5 else -1.0)
 	_bounce_speed = -1.4
 	Sfx.play_at(&"smash", global_position, 2.0, 0.7)
+	Juice.puff(global_position + Vector3.UP * 0.3, Juice.COLOR_SMOKE, 10, 0.2)
 	if driver != null:
+		Juice.shake(0.45)
 		driver.kick_camera(0.08)
 		get_tree().call_group(&"hud", &"warn", "Your tyres have burst. Find another car, or a respray bay to fix them", 6.0)
 
@@ -848,6 +921,7 @@ func _on_door_used(player: Player) -> void:
 			window_broken = true
 			_window.visible = true
 			Sfx.play_at(&"smash", global_position)
+			Juice.shatter(_door.global_position + Vector3.UP * 0.5)
 			get_tree().call_group(&"witnesses", &"hear_noise", global_position, SMASH_NOISE)
 	_refresh_door()
 
@@ -868,6 +942,7 @@ func _hit(victim: Object, impact_speed: float) -> void:
 		other.speed += blow.dot(-other.global_basis.z)
 		other.slip += blow.dot(other.global_basis.x)
 		_bounce_speed = -0.8
+		_crash_feel(impact_speed, (global_position + other.global_position) / 2 + Vector3.UP * 0.6)
 		if driver != null:
 			driver.kick_camera(clampf(impact_speed * 0.006, 0.02, 0.1))
 		return
@@ -889,4 +964,6 @@ func _hit(victim: Object, impact_speed: float) -> void:
 	_bounce_speed = -1.0
 	if driver != null:
 		driver.kick_camera(clampf(impact_speed * 0.008, 0.03, 0.12))
-	Sfx.play_at(&"punch", global_position)
+		Juice.hit_stop(Juice.STOP_CRASH)
+		Juice.shake(clampf(impact_speed * 0.03, 0.15, 0.5))
+	Sfx.play_at(&"punch", global_position, 0.0, randf_range(0.85, 1.0))

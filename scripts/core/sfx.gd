@@ -25,6 +25,8 @@ const SOUNDS := {
 	&"ui_open": "res://assets/sounds/ui_open.ogg",
 	&"ui_close": "res://assets/sounds/ui_close.ogg",
 }
+## Sounds made here rather than loaded from a file.
+const GENERATED: Array[StringName] = [&"siren", &"alarm", &"rotor", &"bark", &"kill", &"star_up", &"star_down", &"pickup", &"skid"]
 const MIX_RATE := 22050
 ## How far away a sound in the world can be heard.
 const HEARING_RANGE := 45.0
@@ -39,9 +41,14 @@ func _ready() -> void:
 
 
 func stream(sound: StringName) -> AudioStream:
-	if sound in [&"siren", &"alarm", &"rotor", &"bark"]:
+	if sound in GENERATED:
 		if not _generated.has(sound):
 			match sound:
+				&"kill": _generated[sound] = _make_kill()
+				&"star_up": _generated[sound] = _make_sting(true)
+				&"star_down": _generated[sound] = _make_sting(false)
+				&"pickup": _generated[sound] = _make_pickup()
+				&"skid": _generated[sound] = _make_skid()
 				&"siren": _generated[sound] = _make_siren()
 				&"alarm": _generated[sound] = _make_alarm()
 				&"rotor": _generated[sound] = _make_rotor()
@@ -75,6 +82,12 @@ func play_at(sound: StringName, where: Vector3, volume_db := 0.0, pitch := 1.0) 
 	add_child(player)
 	player.global_position = where
 	player.play()
+	# What breaks throws bits: glass from a smash, dust from a forced door.
+	if sound == &"smash":
+		Juice.shatter(where)
+	elif sound == &"door_break":
+		Juice.puff(where, Juice.COLOR_DUST, 8)
+		Juice.shake_from(where, 0.3, 12.0)
 
 
 ## A looping sound fixed to `parent`, silent until it is told to play.
@@ -127,6 +140,41 @@ func _make_bark() -> AudioStreamWAV:
 		return 0.8 * throat * minf(t * 90.0, 1.0) * exp(-t * 13.0))
 	bark.loop_mode = AudioStreamWAV.LOOP_DISABLED
 	return bark
+
+
+## A low thud with a click on the front of it, for a kill.
+func _make_kill() -> AudioStreamWAV:
+	return _once(_tone(0.22, func(t: float) -> float:
+		var thud := sin(TAU * (150.0 - 380.0 * t) * t) * exp(-t * 16.0)
+		return 0.9 * thud + 0.4 * randf_range(-1.0, 1.0) * exp(-t * 180.0)))
+
+
+## Two quick notes, rising for a star gained and falling for one lost.
+func _make_sting(rising: bool) -> AudioStreamWAV:
+	return _once(_tone(0.34, func(t: float) -> float:
+		var second := t > 0.12
+		var pitch := (740.0 if second else 554.0) if rising else (392.0 if second else 523.0)
+		var since := t - 0.12 if second else t
+		var note := sin(TAU * pitch * t) + 0.35 * sin(TAU * pitch * 2.0 * t) + 0.15 * signf(sin(TAU * pitch * t))
+		return 0.45 * note * minf(since * 200.0, 1.0) * exp(-since * 9.0)))
+
+
+## A short bright blip for something pocketed.
+func _make_pickup() -> AudioStreamWAV:
+	return _once(_tone(0.12, func(t: float) -> float:
+		return 0.4 * sin(TAU * (880.0 + 2600.0 * t) * t) * minf(t * 300.0, 1.0) * exp(-t * 22.0)))
+
+
+## Tyres letting go: a harsh hiss with a squeal in it, to loop.
+func _make_skid() -> AudioStreamWAV:
+	return _tone(0.5, func(t: float) -> float:
+		var squeal := sin(TAU * 1250.0 * t + 2.5 * sin(TAU * 24.0 * t))
+		return 0.22 * randf_range(-1.0, 1.0) + 0.2 * squeal * (0.7 + 0.3 * sin(TAU * 8.0 * t)))
+
+
+func _once(sound: AudioStreamWAV) -> AudioStreamWAV:
+	sound.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	return sound
 
 
 func _tone(seconds: float, wave: Callable) -> AudioStreamWAV:
