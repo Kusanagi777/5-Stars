@@ -130,9 +130,12 @@ const BLOWN_TIME := 0.4
 ## in at the hip.
 const HOLSTER_DOWN := -0.22
 const HOLSTER_IN := 0.12
-## Climbing gloves: how high a jump can catch, and how fast ladders go by.
+## Climbing gloves: how high a jump can catch, and how fast ladders and
+## pipes go by.
 const CLIMB_GLOVED := 3.3
 const LADDER_GLOVED := 1.5
+## Seconds it takes to step across from a fire escape's ladder to a landing.
+const LANDING_STEP := 0.5
 ## The parachute: how fast it sinks and glides, how hard it brakes a fall,
 ## and the room there must be underneath to open it.
 const GLIDE_SINK := 2.6
@@ -141,6 +144,16 @@ const GLIDE_BRAKING := 45.0
 const GLIDE_STEERING := 9.0
 const GLIDE_ROOM := 3.0
 const COLOR_CANOPY := Color(0.85, 0.3, 0.12)
+## Seconds on the ground, or in a car, before it can be opened again.
+const REPACK_TIME := 4.0
+## Running shoes: how much harder a sprinting jump pushes off, how much
+## faster a landing can be before it hurts, and how much sooner the player
+## is back up to speed.
+const SHOES_JUMP := 1.2
+const SHOES_LANDING := 2.5
+const SHOES_RECOVERY := 0.5
+## Seconds between the noises a loud tool makes.
+const WORK_NOISE_EVERY := 1.0
 ## A shot of adrenaline: how much faster, and for how long.
 const ADRENALINE_PACE := 1.25
 const ADRENALINE_TIME := 10.0
@@ -173,7 +186,7 @@ var visibility: float:
 			stance = 0.5
 		elif is_sprinting:
 			stance = 1.5
-		return stance * Loadout.visibility_multiplier * Upgrades.less(&"low_profile") * sneak.visibility()
+		return stance * Loadout.visibility_multiplier * Upgrades.less(&"low_profile")
 
 ## True while the aim button is held with a gun drawn. Aimed shots do not
 ## stray, and the player turns to face where the camera looks.
@@ -188,6 +201,11 @@ var is_scoped: bool:
 		return vehicle == null and (sneak.is_spying or is_aiming and combat.zoom > 0.0)
 ## True while hanging from the parachute.
 var is_gliding := false
+## True when the parachute can be opened. Once it has been, it has to be
+## packed again on the ground.
+var is_chute_packed := true
+var _repacked := 0.0
+var _work_noise_wait := 0.0
 ## Seconds of adrenaline left.
 var adrenaline_left := 0.0
 ## The body slung over the player's shoulder, or null.
@@ -214,7 +232,7 @@ var hidden_range: float:
 		if is_riding:
 			return 0.0
 		if not is_hidden:
-			return sneak.hidden_range()
+			return INF
 		return DUCK_SEEN_FROM_KNOWN if Heat.fits_car else DUCK_SEEN_FROM
 ## True while the player stands with their hands up, waiting for the cuffs.
 var is_surrendering := false
@@ -307,7 +325,7 @@ var _surrender_alone := 0.0
 var talk: PlayerTalk
 ## Throwing, laying down and taking what is carried by number.
 var gadgets: PlayerGadgets
-## The box, the camouflage, the binoculars and the noise the player makes.
+## The binoculars and the noise the player makes.
 var sneak: PlayerSneak
 var _canopy: Node3D
 ## The animated figure. Combat tells it when to shoot and reload.
@@ -494,7 +512,6 @@ func stun(duration: float) -> void:
 ## gets `past_armour`, such as a fall.
 func take_damage(amount: float, past_armour := false) -> void:
 	health -= amount if past_armour else Loadout.absorb(amount)
-	sneak.drop_box()
 	_since_hurt = 0.0
 	_shake_left = SHAKE_TIME
 	Juice.shake(clampf(amount / 40.0, 0.2, 0.6))
@@ -514,6 +531,7 @@ func revive() -> void:
 	velocity = Vector3.ZERO
 	adrenaline_left = 0.0
 	_fold_parachute()
+	is_chute_packed = true
 
 
 ## Runs faster for a while.
@@ -527,6 +545,7 @@ func _physics_process(delta: float) -> void:
 	adrenaline_left = maxf(adrenaline_left - delta, 0.0)
 	if _since_hurt >= REGEN_DELAY:
 		health = minf(health + REGEN_RATE * delta, max_health)
+	_update_packing(delta)
 	_update_stick_look(delta)
 	_update_camera(delta)
 	if is_riding:
@@ -564,7 +583,9 @@ func _physics_process(delta: float) -> void:
 		# A jump beside something climbable is a climb onto it.
 		if _try_climb(facing, _jump_reach(), false):
 			return
-		velocity.y = jump_velocity
+		if Loadout.is_laden and not _find_ledge(facing, CLIMB_JUMPING).is_empty():
+			_say_laden()
+		velocity.y = jump_velocity * (SHOES_JUMP if is_sprinting and Loadout.owns(&"running_shoes") else 1.0)
 		Sfx.play(&"jump", -8.0)
 		model.jump()
 
@@ -599,6 +620,7 @@ func _physics_process(delta: float) -> void:
 		speed = sprint_speed * Upgrades.faster(&"running") * Loadout.pace
 	if adrenaline_left > 0.0:
 		speed *= ADRENALINE_PACE
+	speed *= combat.heft
 	if carried != null:
 		speed *= carry_speed_multiplier
 	_land_slow_left = maxf(_land_slow_left - delta, 0.0)
@@ -650,15 +672,17 @@ func _physics_process(delta: float) -> void:
 	var was_on_floor := is_on_floor()
 	move_and_slide()
 	if is_on_floor() and not was_on_floor and not is_climbing:
-		if fall_speed > SAFE_FALL_SPEED:
-			take_damage((fall_speed - SAFE_FALL_SPEED) * FALL_DAMAGE, true)
+		var shod := Loadout.owns(&"running_shoes")
+		var safe_speed := SAFE_FALL_SPEED + (SHOES_LANDING if shod else 0.0)
+		if fall_speed > safe_speed:
+			take_damage((fall_speed - safe_speed) * FALL_DAMAGE, true)
 		if fall_speed > LAND_SPEED and _air_time > AIRBORNE_TIME:
 			var hard := fall_speed > HARD_LAND_SPEED
 			model.land(hard)
 			if hard:
 				Juice.puff(global_position + Vector3.UP * 0.1, Juice.COLOR_DUST, 8)
 				Juice.shake(0.3)
-			_land_slow_left = HARD_LAND_SLOW_TIME if hard else LAND_SLOW_TIME
+			_land_slow_left = (HARD_LAND_SLOW_TIME if hard else LAND_SLOW_TIME) * (SHOES_RECOVERY if shod else 1.0)
 			Sfx.play(&"jump", -4.0 if hard else -10.0)
 	_air_time = 0.0 if is_on_floor() or is_climbing else _air_time + delta
 	_update_figure(delta)
@@ -750,7 +774,20 @@ func _update_climbing(direction: Vector3, delta: float) -> bool:
 		_ladder_ignore = 0.5
 		velocity = -ladder.into_wall * 3.0
 		return false
-	velocity.y = climb * CLIMB_SPEED * (LADDER_GLOVED if Loadout.owns(&"climbing_gloves") else 1.0)
+	if climb > 0.0 and Loadout.is_laden:
+		# Down is all that can be managed under that much weight.
+		climb = 0.0
+		if is_on_floor():
+			_say_laden()
+			return false
+	var gloved := Loadout.owns(&"climbing_gloves")
+	# Gloves hold a bare pipe as well as a ladder.
+	velocity.y = climb * CLIMB_SPEED * (LADDER_GLOVED if gloved else ladder.pace)
+	var across := direction.dot(ladder.global_basis.x)
+	if across > 0.7 and ladder.is_at_landing(global_position.y):
+		_ladder_ignore = LANDING_STEP
+		velocity = ladder.global_basis.x * walk_speed + Vector3.UP * 1.5
+		return false
 	if global_position.y >= ladder.top + 0.05 and climb > 0.0:
 		# Over the top: step onto the ledge.
 		velocity = ladder.into_wall * walk_speed
@@ -762,8 +799,15 @@ func _update_climbing(direction: Vector3, delta: float) -> bool:
 	return true
 
 
-## How high a jump can catch hold of something.
+func _say_laden() -> void:
+	get_tree().call_group(&"hud", &"say", "Your bag is too heavy to climb with")
+
+
+## How high a jump can catch hold of something. Weighed down with loot,
+## only what could be vaulted.
 func _jump_reach() -> float:
+	if Loadout.is_laden:
+		return VAULT_HEIGHT
 	return CLIMB_GLOVED if Loadout.owns(&"climbing_gloves") else CLIMB_JUMPING
 
 
@@ -781,7 +825,12 @@ func _update_parachute() -> void:
 	var under := PhysicsRayQueryParameters3D.create(global_position, global_position + Vector3.DOWN * GLIDE_ROOM, 1, [get_rid()])
 	if not get_world_3d().direct_space_state.intersect_ray(under).is_empty():
 		return
+	if not is_chute_packed:
+		get_tree().call_group(&"hud", &"say", "The parachute is not packed")
+		return
 	is_gliding = true
+	is_chute_packed = false
+	_repacked = 0.0
 	if _canopy == null:
 		_canopy = _make_canopy()
 		_visual.add_child(_canopy)
@@ -794,6 +843,16 @@ func _fold_parachute() -> void:
 	is_gliding = false
 	if _canopy != null:
 		_canopy.visible = false
+
+
+## Packs the parachute again once the player is down.
+func _update_packing(delta: float) -> void:
+	if is_chute_packed or is_gliding or (vehicle == null and not is_on_floor()):
+		return
+	_repacked += delta
+	if _repacked >= REPACK_TIME:
+		is_chute_packed = true
+		Sfx.play(&"draw", -10.0, 0.7)
 
 
 ## A wing of seven panels bent over the player's head, and its lines.
@@ -833,7 +892,7 @@ func _update_contextual_climb(direction: Vector3, delta: float) -> bool:
 	if not pushing:
 		_push_time = 0.0
 		return false
-	var ledge := _find_ledge(toward, CLIMB_WALKING)
+	var ledge := _find_ledge(toward, minf(CLIMB_WALKING, _jump_reach()))
 	if ledge.is_empty():
 		_push_time = 0.0
 		return false
@@ -844,7 +903,7 @@ func _update_contextual_climb(direction: Vector3, delta: float) -> bool:
 	_push_time += delta
 	if _push_time < CLIMB_PUSH_TIME:
 		return false
-	return _try_climb(toward, CLIMB_WALKING, true)
+	return _try_climb(toward, minf(CLIMB_WALKING, _jump_reach()), true)
 
 
 ## Starts a climb onto whatever is in front, if anything is. With `over`,
@@ -958,7 +1017,7 @@ func _update_mantle(delta: float) -> void:
 ## Keeps the animation and the footsteps in step with how the player moves.
 func _update_figure(delta: float) -> void:
 	var ground_speed := Vector2(velocity.x, velocity.z).length()
-	model.visible = not is_scoped and not sneak.is_boxed
+	model.visible = not is_scoped
 	if combat.is_armed:
 		model.hold_gun(carried == null, combat.drawn)
 	else:
@@ -1215,7 +1274,7 @@ func _look_scale() -> float:
 
 func _update_crouch(delta: float) -> void:
 	# Behind low cover the player keeps their head down until they aim.
-	var wants_crouch := Input.is_action_pressed("crouch") or (in_cover and _cover_low and not is_aiming) or sneak.is_boxed
+	var wants_crouch := Input.is_action_pressed("crouch") or (in_cover and _cover_low and not is_aiming)
 	if wants_crouch and is_on_floor():
 		is_crouching = true
 	elif not wants_crouch and is_crouching and not _headroom.is_colliding():
@@ -1256,7 +1315,9 @@ func _update_interaction(delta: float) -> void:
 
 	if _hold_time == 0.0:
 		focused.begin()
+		_work_noise_wait = 0.0
 	_hold_time += delta
+	_make_work_noise(delta)
 	if _hold_time >= _required_hold_time():
 		_hold_time = 0.0
 		_interact_latched = true
@@ -1277,11 +1338,24 @@ func _can_reach(target: Interactable) -> bool:
 	return collider.is_ancestor_of(target) or (hit["position"] as Vector3).distance_to(to) <= REACH_SLACK
 
 
+## A loud tool is heard for as long as it runs. Crouching puts it away.
+func _make_work_noise(delta: float) -> void:
+	_work_noise_wait -= delta
+	if _work_noise_wait > 0.0 or focused.is_blown:
+		return
+	var tool := Loadout.best_tool(focused.tool_tag, is_crouching)
+	if tool == &"" or not Loadout.ITEMS[tool].has("noisy"):
+		return
+	_work_noise_wait = WORK_NOISE_EVERY
+	Sfx.play_at(&"skid", global_position, -6.0, 1.9)
+	get_tree().call_group(&"witnesses", &"hear_noise", global_position, Loadout.ITEMS[tool]["noisy"])
+
+
 ## Tools shorten the jobs they are made for.
 func _required_hold_time() -> float:
 	if focused.is_blown:
 		return BLOWN_TIME
-	return focused.hold_time * Loadout.time_multiplier(focused.tool_tag) * Upgrades.less(&"quick_hands")
+	return focused.hold_time * Loadout.time_multiplier(focused.tool_tag, is_crouching) * Upgrades.less(&"quick_hands")
 
 
 func _show_loadout() -> void:

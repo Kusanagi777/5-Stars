@@ -85,6 +85,7 @@ const DAMAGE_DISCOUNT := 0.3
 const FLAT_PACE := 0.5
 const FLAT_GRIP := 0.35
 const FLAT_PULL := 0.22
+const RUN_FLAT_TIME := 30.0
 const FLAT_DROP := 0.09
 
 ## Expensive cars: what one sells for, how much faster it is, and how they
@@ -160,6 +161,8 @@ var tracker_left := INF
 var left_running := false
 ## True once the tyres have been burst, until the car is resprayed.
 var tyres_flat := false
+## Seconds that run-flat tyres will hold out once they have burst, or 0.
+var run_flat_left := 0.0
 var _pull := 0.0
 
 ## What is left of the car's top speed with something in tow.
@@ -354,6 +357,10 @@ func _physics_process(delta: float) -> void:
 	_hit_wait = maxf(_hit_wait - delta, 0.0)
 	_door_wait = maxf(_door_wait - delta, 0.0)
 	_update_slipping(delta)
+	if run_flat_left > 0.0:
+		run_flat_left = maxf(run_flat_left - delta, 0.0)
+		if run_flat_left <= 0.0:
+			_go_flat()
 	var throttle := 0.0
 	var steer := 0.0
 	if driver != null:
@@ -712,10 +719,17 @@ func _spring(delta: float) -> void:
 func puncture() -> void:
 	if tyres_flat:
 		return
-	if driver != null and Loadout.owns(&"run_flats"):
-		Juice.shake(0.3)
-		get_tree().call_group(&"hud", &"say", "Your run-flat tyres held")
+	if run_flat_left > 0.0:
 		return
+	if driver != null and Loadout.owns(&"run_flats"):
+		run_flat_left = RUN_FLAT_TIME
+		Juice.shake(0.3)
+		get_tree().call_group(&"hud", &"say", "Your run-flat tyres will hold for %d seconds" % int(RUN_FLAT_TIME))
+		return
+	_go_flat()
+
+
+func _go_flat() -> void:
 	tyres_flat = true
 	_pull = FLAT_PULL * (1.0 if randf() < 0.5 else -1.0)
 	_bounce_speed = -1.4
@@ -792,6 +806,7 @@ func empty_trunk() -> int:
 func repaint() -> void:
 	window_broken = false
 	tyres_flat = false
+	run_flat_left = 0.0
 	_window.visible = false
 	tracker = &""
 	tracker_left = INF

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Headless test of sneaking: choking out and waking, hold-ups and
-## questioning, darts, lures, footsteps, the moment before a report, the
-## cardboard box, sonar, camouflage and the extraction balloon. Run with:
+## questioning, darts, lures, footsteps and the moment before a report. Run
+## with:
 ##   godot --headless --script res://tests/stealth_test.gd
 ## Exits with the number of failed checks.
 ##
@@ -21,13 +21,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var heat: Node = root.get_node("Heat")
-	var wallet: Node = root.get_node("Wallet")
-	var loadout: Node = root.get_node("Loadout")
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	_player = main.get_node("Player")
 	await _physics_frames(30)
-	wallet.add_cash(100_000)
 	var stealth: Script = load("res://scripts/core/stealth.gd")
 	var officers: Array = get_nodes_in_group("officers").filter(func(officer: Node) -> bool: return not officer.is_guard)
 	var combat: Node = _player.get_node("Combat")
@@ -109,50 +106,8 @@ func _run() -> void:
 	heat.end_crime()
 	heat.reset()
 
-	# --- The box, the sonar and the camouflage. ---
-	officer = officers[0]
-	officer.set_physics_process(false)
-	_player.global_position = officer.global_position - officer.global_basis.z * 9.0
-	await _physics_frames(5)
-	for id: StringName in [&"box", &"sonar", &"camo", &"balloon"]:
-		loadout.buy(id)
-	_check(loadout.gadget == &"magazine" and loadout.count(&"magazine") == 1, "everybody has empty magazines to throw")
-	_check(_use(loadout, &"box") and _player.sneak.is_boxed, "the box can be got into")
-	await _physics_frames(20)
-	_check(not officer.perception.can_see(_player), "nobody sees a still box from across the street")
-	_use(loadout, &"box")
-	await _physics_frames(5)
-	_check(not _player.sneak.is_boxed and officer.perception.can_see(_player), "out of it, they do")
-	_check(_use(loadout, &"sonar") and officer.has_node("StealthMark") and loadout.count(&"sonar") == 1,
-		"a ping marks whoever is near, and the sonar is kept")
-	_check(_use(loadout, &"camo") and not officer.perception.can_see(_player) and loadout.count(&"camo") == 0,
-		"camouflage hides the player, and is used up")
-	_player.sneak.end_camo()
-
-	# --- The balloon. ---
-	var civilian: Node3D = get_nodes_in_group("witnesses").filter(
-		func(person: Node) -> bool: return person.has_method("knock_out") and person.get("is_staff") == false)[0]
-	_player.global_position = Vector3(0, 0.2, 30)
-	await _physics_frames(3)
-	civilian.global_position = _player.global_position + Vector3(1, 0, 0)
-	await _physics_frames(2)
-	body = civilian.knock_out(heat.new_crime_id())
-	await _physics_frames(5)
-	var cash: int = wallet.cash
-	var ransom: int = body.ransom
-	_check(_use(loadout, &"balloon"), "a captive at the player's feet can be sent up")
-	await _physics_frames(int(6.5 * 60))
-	_check(wallet.cash - cash == int(ransom * 0.6) and not is_instance_valid(body),
-		"the dealer pays 60%% for them ($%d)" % (wallet.cash - cash))
-
 	print("Stealth test: %s" % ("PASSED" if _failures == 0 else "%d FAILED" % _failures))
 	quit(_failures)
-
-
-func _use(loadout: Node, id: StringName) -> bool:
-	loadout.equip(id)
-	_player.gadgets._cooldown = 0.0
-	return _player.gadgets.use()
 
 
 func _aim_at(point: Vector3) -> void:

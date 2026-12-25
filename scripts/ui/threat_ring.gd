@@ -39,8 +39,11 @@ func _draw() -> void:
 	var middle := size / 2.0
 	var radius := size.y * RADIUS
 	for watcher in _watchers:
+		# They may have been arrested away or killed since the last look.
+		if not is_instance_valid(watcher["who"]):
+			continue
 		var who := watcher["who"] as Node3D
-		if not is_instance_valid(who) or not who.is_inside_tree():
+		if not who.is_inside_tree():
 			continue
 		var toward := camera.global_basis.inverse() * (who.global_position - camera.global_position)
 		# Straight ahead is the top of the ring.

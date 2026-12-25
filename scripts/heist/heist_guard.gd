@@ -17,6 +17,8 @@ const GRADES: Array[Dictionary] = [
 const SCAN := 0.9
 ## A bodyguard this far out of place hurries back.
 const OUT_OF_PLACE := 0.7
+## How many times longer a good suit is put up with.
+const RESPECT := 4.0
 
 var grade := Grade.SECURITY
 ## Never leaves the spot, such as the top of a tower.
@@ -64,6 +66,14 @@ func _foes() -> Array[Node3D]:
 	if not _player.is_riding and not _player.is_hidden:
 		foes.append(_player)
 	return foes
+
+
+## Security and bodyguards take their time over somebody in a good suit.
+## Soldiers do not care what anyone is wearing.
+func _patience() -> float:
+	var respected: bool = Loadout.ITEMS[Loadout.costume].get("respected", false) \
+		and not _player.is_crouching and not _player.combat.is_armed
+	return hideout.patience * (RESPECT if respected and grade in [Grade.SECURITY, Grade.BODYGUARD] else 1.0)
 
 
 func _pockets() -> StringName:

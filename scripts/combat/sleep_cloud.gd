@@ -14,6 +14,8 @@ var _age := 0.0
 var _wait := 0.0
 var _puffs: CPUParticles3D
 var _breathed: Dictionary[int, float] = {}
+# The one crime that everybody who watches people drop reports.
+var _crime_id := 0
 
 
 func _ready() -> void:
@@ -62,7 +64,19 @@ func _physics_process(delta: float) -> void:
 		if victim is Officer:
 			if not victim.gas_proof:
 				victim.put_to_sleep()
+				_be_seen()
 		elif victim is Civilian:
 			victim.knock_out(Heat.new_crime_id())
+			_be_seen()
 		elif victim.has_method(&"doze"):
 			victim.doze()
+
+
+## Anyone outside the cloud who sees someone drop in it reports an assault.
+func _be_seen() -> void:
+	if _crime_id == 0:
+		_crime_id = Heat.new_crime_id()
+	for witness: Node3D in get_tree().get_nodes_in_group(&"witnesses"):
+		if witness.has_method(&"witness_at") and not witness.is_queued_for_deletion() \
+				and witness.global_position.distance_to(global_position) > RADIUS:
+			witness.witness_at(&"assault", _crime_id, global_position + Vector3.UP)

@@ -126,5 +126,9 @@ func witness_instant_crime(_crime: StringName, _crime_id: int, _certain := false
 	pass
 
 
+func witness_at(_crime: StringName, _crime_id: int, _where: Vector3) -> void:
+	pass
+
+
 func hear_noise(_noise_position: Vector3, _radius: float) -> void:
 	pass

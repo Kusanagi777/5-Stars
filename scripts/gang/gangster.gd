@@ -161,11 +161,17 @@ func _keep_watch(delta: float) -> Vector3:
 		_speak(hideout.warnings.pick_random())
 	_warned += delta
 	_face(_player.global_position, delta)
-	if _warned > hideout.patience:
+	var patience := _patience()
+	if _warned > patience:
 		hideout.raise_alarm(self)
-	elif _warned > hideout.patience * 0.6:
+	elif _warned > patience * 0.6:
 		_speak("Last chance. Out!")
 	return Vector3.ZERO
+
+
+## How long somebody gets to leave.
+func _patience() -> float:
+	return hideout.patience
 
 
 func take_damage(amount: float) -> bool:

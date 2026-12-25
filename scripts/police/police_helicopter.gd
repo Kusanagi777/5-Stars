@@ -1,6 +1,7 @@
 class_name PoliceHelicopter
 extends CharacterBody3D
-## A police helicopter, sent at four stars. It circles over the player with
+## A police helicopter, sent at four stars, or at three for somebody who
+## stays on the roofs. It circles over the player with
 ## a searchlight on them and tells everyone below where they are. Anything
 ## overhead hides the player from it: a roof, a tunnel, the deck of a
 ## bridge. Once it has lost them it sweeps its light round where they were

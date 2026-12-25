@@ -8,9 +8,6 @@ const BOUNCE := 0.38
 const HIT_MASK := 21  # World, NPCs and vehicles.
 ## Seconds before each goes off. Those not here burst on whatever they hit.
 const FUSES: Dictionary[StringName, float] = {&"grenade": 3.0, &"smoke": 1.4, &"flashbang": 1.7, &"decoy": 1.0, &"sleep_gas": 1.4}
-## How far the clatter of an empty magazine carries, and how long it lies.
-const MAGAZINE_REACH := 13.0
-const MAGAZINE_LASTS := 8.0
 ## How far off gang guards come to a noisemaker from.
 const DECOY_GANG_REACH := 22.0
 const GRENADE_REACH := 7.5
@@ -42,7 +39,6 @@ var _bleeps := 0
 var _ignored: Array[RID] = []
 var _spin := Vector3.ZERO
 var _done := false
-var _landed := false
 
 
 static func launch(player: Player, item: StringName, from: Vector3, moving: Vector3) -> Throwable:
@@ -82,10 +78,7 @@ func _physics_process(delta: float) -> void:
 	_fly(delta)
 	if _done or is_stuck:
 		return
-	if id == &"magazine":
-		if _age > MAGAZINE_LASTS:
-			queue_free()
-	elif id == &"decoy" and _age > FUSES[id] + _bleeps * 0.9:
+	if id == &"decoy" and _age > FUSES[id] + _bleeps * 0.9:
 		_bleep()
 	elif id != &"decoy" and not on_contact and FUSES.has(id) and _age >= FUSES[id]:
 		_go_off()
@@ -109,10 +102,6 @@ func _fly(delta: float) -> void:
 	else:
 		if velocity.length() > 2.0:
 			Sfx.play_at(&"click", global_position, -4.0, 0.7)
-		if id == &"magazine" and not _landed:
-			_landed = true
-			Sfx.play_at(&"reload", global_position, 2.0, 1.4)
-			Stealth.lure(get_tree(), global_position, MAGAZINE_REACH, true)
 		var into := normal * velocity.dot(normal)
 		velocity = (velocity - into) * 0.72 - into * BOUNCE
 		_spin *= 0.5

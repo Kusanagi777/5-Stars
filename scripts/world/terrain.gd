@@ -152,6 +152,26 @@ func fronts_near(point: Vector3, distance: float) -> Array[Dictionary]:
 	return found
 
 
+## The piece of land a place on the map is in.
+static func chunk_at(place: Vector2) -> Vector2i:
+	return Vector2i(((place / CELL + ORIGIN) / CHUNK_CELLS).floor())
+
+
+## Every roof low enough to climb to (see Buildings) in the pieces of land
+## within a distance of a point.
+func roofs_near(point: Vector3, distance: float) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for body: Node in _chunks.values():
+		var buildings := body.get_node_or_null(^"Buildings")
+		if buildings == null:
+			continue
+		for roof: Dictionary in buildings.get_meta(&"roofs"):
+			var corner: Vector2 = roof.outline[0]
+			if absf(corner.x - point.x) < distance and absf(corner.y - point.z) < distance:
+				found.append(roof)
+	return found
+
+
 ## Makes sure the ground exists around a point right now. Call after moving
 ## something a long way in one step.
 func build_around(point: Vector3) -> void:
@@ -162,7 +182,7 @@ func _follow(point: Vector3, at_once: bool) -> void:
 	_far_material.set_shader_parameter(&"hole_centre", point)
 	if _far_buildings != null:
 		_far_buildings.set_shader_parameter(&"hole_centre", point)
-	var centre := Vector2i(floori((point.x / CELL + ORIGIN.x) / CHUNK_CELLS), floori((point.z / CELL + ORIGIN.y) / CHUNK_CELLS))
+	var centre := chunk_at(Vector2(point.x, point.z))
 	if centre == _centre and not at_once:
 		return
 	_centre = centre

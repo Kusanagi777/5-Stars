@@ -26,8 +26,12 @@ const SPARE_WORTH := 0.1
 const SPARE_MOST := 1500
 ## Minutes before a crate that has been emptied has gadgets in it again.
 const CRATE_REFILL := 20.0
-## The one thing to throw that everybody has.
-const FREE_GADGET := &"magazine"
+## Each piece of loot past what fits in the pockets takes this much off a
+## sprint, up to the most it can take, and from this many there is no
+## climbing with it.
+const LOAD_SLOWS := 0.025
+const LOAD_SLOWS_MOST := 0.3
+const LOAD_NO_CLIMB := 9
 
 var owned: Dictionary[StringName, bool] = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
 var costume := DEFAULT_COSTUME
@@ -39,7 +43,7 @@ var melee := &""
 ## How many of each gadget, and of each kind of ammunition, are carried.
 var stock: Dictionary[StringName, int] = {}
 ## The gadget the use button uses, or &"" with none to use.
-var gadget := FREE_GADGET
+var gadget := &""
 ## Damage the armour being worn can still take.
 var armour := 0.0
 ## True while the bandana is pulled up over the player's face.
@@ -74,7 +78,16 @@ var pace: float:
 		for id in owned:
 			if ITEMS[id]["kind"] == "tool":
 				faster *= ITEMS[id].get("pace", 1.0)
-		return faster
+		return faster * (1.0 - minf(maxi(Wallet.loot_count - BASE_LOOT_CAPACITY, 0) * LOAD_SLOWS, LOAD_SLOWS_MOST))
+
+## True with too much loot on the player's back to climb.
+var is_laden: bool:
+	get:
+		return Wallet.loot_count >= LOAD_NO_CLIMB
+
+## What was paid back for things that are no longer in the game when the
+## save was loaded, for the display to mention once.
+var refunded := 0
 
 # When each hidden crate was last emptied, in seconds, by its key.
 var _crates: Dictionary[String, int] = {}
@@ -91,12 +104,24 @@ func _ready() -> void:
 
 
 ## How much quicker the player's tools make a job of the given kind. The
-## best single tool counts.
-func time_multiplier(tool_tag: StringName) -> float:
-	var best := 1.0
+## best single tool counts, leaving out noisy ones if it is to be done
+## quietly.
+func time_multiplier(tool_tag: StringName, quietly := false) -> float:
+	var tool := best_tool(tool_tag, quietly)
+	return ITEMS[tool]["speeds"][tool_tag] if tool != &"" else 1.0
+
+
+## The tool the player would use for a job, or &"" for bare hands.
+func best_tool(tool_tag: StringName, quietly := false) -> StringName:
+	var best := &""
+	var best_speed := 1.0
 	for id in owned:
-		var speeds: Dictionary = ITEMS[id].get("speeds", {})
-		best = minf(best, speeds.get(tool_tag, 1.0))
+		if quietly and ITEMS[id].has("noisy"):
+			continue
+		var speed: float = (ITEMS[id].get("speeds", {}) as Dictionary).get(tool_tag, 1.0)
+		if speed < best_speed:
+			best = id
+			best_speed = speed
 	return best
 
 
@@ -110,7 +135,7 @@ func is_equipped(id: StringName) -> bool:
 
 ## How many of a gadget are carried.
 func count(id: StringName) -> int:
-	return 1 if ITEMS[id].get("free", false) else stock.get(id, 0)
+	return stock.get(id, 0)
 
 
 ## True if there is no use for another: it is owned already, or no more of
@@ -188,8 +213,6 @@ func cycle_gadget(step: int) -> void:
 func _pick_gadget() -> void:
 	var carried := gadgets()
 	gadget = carried[0] if not carried.is_empty() else &""
-	if FREE_GADGET in carried:
-		gadget = FREE_GADGET
 
 
 ## Puts on fresh plates. Returns false if those worn are still whole.
@@ -291,6 +314,8 @@ func from_save(data: Dictionary) -> void:
 	for id: String in data.get("owned", []):
 		if ITEMS.has(StringName(id)) and not Catalogue.is_stock(StringName(id)):
 			owned[StringName(id)] = true
+	refunded = _worth_withdrawn(data)
+	Wallet.banked += refunded
 	side_arms.clear()
 	for id: String in data.get("side_arms", []):
 		if _fits(id, "side_arm") and side_arms.size() < MAX_SIDE_ARMS and not side_arms.has(StringName(id)):
@@ -325,6 +350,18 @@ func from_save(data: Dictionary) -> void:
 	changed.emit()
 
 
+## What the player paid for things in a save that are no longer in the game.
+func _worth_withdrawn(data: Dictionary) -> int:
+	var worth := 0
+	for id: String in data.get("owned", []):
+		worth += Catalogue.WITHDRAWN.get(StringName(id), 0)
+	var saved_stock: Variant = data.get("stock")
+	if saved_stock is Dictionary:
+		for id: String in saved_stock:
+			worth += Catalogue.WITHDRAWN.get(StringName(id), 0) * maxi(int(saved_stock[id]), 0)
+	return worth
+
+
 func _fits(id: String, kind: String) -> bool:
 	var item := StringName(id)
 	return owned.has(item) and ITEMS[item]["kind"] == kind
@@ -338,7 +375,7 @@ func reset() -> void:
 	heavy_hip = &""
 	melee = &""
 	stock.clear()
-	gadget = FREE_GADGET
+	gadget = &""
 	armour = 0.0
 	_crates.clear()
 	_burned_costumes.clear()

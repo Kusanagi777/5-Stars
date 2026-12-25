@@ -52,10 +52,6 @@ static func model(id: StringName) -> Node3D:
 			_box(root, Vector3(0, -0.04, 0), Vector3(0.035, 0.13, 0.05), DARK)
 			_box(root, Vector3(0, 0.04, -0.17), Vector3(0.04, 0.1, 0.28), DARK)
 			_box(root, Vector3(0, -0.02, 0.38), Vector3(0.035, 0.13, 0.04), DARK)
-		&"knuckles":
-			_box(root, Vector3(0, 0, 0.045), Vector3(0.03, 0.1, 0.025), YELLOW)
-			for step in 4:
-				_box(root, Vector3(0, -0.036 + step * 0.024, 0.062), Vector3(0.024, 0.014, 0.02), YELLOW)
 		&"bat":
 			_rod(root, Vector3(0, 0.08, 0), 0.016, 0.36, WOOD)
 			_rod(root, Vector3(0, 0.45, 0), 0.017, 0.4, WOOD, Vector3.ZERO, 0.036)
@@ -84,9 +80,6 @@ static func model(id: StringName) -> Node3D:
 			_rod(root, Vector3.ZERO, 0.034, 0.13, Color(0.35, 0.6, 0.3))
 			_rod(root, Vector3(0, 0.01, 0), 0.036, 0.03, YELLOW)
 			_box(root, Vector3(0, 0.08, 0), Vector3(0.03, 0.035, 0.03), DARK)
-		&"magazine":
-			_box(root, Vector3.ZERO, Vector3(0.035, 0.13, 0.06), DARK)
-			_box(root, Vector3(0, 0.07, 0), Vector3(0.03, 0.012, 0.05), STEEL)
 		&"decoy":
 			_box(root, Vector3.ZERO, Vector3(0.1, 0.06, 0.07), RED)
 			_rod(root, Vector3(0, 0.05, 0), 0.02, 0.04, STEEL)
@@ -104,7 +97,7 @@ static func model(id: StringName) -> Node3D:
 static func is_known(id: StringName) -> bool:
 	return GUNS.has(id) or Loadout.ITEMS[id]["kind"] == "melee" or id in [
 		&"grenade_launcher", &"grenade", &"molotov", &"smoke", &"flashbang", &"decoy", &"charge", &"rocket",
-		&"sleep_gas", &"magazine"]
+		&"sleep_gas"]
 
 
 ## A wrapped parcel, for things with no model of their own.
