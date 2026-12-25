@@ -75,8 +75,6 @@ const PEDESTRIAN_TEMPERAMENTS: Array[Civilian.Temperament] = [
 	Civilian.Temperament.RUNNER, Civilian.Temperament.CALLER, Civilian.Temperament.RUNNER,
 	Civilian.Temperament.FIGHTER, Civilian.Temperament.FREEZER,
 ]
-## What the dealer pays for a captive delivered alive.
-const CAPTIVE_PAYOUT := 1500
 ## Seconds between checks that replace pedestrians who have been killed.
 const PEDESTRIAN_REPLACE_TIME := 30.0
 
@@ -520,11 +518,11 @@ func _add_dealer_hatch(centre: Vector2, footprint: Vector2) -> void:
 	# The dealer buys captives as well as selling gear.
 	var trade := Interactable.create("trade with the dealer", 0.5, &"", false, 1.0)
 	trade.dynamic_prompt = func(player: Player) -> String:
-		return "hand over the captive" if _has_captive(player) else trade.prompt
+		return "hand over the captive for $%s" % UiTheme.grouped(player.carried.ransom) if _has_captive(player) else trade.prompt
 	trade.completed.connect(func(player: Player) -> void:
 		if _has_captive(player):
+			Wallet.add_cash(player.carried.ransom)
 			player.take_carried()
-			Wallet.add_cash(CAPTIVE_PAYOUT)
 		else:
 			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")

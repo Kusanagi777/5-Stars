@@ -19,7 +19,7 @@ const STASH: Array[Dictionary] = [
 	{"name": "Watches", "prompt": "take the tray of watches", "hold": 1.5, "value": 560, "goods": true, "color": Color(0.85, 0.7, 0.25)},
 	{"name": "Strongbox", "prompt": "break open the strongbox", "hold": 7.0, "value": 1100, "goods": false, "color": Color(0.3, 0.32, 0.36)},
 ]
-const SECURITY_WORTH: Array[float] = [1.0, 1.4, 2.0]
+const SECURITY_WORTH: Array[float] = [1.0, 6.0, 25.0]
 ## Seconds until an emptied one is back in business, how much more it then
 ## holds, and the most that can grow to.
 const RESTOCK := 480.0
@@ -98,7 +98,7 @@ func _physics_process(delta: float) -> void:
 			_note()
 	elif not _told and away < radius + TOLD_FROM:
 		_told = true
-		get_tree().call_group(&"hud", &"say", "A gang runs this place. Security: %s. About $%d inside" % [SECURITY[security], estimate()], 6.0)
+		get_tree().call_group(&"hud", &"say", "A gang runs this place. Security: %s. About $%s inside" % [SECURITY[security], UiTheme.grouped(estimate())], 6.0)
 
 
 ## About what is left to take, in dollars.
@@ -233,7 +233,7 @@ func _lay_out(index: int) -> void:
 	if piece["name"] == "Strongbox":
 		take.tool_tag = &"smash"
 	take.usable_when = func(_who: Player) -> bool: return not piece["goods"] or Wallet.has_room()
-	take.dynamic_prompt = func(_who: Player) -> String: return "%s ($%d)" % [piece["prompt"], _value(index)]
+	take.dynamic_prompt = func(_who: Player) -> String: return "%s ($%s)" % [piece["prompt"], UiTheme.grouped(_value(index))]
 	take.completed.connect(func(_who: Player) -> void:
 		if piece["goods"]:
 			Wallet.add_loot(_value(index))
@@ -257,4 +257,4 @@ func _took(index: int) -> void:
 
 func _note() -> void:
 	_notes[Vector2i(CityMap.flat(global_position).round())] = "Cleaned out for now" if _is_empty() \
-		else "Security %s, about $%d" % [SECURITY[security], estimate()]
+		else "Security %s, about $%s" % [SECURITY[security], UiTheme.grouped(estimate())]

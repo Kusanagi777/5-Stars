@@ -63,7 +63,7 @@ func _run() -> void:
 	await _physics_frames(5)
 	_check(_player.focused != null and _player.focused.prompt == "take the laptop", "a laptop can be taken upstairs")
 	await _hold_interact(110)
-	_check(wallet.loot_value == 350, "the laptop is $350 of loot")
+	_check(wallet.loot_value == 1500, "the laptop is $1,500 of loot")
 	var cash_before: int = wallet.cash
 	_player.global_position = office.global_position + Vector3(4.2, 8.1, -11.1)
 	await _physics_frames(5)
@@ -72,7 +72,7 @@ func _run() -> void:
 	await _physics_frames(300)
 	_check(wallet.cash == cash_before, "cracking the safe takes more than five seconds")
 	await _hold_interact(320)
-	_check(wallet.cash == cash_before + 2500, "the safe holds $2,500")
+	_check(wallet.cash == cash_before + 60000, "the safe holds $60,000")
 
 	# --- Ladders. ---
 	var ladders := get_nodes_in_group("ladders")

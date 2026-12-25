@@ -2,8 +2,8 @@ class_name Home
 extends Node3D
 ## Somewhere the player can live, one for each rank of their career (see
 ## Career.HOMES). Until it is theirs it is just a door. Once they have
-## bought it, it is off the street: heat drains there, they come back to it
-## after being caught, and the cut from their districts waits there.
+## bought it, it is off the street: heat drains there and they come back to it
+## after being caught.
 
 const COLOR_PAD := Color(0.25, 0.7, 0.35)
 const COLOR_FOR_SALE := Color(1.0, 0.82, 0.2)
@@ -28,16 +28,17 @@ static func create(home: int, size: Vector2, door: Vector3, has_pad := true) -> 
 	made._pad = Greybox.box(made, "Pad", Vector3(0, 0.01, 0), Vector3(size.x, 0.02, size.y), COLOR_PAD, false)
 	made._pad.set_meta(&"wanted", has_pad)
 
-	var use := Interactable.create("collect your cut", 0.8, &"", false, 1.1)
+	var use := Interactable.create("buy this place", 0.8, &"", false, 1.1)
 	use.position = door
-	use.usable_when = func(_player: Player) -> bool: return made._is_for_sale() or (made._is_owned() and Career.cut >= 1.0)
+	use.usable_when = func(_player: Player) -> bool: return made._is_for_sale()
 	use.dynamic_prompt = func(_player: Player) -> String:
-		return "collect your cut ($%s)" % UiTheme.grouped(int(Career.cut)) if made._is_owned() \
-			else "buy the %s and move in ($%s)" % [made._title().to_lower(), UiTheme.grouped(Career.HOMES[home]["price"])]
+		return "buy the %s and move in ($%s)" % [made._title().to_lower(), UiTheme.grouped(Career.HOMES[home]["price"])]
 	use.completed.connect(func(_player: Player) -> void: made._on_used())
 	made.add_child(use)
 
 	made._label = Label3D.new()
+	made._label.text = "FOR SALE  $%s" % UiTheme.grouped(Career.HOMES[home]["price"])
+	made._label.modulate = COLOR_FOR_SALE
 	made._label.font_size = 72
 	made._label.outline_size = 18
 	made._label.pixel_size = 0.01
@@ -67,13 +68,7 @@ func _refresh() -> void:
 		_zone.remove_from_group(&"safe_zone")
 	if not is_owned:
 		CityMap.forget_place(&"hideout", CityMap.flat(global_position))
-	_label.visible = _is_for_sale() or (is_owned and Career.cut >= 1.0 and index == Career.rank)
-	if _is_for_sale():
-		_label.text = "FOR SALE  $%s" % UiTheme.grouped(Career.HOMES[index]["price"])
-		_label.modulate = COLOR_FOR_SALE
-	else:
-		_label.text = "YOUR CUT  $%s" % UiTheme.grouped(int(Career.cut / 100.0) * 100) if Career.cut >= 100.0 else "HOME"
-		_label.modulate = UiTheme.CASH_GREEN
+	_label.visible = _is_for_sale()
 
 
 func _title() -> String:
@@ -89,8 +84,5 @@ func _is_for_sale() -> bool:
 
 
 func _on_used() -> void:
-	if _is_owned():
-		if Career.collect() > 0:
-			Sfx.play(&"cash", -4.0)
-	elif not Career.move_up():
+	if not Career.move_up():
 		get_tree().call_group(&"hud", &"say", "You need $%s. Money in the bank counts" % UiTheme.grouped(Career.HOMES[index]["price"]))

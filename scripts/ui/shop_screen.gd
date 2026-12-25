@@ -125,8 +125,8 @@ func _refresh() -> void:
 	_title.text = "Black market" if _shop_mode else "Loadout"
 	_new_game.visible = not _shop_mode
 	_new_game.text = "Press again to erase everything" if _new_game_armed else "New game"
-	_summary.text = "Cash $%d    Bank $%d\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s" % [
-		Wallet.cash, Wallet.banked, _item_name(Loadout.costume), _side_arm_names(),
+	_summary.text = "Cash $%s    Bank $%s\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s" % [
+		UiTheme.grouped(Wallet.cash), UiTheme.grouped(Wallet.banked), _item_name(Loadout.costume), _side_arm_names(),
 		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip),
 	]
 	_rebuilding = true

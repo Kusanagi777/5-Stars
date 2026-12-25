@@ -25,11 +25,11 @@ const STAIR_WIDTH := 2.2
 const STAIR_START := -2.0
 const STAIR_END := 5.0
 const HATCH := 1.8
-const RESET_TIME := 120.0
-const PETTY_CASH := 200
-const LAPTOP_VALUE := 350
-const BONDS_VALUE := 900
-const SAFE_CASH := 2500
+const RESET_TIME := 600.0
+const PETTY_CASH := 500
+const LAPTOP_VALUE := 1500
+const BONDS_VALUE := 20_000
+const SAFE_CASH := 60_000
 const SAFE_TIME := 10.0
 
 const COLOR_FLOOR := Color(0.5, 0.5, 0.52)
@@ -212,14 +212,14 @@ func _build_loot() -> void:
 	var inner := Vector2(_size.x / 2 - WALL, _size.z / 2 - WALL)
 	var far := -_door_sign
 	_add_valuable("PettyCash", "take the petty cash", Vector3(-inner.x + 1.2, 0, _door_sign * (inner.y - 3.0)),
-		COLOR_CASH, 1.5, func() -> void: Wallet.add_cash(PETTY_CASH), false)
+		COLOR_CASH, 1.5, PETTY_CASH, false)
 	for i in 2:
 		_add_valuable("Laptop%d" % i, "take the laptop", Vector3(1.5, STOREY, -8.5 + i * 17.0),
-			COLOR_LAPTOP, 1.5, func() -> void: Wallet.add_loot(LAPTOP_VALUE), true)
+			COLOR_LAPTOP, 1.5, LAPTOP_VALUE, true)
 	_add_valuable("Bonds", "take the bearer bonds", Vector3(inner.x - 1.2, STOREY * 2, far * (inner.y - 6.0)),
-		COLOR_BONDS, 1.5, func() -> void: Wallet.add_loot(BONDS_VALUE), true)
+		COLOR_BONDS, 1.5, BONDS_VALUE, true)
 	var safe := _add_valuable("Safe", "crack the safe", Vector3(inner.x - 1.0, STOREY * 2, _door_sign * (inner.y - 1.0)),
-		COLOR_SAFE, SAFE_TIME, func() -> void: Wallet.add_cash(SAFE_CASH), false)
+		COLOR_SAFE, SAFE_TIME, SAFE_CASH, false)
 	safe.tool_tag = &"lock"
 	# Somebody on the first floor has the code written down by their laptop.
 	var note := SafeCode.create()
@@ -230,16 +230,20 @@ func _build_loot() -> void:
 
 ## Something worth taking on a desk. `at` is the desk's place on its floor.
 func _add_valuable(
-	item_name: String, prompt: String, at: Vector3, color: Color, hold: float, on_taken: Callable,
+	item_name: String, prompt: String, at: Vector3, color: Color, hold: float, worth: int,
 	takes_bag_space: bool
 ) -> Interactable:
 	Greybox.box(self, item_name + "Desk", at + Vector3(0, 0.4, 0), Vector3(1.0, 0.8, 1.0), COLOR_DESK)
 	var item := Greybox.box(self, item_name, at + Vector3(0, 0.98, 0), Vector3(0.45, 0.35, 0.45), color, false)
 	var take := Interactable.create(prompt, hold, &"", true, 1.0)
+	take.dynamic_prompt = func(_player: Player) -> String: return "%s ($%s)" % [take.prompt, UiTheme.grouped(worth)]
 	if takes_bag_space:
 		take.usable_when = func(_player: Player) -> bool: return Wallet.has_room()
 	take.completed.connect(func(_player: Player) -> void:
-		on_taken.call()
+		if takes_bag_space:
+			Wallet.add_loot(worth)
+		else:
+			Wallet.add_cash(worth)
 		item.visible = false)
 	take.add_to_group(&"valuables")
 	item.add_child(take)

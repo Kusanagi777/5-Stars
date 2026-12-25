@@ -25,8 +25,8 @@ const DRAG_SPEED := 0.7
 const BREAK_TIME := 7.0
 ## The money: how many boxes, and what is in each.
 const BOXES := 3
-const BOX_LEAST := 450
-const BOX_MOST := 850
+const BOX_LEAST := 4000
+const BOX_MOST := 8000
 ## How long before the bank has put in another one.
 const REPLACED_AFTER := 240.0
 const ALARM_TIME := 20.0
@@ -251,7 +251,7 @@ func _break_open() -> void:
 		box.rotation.y = randf() * TAU
 		Greybox.box(box, "Box", Vector3(0, 0.13, 0), Vector3(0.5, 0.26, 0.32), COLOR_BOX, false)
 		Greybox.box(box, "Handle", Vector3(0, 0.29, 0), Vector3(0.2, 0.05, 0.05), Color(0.7, 0.7, 0.7), false)
-		var money := randi_range(BOX_LEAST / 10, BOX_MOST / 10) * 10
+		var money := randi_range(BOX_LEAST / 100, BOX_MOST / 100) * 100
 		var take := Interactable.create("take the cash box", 0.5, &"atm_robbery", true, 1.2)
 		take.crime_id = _crime_id
 		take.position.y = 0.3

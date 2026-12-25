@@ -37,7 +37,7 @@ static func create() -> Atm:
 	atm.deposit = Interactable.create("bank your cash", DEPOSIT_TIME, &"", false, 1.0)
 	atm.deposit.position = Vector3(0, 1.0, SIZE.z + 0.2)
 	atm.deposit.usable_when = func(_player: Player) -> bool: return Wallet.cash > 0
-	atm.deposit.dynamic_prompt = func(_player: Player) -> String: return "bank your $%d" % Wallet.cash
+	atm.deposit.dynamic_prompt = func(_player: Player) -> String: return "bank your $%s" % UiTheme.grouped(Wallet.cash)
 	atm.deposit.completed.connect(func(_player: Player) -> void:
 		Wallet.deposit()
 		Sfx.play(&"cash", -4.0))

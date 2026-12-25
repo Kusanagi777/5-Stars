@@ -109,7 +109,8 @@ A city block dressed in free low-poly models, with animated characters and sound
   report stops that report. Attacks on officers are always reported.
 - **Kidnapping.** Hold interact behind someone who has not seen you to knock
   them out, or use the tranquilliser pistol from the dealer. Pick them up and
-  carry them to the dealer's hatch for $1500. Carrying is slow, and anyone who
+  carry them to the dealer's hatch: the richer the district they
+  are from, the more they fetch. Carrying is slow, and anyone who
   sees it reports a kidnapping. A captive left lying wakes after 90 seconds
   and reports the attack.
 - **Burglary.** The two houses on the west side of the block have locked
@@ -119,7 +120,7 @@ A city block dressed in free low-poly models, with animated characters and sound
   if they see you. The house with the red box by its door is alarmed: once
   the door opens you have 20 seconds to switch off the panel just inside, or
   the police are called. Houses lock up and restock about two minutes after
-  you leave.
+  you leave, or five if they are alarmed.
 - **Carrying limit.** You can carry three pieces of loot, or six with the
   dealer's duffel bag.
 - **Car theft and driving.** Four cars are parked on the ring road. To get
@@ -130,8 +131,8 @@ A city block dressed in free low-poly models, with animated characters and sound
   wiring kit. Being seen at any of it is vehicle theft, reported once per
   car. Drive with W and S and steer with A and D, or with the triggers and the left stick,
   and press interact when stopped to get out. Stop on the purple CAR DROP
-  bay outside the warehouse and press interact to sell the car for $900, or
-  $630 with a smashed window. Hitting people at speed hurts or kills them.
+  bay outside the warehouse and press interact to sell the car for $2,000, or
+  $1,400 with a smashed window. Hitting people at speed hurts or kills them.
   Sold cars are replaced after about two minutes.
 - **Police cars.** From two stars a police car drives round the ring road
   to where you were last seen, and more come at four and five stars. If you
@@ -176,22 +177,44 @@ You start as a nobody in the Slums and climb to run the city from the top of a
 tower in the City Centre. It is purely about money: buy the home in the next
 district and you are the next rank. How you make the money is up to you.
 
-| Rank | Home | Price | What the district you leave pays |
-| --- | --- | --- | --- |
-| Nobody | Shack, the Slums | Yours from the start | |
-| Hustler | Lock-up, Industrial Estate | $25,000 | $2,500 a minute |
-| Operator | Garden flat, Maple Row | $250,000 | $12,500 a minute more |
-| Underboss | Hideout, City Centre | $2,000,000 | $40,000 a minute more |
-| Kingpin | Qiu's penthouse, City Centre | $10,000,000 | $100,000 a minute more |
+| Rank | Home | Price |
+| --- | --- | --- |
+| Nobody | Shack, the Slums | Yours from the start |
+| Hustler | Lock-up, Industrial Estate | $25,000 |
+| Operator | Garden flat, Maple Row | $250,000 |
+| Underboss | Hideout, City Centre | $2,000,000 |
+| Kingpin | Qiu's penthouse, City Centre | $10,000,000 |
+
+Nothing pays but crime. The harder the job and the richer the target, the more
+it is worth, and what you are about to take shows its value:
+
+| Job | Pays |
+| --- | --- |
+| Mugging | $40 to $120, now and then a watch |
+| Corner store till, by force or at gunpoint | $200 or $350 |
+| Corner store display case, past the cameras and a guard | $2,000 |
+| Plain car | $2,000 |
+| Quiet house, all of it | $1,100 in the Slums, $4,400 in Maple Row or the City Centre |
+| Alarmed house, all of it | $13,200 |
+| Captive | $2,500 from the Slums, $5,000 the Industrial Estate, $7,500 the real city, $10,000 Maple Row or the City Centre |
+| Deal gone wrong | $6,000 to $14,000 marked, and $3,000 of goods |
+| Cash machine torn out | $12,000 to $24,000 marked |
+| Expensive car, once the tracker is out | $25,000 |
+| Gang hideout, low, medium or high security | about $2,400, $15,000 or $61,000, and up to double if left to refill |
+| Meridian Trust, all three floors | $83,500 |
+| Armoured truck, four bags | $300,000 marked |
+| Bank vault | $60,000, $200,000 or $600,000 marked, by how rich the bank is |
+
+Marked money is worth 65% at a fence. Rooms in the real city scale the same way
+with how well off whoever lives or works there is (`WEALTH_VALUE` in
+`scripts/world/interiors.gd`).
 
 - **What is next** shows on the right of the screen when your money changes or
   you stand still, and always on the phone, where Show me where puts a tracked
   marker on it. Money in the bank counts.
 - **Homes** you own are all safe. You wake up at, and start each session from,
   the best one.
-- **Your cut.** Every district you have left behind pays you by the minute while
-  you play. Collect it at any home; it stops growing after 15 minutes.
-- **Your turf.** Crimes reported in those districts bring 25% less heat.
+- **Your turf.** Crimes reported in districts you have left behind bring 25% less heat.
 - **The dealer** keeps better gear and higher upgrade levels for higher ranks.
   What you already own stays yours.
 - **Qiu** sells his penthouse at the lift on the south side of his tower, to
@@ -200,8 +223,9 @@ district and you are the next rank. How you make the money is up to you.
   and a car drop.
 - A save from before this starts as a nobody and keeps its money and gear.
 
-Prices and pay are first guesses to tune, at the top of
-`scripts/core/career.gd`. Homes are in `scripts/world/home.gd` and the tower in
+Prices and pay are first guesses to tune. Prices are at the top of
+`scripts/core/career.gd`, and what a job pays is at the top of its own script.
+Homes are in `scripts/world/home.gd` and the tower in
 `scripts/world/penthouse.gd`.
 
 ## Districts
@@ -274,9 +298,9 @@ Six more ideas borrowed from GTA 6. Every price, time and distance here is a fir
 Every price, time and distance here is a first guess to tune.
 
 - **Police helicopter.** One comes at four stars and holds a searchlight on you, telling the officers below where you are. A roof, a tunnel or a bridge over your head hides you. Two seconds later it starts sweeping its light round where you were last seen, and it only finds you again if the light falls on you and you still fit the description. Ten pistol shots bring it down; another comes 75 seconds later (`scripts/police/police_helicopter.gd`).
-- **Armoured trucks.** One does its rounds on the real city's streets every few minutes, marked $ on the map. Pointing a gun at it only makes it speed up. Shoot it or ram it until it stops, then force the doors at the back (8 seconds) for four $2,000 bags. Two guards get out, and it is three stars at once (`scripts/vehicles/armoured_truck.gd`).
+- **Armoured trucks.** One does its rounds on the real city's streets every few minutes, marked $ on the map. Pointing a gun at it only makes it speed up. Shoot it or ram it until it stops, then force the doors at the back (8 seconds) for four $75,000 bags. Two guards get out, and it is three stars at once (`scripts/vehicles/armoured_truck.gd`).
 - **Marked money.** What comes out of armoured trucks and banks cannot be spent or banked. A fence swaps it for 65% of its face value. All of it is lost if you are caught.
-- **Expensive cars.** Some cars in traffic and at the kerb are low, glossy and faster, and sell for $3,200. Each hides a tracker. A plain one calls the police when you have stopped for six seconds; a live one when you have driven slowly for six. Nobody buys the car until a respray takes the tracker out.
+- **Expensive cars.** Some cars in traffic and at the kerb are low, glossy and faster, and sell for $25,000. Each hides a tracker. A plain one calls the police when you have stopped for six seconds; a live one when you have driven slowly for six. Nobody buys the car until a respray takes the tracker out.
 - **Street events.** Every minute or two something happens near you, marked ! on the map. A bag is snatched: stop the thief, then sell the bag or give it back for $250 and less heat. A deal has gone wrong: marked money on the ground, an armed survivor beside it, and a patrol on its way. Or someone has left their car running (`scripts/world/street_events.gd`).
 - **Safe codes.** Pawn shops, back offices and the Meridian Trust office have the code to the safe on a scrap of paper somewhere inside. A shopkeeper emptying the till at gunpoint gives it up too. With the code a safe opens in about a second.
 
@@ -376,7 +400,7 @@ No new features: what is there, made to look and play better.
 
 ## Interiors and verticality
 
-- **The office.** Meridian Trust, north-east of the hideout, is three floors high (`scripts/world/office.gd`). The front door is locked like a house door. Stairs zigzag up inside: petty cash at reception ($200), two laptops on the first floor ($350 each), and bearer bonds ($900) and a safe ($2,500, ten seconds to crack, quicker with lock picks) at the top. A guard walks the ground floor and one member of staff works on each floor above. Being seen anywhere inside is a burglary.
+- **The office.** Meridian Trust, north-east of the hideout, is three floors high (`scripts/world/office.gd`). The front door is locked like a house door. Stairs zigzag up inside: petty cash at reception ($500), two laptops on the first floor ($1,500 each), and bearer bonds ($20,000) and a safe ($60,000, ten seconds to crack, quicker with lock picks) at the top. A guard walks the ground floor and one member of staff works on each floor above. Being seen anywhere inside is a burglary. It restocks after ten minutes.
 - **Ladders.** Push towards a ladder to climb, pull away to come down, jump to let go (`scripts/world/ladder.gd`). Police and bystanders cannot climb. The office has one in the alley up to its roof, where a hatch with a second ladder drops onto the top floor, past the guard. Other roofs with ladders: the garage in the City Centre, the shops in the other downtown blocks, the garages in Maple Row, the squat in the Slums and the works in the Industrial Estate.
 - **Falling.** Landing faster than 13 m/s, a drop of about nine metres, costs health; a twenty metre drop costs about half.
 - **Billboards.** Four stand on tall posts beside the roads, each with a ladder to a catwalk that overlooks the street. Smaller ones sit on some of the roofs.

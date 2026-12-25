@@ -93,7 +93,7 @@ func _run() -> void:
 	_check(car.driver_prompt().begins_with("sell"), "on the car drop, the car can be sold")
 	await _tap_interact()
 	await _physics_frames(3)
-	_check(wallet.cash == 630 and not is_instance_valid(car), "a car with a smashed window sells for $630 (cash %d)" % wallet.cash)
+	_check(wallet.cash == 1400 and not is_instance_valid(car), "a car with a smashed window sells for $1,400 (cash %d)" % wallet.cash)
 	_check(_player.vehicle == null, "selling puts the player back on foot")
 
 	# --- The owner's key. ---

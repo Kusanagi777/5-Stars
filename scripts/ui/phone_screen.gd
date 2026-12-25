@@ -89,13 +89,10 @@ func _fill(player: Player) -> void:
 		var home := Career.next_home()
 		_note("Next: the %s in %s, for $%s." % [
 			home["name"].to_lower(), Career.RANKS[Career.rank + 1]["district"], UiTheme.grouped(home["price"])])
-	if Career.cut_rate > 0:
-		_note("Your districts pay you $%s a minute." % UiTheme.grouped(Career.cut_rate))
+		_note("Worth robbing now: %s." % Career.RANKS[Career.rank]["jobs"])
 	var next := Career.next_place()
 	if next.is_finite():
 		_row("Show me where", 0, "", CityMap.track_point.bind(next))
-	if Career.cut >= 1.0:
-		_note("Your cut is waiting at home: $%s." % UiTheme.grouped(int(Career.cut)))
 	_heading("Your car")
 	var refusal := _delivery.refusal(player)
 	_row("Bring it to me", CarDelivery.PRICE, refusal, func() -> void:

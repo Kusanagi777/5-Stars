@@ -77,7 +77,7 @@ func _refresh() -> void:
 	_title.text = "%s  -  %s" % [rank["name"], rank["district"]]
 	_have.visible = not Career.is_kingpin
 	if Career.is_kingpin:
-		_next.text = "Your districts pay you $%s a minute" % UiTheme.grouped(Career.cut_rate)
+		_next.text = "The whole city is yours"
 		return
 	var home := Career.next_home()
 	_next.text = "Next: %s in %s   $%s" % [

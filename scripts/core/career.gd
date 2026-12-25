@@ -4,25 +4,25 @@ extends Node
 ## part of town, and whoever can pay for the next one has it. The last is
 ## the penthouse of the man who runs the city now. Saved with the game.
 
-## The rank or the cut changed.
+## The rank changed.
 signal changed
 ## The player has gone up in the world.
 signal ranked_up(rank: int)
 
-## The ranks in order. `cut` is the dollars a minute the district pays once
-## the player has left it for the next rank. It has to grow with the
-## prices, because what a job pays does not. First guesses, to tune in play.
+## The ranks in order. `jobs` is what is worth robbing at that rank: nothing
+## pays but crime, and each home costs roughly ten to thirty jobs of the
+## kind named before it. First guesses, to tune in play.
 const RANKS: Array[Dictionary] = [
-	{"name": "Nobody", "district": "The Slums", "cut": 2500,
+	{"name": "Nobody", "district": "The Slums", "jobs": "tills, quiet houses, plain cars and captives",
 		"line": "A mattress, a hot plate and a pistol."},
-	{"name": "Hustler", "district": "Industrial Estate", "cut": 12500,
-		"line": "The Slums pay you now."},
-	{"name": "Operator", "district": "Maple Row", "cut": 40000,
-		"line": "Nice houses, nice alarms, and money coming in."},
-	{"name": "Underboss", "district": "City Centre", "cut": 100000,
+	{"name": "Hustler", "district": "Industrial Estate", "jobs": "alarmed houses, expensive cars, cash machines and gangs",
+		"line": "Out of the Slums. Rob people who have something."},
+	{"name": "Operator", "district": "Maple Row", "jobs": "Meridian Trust, high security gangs and small banks",
+		"line": "Small jobs will not buy what comes next."},
+	{"name": "Underboss", "district": "City Centre", "jobs": "armoured trucks and the vaults of the richest banks",
 		"line": "One man is left above you, and he has named his price."},
-	{"name": "Kingpin", "district": "City Centre", "cut": 0,
-		"line": "The city pays you now."},
+	{"name": "Kingpin", "district": "City Centre", "jobs": "",
+		"line": "The city is yours."},
 ]
 const KINGPIN := 4
 ## The home that comes with each rank: its price, where its owner stands on
@@ -41,41 +41,13 @@ const SOLD_FROM: Dictionary[StringName, int] = {
 	&"winch": 2, &"scanner": 2, &"shotgun": 2,
 	&"rifle": 3,
 }
-## The cut stops growing after this many minutes without being collected.
-const CUT_MINUTES := 15.0
 ## How much heat a crime brings in a district the player has made theirs.
 const TURF_HEAT := 0.75
-## Seconds between telling everyone how the waiting cut has grown.
-const CUT_NEWS := 5.0
 
 var rank := 0
-## The cut of the player's districts that is waiting at home.
-var cut := 0.0
 var is_kingpin: bool:
 	get:
 		return rank == KINGPIN
-## Dollars a minute from the districts the player has made theirs.
-var cut_rate: int:
-	get:
-		var total := 0
-		for index in rank:
-			total += RANKS[index]["cut"]
-		return total
-
-var _news_wait := 0.0
-
-
-func _process(delta: float) -> void:
-	if rank == 0:
-		return
-	var full := cut_rate * CUT_MINUTES
-	if cut >= full:
-		return
-	cut = minf(cut + cut_rate / 60.0 * delta, full)
-	_news_wait -= delta
-	if _news_wait <= 0.0 or cut >= full:
-		_news_wait = CUT_NEWS
-		changed.emit()
 
 
 ## The home that makes the player the next rank, or empty at the top.
@@ -102,16 +74,6 @@ func home_spot() -> Vector3:
 	return HOMES[rank]["spot"]
 
 
-## Hands over the cut that is waiting. Returns what it came to.
-func collect() -> int:
-	var paid := int(cut)
-	cut = 0.0
-	if paid > 0:
-		Wallet.add_cash(paid)
-	changed.emit()
-	return paid
-
-
 ## Scales heat in a district by whose it is.
 func turf_heat(district: String) -> float:
 	for index in rank:
@@ -134,18 +96,16 @@ func next_place() -> Vector2:
 
 
 func to_save() -> Dictionary:
-	return {"rank": rank, "cut": cut}
+	return {"rank": rank}
 
 
 ## Saves from before there were ranks start at the bottom, with everything
 ## the player already had.
 func from_save(data: Dictionary) -> void:
 	rank = clampi(int(data.get("rank", 0)), 0, KINGPIN)
-	cut = maxf(float(data.get("cut", 0.0)), 0.0)
 	changed.emit()
 
 
 func reset() -> void:
 	rank = 0
-	cut = 0.0
 	changed.emit()

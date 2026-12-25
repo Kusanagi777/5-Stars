@@ -57,17 +57,17 @@ func _run() -> void:
 	await _physics_frames(5)
 	_check(_player.focused != null and _player.focused.prompt == "take the jewellery", "jewellery can be taken")
 	await _hold_interact(100)
-	_check(wallet.loot_value == 500 and wallet.loot_count == 1, "the jewellery is $500 of loot")
+	_check(wallet.loot_value == 2000 and wallet.loot_count == 1, "the jewellery is $2,000 of loot")
 	_check(_player.focused == null, "it can only be taken once")
 	_player.global_position = house.global_position + Vector3(5.4, 0.1, 3.8)
 	await _physics_frames(5)
 	await _hold_interact(100)
-	_check(wallet.loot_value == 850 and wallet.loot_count == 2, "the laptop is $350 of loot")
+	_check(wallet.loot_value == 3400 and wallet.loot_count == 2, "the laptop is $1,400 of loot")
 	var cash_before: int = wallet.cash
 	_player.global_position = house.global_position + Vector3(-5.4, 0.1, -3.6)
 	await _physics_frames(5)
 	await _hold_interact(100)
-	_check(wallet.cash == cash_before + 250 and wallet.loot_count == 2, "the cash stash goes straight to cash")
+	_check(wallet.cash == cash_before + 1000 and wallet.loot_count == 2, "the cash stash goes straight to cash")
 
 	# --- The carrying limit. ---
 	wallet.add_loot(100)

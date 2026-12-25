@@ -20,6 +20,8 @@ var crime_id := 0
 ## What being seen carrying it is reported as.
 var carry_crime := &"murder"
 var carry_crime_id := 0
+## What a dealer pays for them alive.
+var ransom := 0
 ## True for someone knocked out rather than killed.
 var alive := false
 ## Set once somebody has found the body, so it is only reported once.
