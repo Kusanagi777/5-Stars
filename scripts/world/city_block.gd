@@ -192,6 +192,8 @@ const ROADSIDE_BILLBOARDS: Array[Dictionary] = [
 	{"at": Vector2(55.6, 93), "side": "west"},
 ]
 const ROADSIDE_BILLBOARD_HEIGHT := 6.0
+## The middle of the gang's yard in the slums.
+const GANG_YARD := Vector2(72.0, 88.5)
 const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south": "north"}
 
 
@@ -217,6 +219,7 @@ func _ready() -> void:
 	for store: Store in get_tree().get_nodes_in_group(&"store"):
 		store.hire_guard()
 	_spawn_cars()
+	_build_gang_yard()
 	# After the bake, so police paths stay a quick bake of the centre only.
 	var terrain := Terrain.new()
 	terrain.name = "Terrain"
@@ -606,6 +609,33 @@ func _build_spray_bay() -> void:
 	label.rotation.y = PI / 2
 	label.double_sided = true
 	add_child(label)
+
+
+## A gang's yard between the tenements in the slums: an awning, crates to
+## get behind, and the stash on a bench along the wall.
+func _build_gang_yard() -> void:
+	var yard := GangHideout.new()
+	yard.name = "GangYard"
+	yard.key = "slum_yard"
+	yard.security = 1
+	yard.radius = 8.0
+	yard.position = Vector3(GANG_YARD.x, KERB_HEIGHT, GANG_YARD.y)
+	var bench := Vector3(0, 0, 3.7)
+	for index in GangHideout.STASH.size():
+		yard.stash_spots.append(yard.position + bench + Vector3(-1.8 + index * 1.2, 0.75, 0))
+	for beat: Array in [[Vector3(-1.5, 0, 2), Vector3(2, 0, 1.5)], [Vector3(0, 0, -5), Vector3(0, 0, -11)], [Vector3(-9, 0, 0.5), Vector3(7, 0, 0.5)]]:
+		var walk := PackedVector3Array()
+		for spot: Vector3 in beat:
+			walk.append(yard.position + spot)
+		yard.beats.append(walk)
+	add_child(yard)
+	Greybox.box(yard, "Bench", bench + Vector3(0, 0.37, 0), Vector3(5.0, 0.75, 0.8), Color(0.3, 0.22, 0.16))
+	Greybox.box(yard, "Awning", bench + Vector3(0, 2.75, -0.7), Vector3(6.0, 0.08, 2.6), Color(0.55, 0.1, 0.1), false).rotation.x = 0.12
+	for side: float in [-1.0, 1.0]:
+		Greybox.box(yard, "Post", bench + Vector3(side * 2.9, 1.3, -1.8), Vector3(0.1, 2.6, 0.1), Color(0.25, 0.25, 0.27), false)
+		Greybox.box(yard, "Lantern", bench + Vector3(side * 2.2, 2.3, -1.7), Vector3(0.3, 0.4, 0.3), Color(0.95, 0.25, 0.15), false)
+	for crate: Vector3 in [Vector3(-2.3, 0, -2.2), Vector3(2.2, 0, -3.4), Vector3(-6.5, 0, 1.8), Vector3(5.6, 0, 2.6)]:
+		Greybox.box(yard, "Crate", crate + Vector3(0, 0.55, 0), Vector3(1.1, 1.1, 1.1), Color(0.42, 0.33, 0.2))
 
 
 ## A painted bay where the dealer takes stolen cars.

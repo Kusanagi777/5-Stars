@@ -30,6 +30,8 @@ const CAR_DROP_SIZE := Vector3(9.0, 4.0, 10.0)
 const CAPTIVE_PAYOUT := 1500
 ## What is in an ordinary shop's till for a robber with a gun.
 const HOLD_UP_CASH := 160
+## One mahjong parlour in this many belongs to a gang.
+const DEN_EVERY := 3
 
 enum { FLAT, CORNER_SHOP, NOODLE_SHOP, TEAHOUSE, MAHJONG_PARLOUR, PAWN_SHOP, PHARMACY, NET_CAFE, WORKSHOP, OFFICE,
 	TOWER_LOBBY, WAREHOUSE, CLINIC, BANK }
@@ -293,6 +295,7 @@ func _furnish(front: Dictionary) -> Node3D:
 		PHARMACY: _shop(plan, [WHITE, Color(0.6, 0.85, 0.8), Color(0.9, 0.9, 0.95)], "empty the till", 160)
 		NOODLE_SHOP: _eatery(plan, "plastic", 4, "empty the cash drawer", 90)
 		TEAHOUSE: _eatery(plan, "chair_A_wood", 3, "empty the cash box", 110)
+		MAHJONG_PARLOUR when _is_den(front): _den(plan)
 		MAHJONG_PARLOUR: _mahjong(plan)
 		PAWN_SHOP: _pawn_shop(plan)
 		NET_CAFE: _net_cafe(plan)
@@ -491,6 +494,38 @@ func _mahjong(plan: Dictionary) -> void:
 		_person(plan, "Onlooker", [Vector3(0, 0, 1.9)], 5.0, STAFF_COLORS[plan.occupant], true)
 		if depth > 6.0:
 			_person(plan, "Onlooker", [Vector3(0.1, 0, 4.3), Vector3(-0.1, 0, 3.2)], 12.0, _pick(plan, PLAIN_CLOTHES), true)
+
+
+## One parlour in three is a front, with a gang and its takings inside.
+static func _is_den(front: Dictionary) -> bool:
+	return absi(hash(front.id)) % DEN_EVERY == 0
+
+
+## A few tables for show, and the stash along the back wall.
+func _den(plan: Dictionary) -> void:
+	var half: float = plan.half
+	var depth: float = plan.depth
+	var room: Node3D = plan.room
+	_table(plan, Vector3(half - 1.2, 0, 2.0), 4, "chair_B_wood", GREEN_FELT)
+	_crates(plan, Vector3(-half + 0.6, 0, 1.2), 2)
+	var den := GangHideout.new()
+	den.key = str(plan.id)
+	den.security = clampi(int(plan.wealth), 0, 2)
+	den.radius = depth / 2 + 0.3
+	den.worth = plan.worth * 0.5 + 0.5
+	var width := minf(half - 0.5, 2.0)
+	for index in GangHideout.STASH.size():
+		var x := lerpf(-width, width, index / 3.0)
+		_box(plan, "StashTable", Vector3(x, 0.35, depth - 0.5), Vector3(0.75, 0.7, 0.6), DARK_WOOD)
+		den.stash_spots.append(room.to_global(Vector3(x, 0.7, depth - 0.5)))
+	for beat: Array in [[Vector3(0, 0, depth - 1.7), Vector3(0, 0, depth * 0.45)], [Vector3(-half + 0.8, 0, depth * 0.5), Vector3(-half + 0.8, 0, depth - 1.7)],
+			[Vector3(half - 0.8, 0, depth - 1.6), Vector3(half - 0.8, 0, depth * 0.55)],
+			[Vector3(0, 0, 1.4), Vector3(0, 0, 2.9)], [Vector3(0.6, 0, depth * 0.6), Vector3(-0.8, 0, depth * 0.6)]]:
+		var walk := PackedVector3Array()
+		for spot: Vector3 in beat:
+			walk.append(room.to_global(spot))
+		den.beats.append(walk)
+	_prop(plan, den, Vector3(0, 0, depth / 2))
 
 
 func _pawn_shop(plan: Dictionary) -> void:

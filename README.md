@@ -34,6 +34,9 @@ response climbs through five stars.
 | Drive: handbrake | Space | A |
 | Drive: aim a side arm | Right click | Left bumper |
 | Drive: fire | Left click | Right bumper |
+| Drive: shove the door open (no side arm drawn) | Left click | Right bumper |
+| Drive: auto-drive to your marker, on or off | T | Click the left stick |
+| Drive: get out, or jump out at speed | E | X |
 | Free the mouse | Esc (click to capture it again) | |
 
 On-screen prompts follow whichever device you touched last. In the shop, the
@@ -272,6 +275,43 @@ Every price, time and distance here is a first guess to tune.
   wall with its alarm ringing. Knocks and a long drag break it open, or stop
   and break it by hand. Three boxes of marked money spill out. Another
   machine is put in after four minutes.
+
+## Gangs, a partner and your reputation
+
+The fifth round of ideas from GTA 6. The prices, times and distances are first
+guesses to tune.
+
+- **Gang hideouts.** There is one in a yard in the Slums (G on the map), and
+  about one mahjong parlour in three in the real city is another. Security is
+  low, medium or high, with two, three or five armed guards, and you are told
+  roughly what is inside as you come near. Stay and they warn you, then shoot
+  after five seconds; walk in with a gun out and they do not wait. Guards can
+  be taken down quietly from behind. Robbing a gang adds no heat, but gunfire
+  brings a patrol, which fights the gang as well. A cleaned-out place fills up
+  again after eight minutes, with more in it each time, up to double
+  (`scripts/gang/gang_hideout.gd`).
+- **A partner.** Call them from the phone for $200. They follow you, ride with
+  you, carry three more pieces of loot, hold a witness at gunpoint before the
+  call is made, and shoot back once the police do. For $250 they draw the
+  police away while you leave. You cannot hurt them; if the police bring them
+  down they lie low for three minutes (`scripts/gang/partner.gd`).
+- **Auto-drive.** Track a marker, then press T (click the left stick) and the
+  car follows the route, waiting for people and traffic. The accelerator
+  hurries it, the brake slows it, and steering takes over. It refuses at two
+  stars or more. Where the real streets are too tight it nudges through what
+  blocks it, and after 30 seconds without progress it hands the wheel back
+  (`scripts/vehicles/auto_drive.gd`).
+- **Criminal profile.** How you work makes your name: Professional,
+  Aggressive, Violent or Psycho, shown on the phone and saved. Clean jobs make
+  you a professional: the fence pays 10% more, and witnesses are slower to
+  call and cheaper to pay off. Killing makes you feared: tills empty faster,
+  but witnesses call sooner and cost more, and at worst people run at the
+  sight of your face, the fence pays 10% less and police shoot sooner. It
+  drifts back to the middle while you lie low (`scripts/core/profile.gd`).
+- **Car tricks.** Jump out at speed and take the bruises. Hold the accelerator
+  as you do and the car runs on without you, and police who had lost you go
+  after it. With no side arm drawn, fire shoves the door into whoever is
+  beside you.
 
 ## Interiors and verticality
 

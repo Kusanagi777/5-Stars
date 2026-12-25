@@ -210,6 +210,7 @@ func _drop_bag(at: Vector3, victim: Civilian) -> void:
 			Wallet.give_up(BAG_VALUE)
 			Wallet.add_cash(BAG_REWARD)
 			Heat.shake_description(GOOD_DEED_HEAT)
+			Profile.good_deed()
 			victim.is_calling_out = false
 			_tell("\"Thank you!\" They give you $%d" % BAG_REWARD)
 			_left = minf(_left, 15.0))
@@ -259,15 +260,7 @@ func _send_patrol() -> void:
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	if dispatch == null or not place.is_finite():
 		return
-	var from := Kerb.spots(place, 40.0, 75.0)
-	if from.is_empty():
-		return
-	for index in 2:
-		var spot: Dictionary = from[randi() % from.size()]
-		var officer := dispatch.make_officer(Vector3.ZERO)
-		officer.waypoints = PackedVector3Array([place + Vector3(3, 0, 0), place + Vector3(-3, 0, 2)])
-		_add(officer, spot.at + Vector3.UP * 0.4)
-		officer.hear_noise(place, INF)
+	_parts.append_array(dispatch.send_patrol(place, 2))
 
 
 # --- A car left running.

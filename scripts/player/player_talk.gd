@@ -11,7 +11,8 @@ const TALK_RANGE := 6.0
 const TALK_AIM := 0.9
 const MUG_TIME := 1.6
 const PAY_TIME := 0.8
-## What a witness wants for forgetting it all.
+## What a witness wants for forgetting it all, from someone with no
+## particular name for themselves.
 const HUSH_MONEY := 150
 
 ## Who the player is dealing with, or null.
@@ -63,7 +64,7 @@ func update(delta: float) -> bool:
 		if _player.is_aiming:
 			(target as Civilian).hand_over_valuables(crime_id)
 		elif _is_witness(target):
-			if Wallet.spend(HUSH_MONEY):
+			if Wallet.spend(Profile.hush_money(HUSH_MONEY)):
 				(target as Civilian).take_hush_money()
 				Sfx.play(&"cash", -6.0)
 		else:
@@ -80,9 +81,10 @@ func prompt(on_controller: bool) -> String:
 	if _player.is_aiming:
 		return "Hold %s to take their money" % use
 	if _is_witness(target):
-		if Wallet.funds < HUSH_MONEY:
-			return "They want $%d to forget what they saw" % HUSH_MONEY
-		return "Hold %s to pay them $%d to forget what they saw" % [use, HUSH_MONEY]
+		var price := Profile.hush_money(HUSH_MONEY)
+		if Wallet.funds < price:
+			return "They want $%d to forget what they saw" % price
+		return "Hold %s to pay them $%d to forget what they saw" % [use, price]
 	return "%s to greet     %s to taunt" % [use, taunt]
 
 

@@ -97,11 +97,15 @@ var visibility_multiplier: float:
 		if mask_on and not ITEMS[costume].get("covers_face", false):
 			multiplier *= MASK_NOTICE
 		return multiplier
+## How much more loot fits with a partner along to carry some.
+const PARTNER_CARRIES := 3
 var loot_capacity: int:
 	get:
 		var capacity := BASE_LOOT_CAPACITY
 		for id in owned:
 			capacity = maxi(capacity, ITEMS[id].get("loot_capacity", 0))
+		if is_inside_tree() and get_tree().get_first_node_in_group(&"partners") != null:
+			capacity += PARTNER_CARRIES
 		return capacity + int(Upgrades.bonus(&"strong_back"))
 
 # Costumes the police already have a description of. Cleared with the heat.

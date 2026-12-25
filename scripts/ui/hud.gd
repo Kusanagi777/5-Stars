@@ -27,8 +27,8 @@ var _warning_left := 0.0
 @onready var _controls: Label = $Controls
 
 const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   P phone   H bandana   Click attack   Right-click aim   R reload   V focus   1-4 draw weapon   Q holster   F cover (hold to surrender)   Hold X weapon wheel   G drop"
-const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Hold Ctrl duck when stopped   H bandana   M map   E get out"
-const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad left/right change weapon, down bandana   View map   X get out"
+const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Hold Ctrl duck when stopped   Click (no gun) shove door   T auto-drive   H bandana   M map   E get out, or jump out at speed"
+const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire or shove door   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad left/right change weapon, down bandana   L3 auto-drive   View map   X get out, or jump out at speed"
 const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   L3+R3 focus   RB cover (hold to surrender)   Hold LB weapon wheel   D-pad left/right change weapon, up phone, down bandana"
 
 ## True once the last thing the player touched was a controller.
@@ -376,7 +376,7 @@ func _update_witnesses() -> void:
 			Civilian.State.ROUTINE:
 				awareness = maxf(awareness, civilian.perception.awareness)
 			Civilian.State.ALARMED:
-				reporting = reporting or civilian.is_reporting
+				reporting = reporting or (civilian.is_reporting and not civilian.is_held_up)
 
 	var upload_left := INF
 	for cctv: Cctv in get_tree().get_nodes_in_group(&"cctv"):
@@ -393,7 +393,7 @@ func _update_witnesses() -> void:
 		awareness = maxf(awareness, officer.perception.awareness)
 		arrest = maxf(arrest, officer.arrest_progress)
 		taser_aimed = taser_aimed or officer.is_aiming_taser
-		shooting = shooting or officer.is_shooting
+		shooting = shooting or (officer.is_shooting and officer.state == Officer.State.CHASE)
 
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
@@ -430,7 +430,7 @@ func _update_witnesses() -> void:
 		else:
 			_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
 		if player.vehicle != null:
-			_weapon.text = "Driving   %d km/h   %s%s%s" % [roundi(absf(player.vehicle.speed) * 3.6), "Burst tyres   " if player.vehicle.tyres_flat else "",
+			_weapon.text = "%s   %d km/h   %s%s%s" % ["Auto" if player.vehicle.auto != null else "Driving", roundi(absf(player.vehicle.speed) * 3.6), "Burst tyres   " if player.vehicle.tyres_flat else "",
 				{&"plain": "Tracker   ", &"live": "Live tracker   "}.get(player.vehicle.tracker, ""), _weapon.text]
 		elif player.carried != null:
 			_weapon.text = "Carrying a %s (%s to drop)" % [

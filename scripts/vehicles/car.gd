@@ -30,6 +30,14 @@ const HANDBRAKE_BRAKING := 8.0
 const GROUND_PROBE_UP := 1.5
 const GROUND_PROBE_DOWN := 2.5
 const GROUND_SNAP := 0.7
+## Ledges: how high the body rides, the highest one the car can mount, and
+## how long it goes on feeling for one after touching it.
+const CLEARANCE := 0.25
+const STEP_MOST := 0.75
+const STEP_TIME := 0.4
+## Fallen this far with nothing at all beneath, it is out of the world.
+const LOST_DROP := 2.0
+const LOST_DEPTH := 400.0
 ## At speed the car only stays down if the ground is within this of the
 ## wheels, so it leaves a sharp crest; `JUMP_SPEED` is where that is reached.
 const CREST_SNAP := 0.04
@@ -91,7 +99,22 @@ const LIVE_TRACKER_SPEED := 8.0
 const TRACKER_EVERY := 12.0
 const LIVE_TRACKER_CHANCE := 0.4
 
+## Getting out at speed: what it costs, and how long a car keeps going by
+## itself if the accelerator was held down.
+const BAIL_DAMAGE := 1.8
+const BAIL_KEEPS := 0.55
+const RUNAWAY_TIME := 7.0
+const RUNAWAY_NOISE := 45.0
+## Shoving the door open on someone: how far out it reaches, and what it
+## does standing still and for each metre a second.
+const DOOR_REACH := 1.5
+const DOOR_DAMAGE := 22.0
+const DOOR_DAMAGE_PER_SPEED := 5.0
+const DOOR_PUSH := 6.0
+const DOOR_TIME := 0.7
+
 const LAYER := 16  # Physics layer 5, "vehicle".
+const SOLID := 1 | 4 | LAYER  # What it runs into: the world, NPCs and other cars.
 const SIZE := Vector3(1.8, 1.1, 4.2)
 ## Pieces of loot a trunk holds.
 const TRUNK_CAPACITY := 10
@@ -158,6 +181,20 @@ var _fall := 0.0
 var _ground_normal := Vector3.UP
 var _bounce := 0.0
 var _bounce_speed := 0.0
+## Driving itself to the tracked marker, or null.
+var auto: AutoDrive
+## Who jumped out and left it going, while it is still moving.
+var launched_by: Player
+var _runaway_left := 0.0
+var _step_left := 0.0
+var _slip_left := 0.0
+## Where it last stood on something.
+var _stood_at := Vector3(0.0, -INF, 0.0)
+var is_slipping: bool:
+	get:
+		return _slip_left > 0.0
+var _door_wait := 0.0
+var _stick_tapped := false
 
 
 static func create(color: Color, id: int) -> Car:
@@ -173,7 +210,7 @@ func _ready() -> void:
 	# them, but people on foot path straight through a parked one: the
 	# navigation mesh knows nothing about cars, so they would get stuck.
 	collision_layer = LAYER
-	collision_mask = 1 | 4 | LAYER  # World, NPCs and other cars.
+	collision_mask = SOLID
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	_crime_id = Heat.new_crime_id()
 
@@ -233,6 +270,8 @@ func _process(_delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_hit_wait = maxf(_hit_wait - delta, 0.0)
+	_door_wait = maxf(_door_wait - delta, 0.0)
+	_update_slipping(delta)
 	var throttle := 0.0
 	var steer := 0.0
 	if driver != null:
@@ -244,14 +283,28 @@ func _physics_process(delta: float) -> void:
 				# Down behind the wheel, the driver cannot reach the pedals.
 				throttle = 0.0
 			is_handbraking = Input.is_action_pressed("handbrake")
+			_update_auto()
+			if auto != null:
+				var hands := auto.controls(self, delta)
+				throttle = hands.x
+				steer = hands.y
+				if auto.is_done:
+					stop_auto("You have arrived" if CityMap.tracked == null and Heat.stars < 2 else "")
+			if Input.is_action_just_pressed("drive_fire") and not driver.combat.can_fire_from_car and not driver.is_ducking:
+				shove_door()
 			if Input.is_action_just_pressed("interact"):
 				_on_interact_pressed()
 				if driver == null:
 					return
 	else:
 		is_handbraking = false
+		auto = null
 		_refresh_door()
-		if speed == 0.0:
+		if _runaway_left > 0.0:
+			_run_away(delta)
+			throttle = 1.0
+		if speed == 0.0 and throttle == 0.0:
+			launched_by = null
 			if not is_grounded:
 				_drive(Vector3.ZERO, delta)
 			_lean(0.0, 0.0, delta)
@@ -310,6 +363,133 @@ func _physics_process(delta: float) -> void:
 		_hit(get_slide_collision(index).get_collider(), absf(speed_before))
 	if absf(speed_before) - absf(speed) > CRASH_SPEED_LOSS:
 		Sfx.play_at(&"crash", global_position)
+		if launched_by != null:
+			# Everyone hears it, and the police come to look at this instead.
+			_runaway_left = 0.0
+			get_tree().call_group(&"witnesses", &"hear_noise", global_position, RUNAWAY_NOISE)
+
+
+## Lets the car through whatever it is caught on for a few seconds. The
+## ground still holds it, and it is solid again only once it is clear.
+func slip_through(seconds: float) -> void:
+	if is_slipping or not is_grounded:
+		return
+	_slip_left = seconds
+	collision_mask = 0
+
+
+func _update_slipping(delta: float) -> void:
+	if _slip_left <= 0.0:
+		return
+	_slip_left -= delta
+	if _slip_left > 0.0:
+		return
+	if not is_grounded:
+		_slip_left = 0.05
+		return
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _collision.shape
+	query.transform = _collision.global_transform.translated(Vector3.UP * 0.3)
+	query.collision_mask = SOLID
+	query.exclude = [get_rid()]
+	if get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+		collision_mask = SOLID
+	else:
+		_slip_left = 0.2
+
+
+## T, or the left stick clicked by itself, hands the wheel over or takes it
+## back. So does steering.
+func _update_auto() -> void:
+	# Both sticks together are Focus, so the left one counts when let go.
+	if Input.is_action_just_pressed("sprint_toggle"):
+		_stick_tapped = true
+	if Input.is_action_pressed("reload"):
+		_stick_tapped = false
+	var tapped := _stick_tapped and Input.is_action_just_released("sprint_toggle")
+	if tapped:
+		_stick_tapped = false
+	if Input.is_action_just_pressed("auto_drive") or tapped:
+		if auto != null:
+			stop_auto("You have the wheel")
+		elif AutoDrive.refusal() != "":
+			get_tree().call_group(&"hud", &"say", AutoDrive.refusal())
+		else:
+			auto = AutoDrive.new()
+			get_tree().call_group(&"hud", &"say", "Driving to your marker. Steer to take over")
+	elif auto != null and auto.is_overridden():
+		stop_auto("You have the wheel")
+
+
+func stop_auto(line: String) -> void:
+	auto = null
+	if line != "":
+		get_tree().call_group(&"hud", &"say", line, 2.5)
+
+
+## Jumps out with the car still moving. With the accelerator held down it
+## is wedged there, and the car goes on without anybody.
+func bail_out() -> void:
+	var who := driver
+	var pace := absf(speed)
+	var moving := velocity * BAIL_KEEPS
+	if Input.is_action_pressed("accelerate") and speed > 0.0:
+		_runaway_left = RUNAWAY_TIME
+	who.leave_vehicle()
+	launched_by = who
+	who.tumble(Vector3(moving.x, 0.0, moving.z), (pace - EXIT_SPEED) * BAIL_DAMAGE)
+
+
+## Going by itself. Police who have lost the player and know the car go
+## after that.
+func _run_away(delta: float) -> void:
+	_runaway_left -= delta
+	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
+	if dispatch != null and Heat.known_car == get_instance_id() and not dispatch.player_spotted:
+		dispatch.last_known_position = global_position
+
+
+## Throws a door open into whoever is beside the car.
+func shove_door() -> void:
+	if _door_wait > 0.0:
+		return
+	_door_wait = DOOR_TIME
+	var victim: Node3D
+	var side := -1.0
+	var nearest := DOOR_REACH
+	for person: Node3D in get_tree().get_nodes_in_group(&"witnesses"):
+		var at := to_local(person.global_position)
+		var out := absf(at.x) - SIZE.x / 2
+		if absf(at.y) < 1.5 and absf(at.z) < SIZE.z * 0.42 and out > -0.3 and out < nearest:
+			victim = person
+			nearest = out
+			side = signf(at.x)
+	_swing_door(side)
+	Sfx.play_at(&"crash" if victim != null else &"click", global_position, -4.0, 1.4)
+	if victim == null:
+		return
+	var push := (global_basis.x * side - global_basis.z * speed * 0.15).normalized() * DOOR_PUSH
+	victim.set_meta(&"impact", push + Vector3.UP * 1.5)
+	driver.combat.resolve_hit(victim, DOOR_DAMAGE + absf(speed) * DOOR_DAMAGE_PER_SPEED)
+	if is_instance_valid(victim) and not victim.is_queued_for_deletion():
+		victim.remove_meta(&"impact")
+		if victim.has_method(&"shove"):
+			victim.call(&"shove", push)
+
+
+## The city's cars are one piece, so the open door is a panel of its own
+## for as long as it is out.
+func _swing_door(side: float) -> void:
+	var hinge := Node3D.new()
+	hinge.position = Vector3(side * SIZE.x / 2, 0.75, -0.55)
+	_chassis.add_child(hinge)
+	Greybox.box(hinge, "Door", Vector3(0, 0, 0.55), Vector3(0.07, 0.75, 1.1), Color(0.16, 0.17, 0.2), false)
+	Greybox.box(hinge, "Pane", Vector3(0, 0.52, 0.6), Vector3(0.04, 0.32, 0.9), COLOR_BROKEN, false)
+	var swing := hinge.create_tween()
+	swing.tween_property(hinge, "rotation:y", side * 1.15, 0.1)
+	swing.tween_interval(0.25)
+	swing.tween_property(hinge, "rotation:y", 0.0, 0.25)
+	swing.tween_callback(hinge.queue_free)
 
 
 ## Counts down to the tracker calling the police while the car stands
@@ -360,6 +540,13 @@ func _drive(horizontal: Vector3, delta: float) -> void:
 		_fall += get_gravity().y * delta
 	velocity = horizontal + Vector3.UP * _fall
 	move_and_slide()
+	_step_left = maxf(_step_left - delta, 0.0)
+	var is_resting := false
+	for index in get_slide_collision_count():
+		var touched := get_slide_collision(index)
+		is_resting = is_resting or touched.get_normal().y > 0.7
+		if touched.get_normal().y > 0.7 and to_local(touched.get_position()).y > CLEARANCE:
+			_step_left = STEP_TIME
 	var from := global_position + Vector3.UP * GROUND_PROBE_UP
 	var query := PhysicsRayQueryParameters3D.create(from, global_position + Vector3.DOWN * GROUND_PROBE_DOWN, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -367,16 +554,54 @@ func _drive(horizontal: Vector3, delta: float) -> void:
 	# ground that falls away gently: over a sharp crest it takes off.
 	var pace := clampf(horizontal.length() / JUMP_SPEED, 0.0, 1.0)
 	var reach := lerpf(GROUND_SNAP, CREST_SNAP, pace) if is_grounded else 0.05
+	if not is_grounded and is_resting:
+		reach = GROUND_SNAP  # Set down on a slope, its nose touches first.
 	if not hit.is_empty() and hit.normal.y > 0.3 and global_position.y - hit.position.y < reach:
 		if not is_grounded:
 			_land(_fall)
-		global_position.y = hit.position.y
+		global_position.y = hit.position.y + _step_up(horizontal, hit)
 		_ground_normal = hit.normal
 		is_grounded = true
+		_stood_at = global_position
 	else:
 		is_grounded = false
 		_ground_normal = _ground_normal.lerp(Vector3.UP, minf(2.0 * delta, 1.0)).normalized()
 	_spring(delta)
+	if not is_grounded and global_position.y < _stood_at.y - LOST_DROP:
+		_save_from_the_void()
+
+
+## There are gaps in the ground where a tunnel meets the hillside. A car
+## that has dropped into one goes back on the nearest road.
+func _save_from_the_void() -> void:
+	var below := PhysicsRayQueryParameters3D.create(global_position, global_position + Vector3.DOWN * LOST_DEPTH, 1)
+	if not get_world_3d().direct_space_state.intersect_ray(below).is_empty():
+		return
+	var place := auto.onward(_stood_at) if auto != null else _stood_at
+	if place == _stood_at:
+		var street := StreetGraph.nearest(_stood_at)
+		if street >= 0:
+			place = StreetGraph.point(street)
+	_slip_left = 0.0
+	collision_mask = SOLID
+	_stood_at = place
+	put_down(place, rotation.y)
+
+
+## How far to ride up for a ledge the nose has met, such as the edge of a
+## road from the ground beside it: without this the car digs in and stays.
+func _step_up(horizontal: Vector3, under: Dictionary) -> float:
+	if _step_left <= 0.0 or horizontal.is_zero_approx():
+		return 0.0
+	var ahead := horizontal.normalized() * SIZE.z * 0.52
+	var from: Vector3 = under.position + ahead + Vector3.UP * GROUND_PROBE_UP
+	var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * GROUND_PROBE_UP * 1.5, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or hit.normal.y < 0.7:
+		return 0.0
+	var slope: float = -(under.normal.x * ahead.x + under.normal.z * ahead.z) / under.normal.y
+	var ledge: float = hit.position.y - under.position.y - slope
+	return maxf(ledge - CLEARANCE * 0.5, 0.0) if ledge < STEP_MOST else 0.0
 
 
 ## Coming down after a jump: the body sinks on its springs, and a hard
@@ -416,6 +641,7 @@ func puncture() -> void:
 ## Parks the car somewhere else in the city, to settle onto the ground.
 func put_down(at: Vector3, yaw: float) -> void:
 	global_position = at + Vector3.UP * 0.4
+	_stood_at = at
 	rotation = Vector3(0.0, yaw, 0.0)
 	velocity = Vector3.ZERO
 	speed = 0.0
@@ -553,6 +779,7 @@ func exit_point() -> Vector3:
 
 func _on_interact_pressed() -> void:
 	if absf(speed) > EXIT_SPEED:
+		bail_out()
 		return
 	var drop := car_drop()
 	if drop != null and tracker != &"":
@@ -597,6 +824,8 @@ func _refresh_door() -> void:
 
 
 func _on_door_used(player: Player) -> void:
+	_runaway_left = 0.0
+	launched_by = null
 	if is_started or (Wallet.has_key(key_id) and not is_locked):
 		if left_running:
 			left_running = false
@@ -642,7 +871,8 @@ func _hit(victim: Object, impact_speed: float) -> void:
 		if driver != null:
 			driver.kick_camera(clampf(impact_speed * 0.006, 0.02, 0.1))
 		return
-	if driver == null or not (victim is Civilian or victim is Officer):
+	var culprit := driver if driver != null else launched_by
+	if culprit == null or victim is Partner or not (victim is Civilian or victim is Officer):
 		return
 	_hit_wait = 0.5
 	var person := victim as Node3D
@@ -650,12 +880,13 @@ func _hit(victim: Object, impact_speed: float) -> void:
 	var aside := global_basis.x * signf((person.global_position - global_position).dot(global_basis.x)) * 0.25
 	var throw := (heading + aside).normalized() * impact_speed * THROW_SPEED + Vector3.UP * impact_speed * THROW_LIFT
 	person.set_meta(&"impact", throw)
-	driver.combat.resolve_hit(victim, impact_speed * DAMAGE_PER_SPEED)
+	culprit.combat.resolve_hit(victim, impact_speed * DAMAGE_PER_SPEED)
 	if is_instance_valid(person) and not person.is_queued_for_deletion():
 		# Still standing: knocked aside.
 		person.remove_meta(&"impact")
 		person.call(&"shove", throw * 0.5)
 	speed *= HIT_PERSON_KEEPS
 	_bounce_speed = -1.0
-	driver.kick_camera(clampf(impact_speed * 0.008, 0.03, 0.12))
+	if driver != null:
+		driver.kick_camera(clampf(impact_speed * 0.008, 0.03, 0.12))
 	Sfx.play_at(&"punch", global_position)

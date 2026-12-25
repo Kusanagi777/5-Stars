@@ -386,6 +386,8 @@ func attack() -> bool:
 
 	if victim is Civilian and stats.get("tranquilliser", false):
 		victim.knock_out(_commit(&"kidnapping"))
+	elif victim is Gangster and stats.get("tranquilliser", false):
+		victim.put_down()
 	elif victim is PoliceDog and stats.get("tranquilliser", false):
 		victim.doze()
 	elif victim != null and victim.has_method(&"destroy") and is_armed:
@@ -413,12 +415,24 @@ func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 		victim.take_damage(damage)
 		hit_landed.emit(false, headshot)
 		return
+	if victim is Partner:
+		return  # They know better than to stand in the way, and so do you.
+	if victim is Gangster:
+		_hit_gangster(victim as Gangster, damage, headshot)
+		return
 	if victim is PoliceDog:
 		_hit_dog(victim as PoliceDog, damage, headshot)
 		return
 	var is_officer := victim is Officer or victim is PoliceHelicopter
+	var was_shooting: bool = victim is Officer and (victim as Officer).is_shooting
+	var was_helpless: bool = victim is Civilian and ((victim as Civilian).is_held_up or (victim as Civilian).at_gunpoint)
+	var started_it: bool = victim is Civilian and (victim as Civilian).is_fighting
 	var killed: bool = victim.take_damage(damage)
 	hit_landed.emit(killed, headshot)
+	if is_officer:
+		Profile.hurt_officer(killed, was_shooting)
+	elif victim is Civilian and not started_it:
+		Profile.hurt(killed, was_helpless)
 	var crime := &"assault"
 	if killed:
 		crime = &"murder_officer" if is_officer else &"murder"
@@ -431,6 +445,16 @@ func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 		victim.die(crime, crime_id)
 	else:
 		victim.witness_instant_crime(crime, crime_id, true)
+
+
+## What happens to a gang is its own affair. Only the noise is noticed.
+func _hit_gangster(gangster: Gangster, damage: float, headshot: bool) -> void:
+	var killed := gangster.take_damage(damage)
+	hit_landed.emit(killed, headshot)
+	if killed:
+		gangster.die(&"", 0)
+	if is_armed and _stats()["noise"] > 0.0:
+		_commit(&"shots_fired")
 
 
 ## Seeing off a police dog is nobody's idea of a crime. Killing one is.

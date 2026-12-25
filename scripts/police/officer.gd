@@ -78,6 +78,8 @@ const SEARCH_SECTORS := 6
 
 ## Seconds a hit stops an officer moving and shooting.
 const STAGGER_TIME := 0.4
+## Seconds between looks round for a gang to shoot at.
+const RIVAL_EVERY := 0.35
 ## How much of an officer's aim is left against someone behind cover.
 const COVER_HIT_CHANCE := 0.15
 ## A point further than this from the navigation mesh is off it.
@@ -171,6 +173,8 @@ var _shadow_point := Vector3.ZERO
 ## Seconds a guard has been telling the player to put a gun away.
 var challenge := 0.0
 var _side_left := 0.0
+var _rival: Node3D
+var _rival_wait := 0.0
 var _stalled := 0.0
 var _stall_from := Vector3.ZERO
 
@@ -241,17 +245,36 @@ func take_damage(amount: float) -> bool:
 
 
 func die(crime: StringName, crime_id: int) -> void:
-	var color := UNIFORM_COLOR
+	_leave_body(UNIFORM_COLOR, crime, crime_id)
+
+
+## Shot by someone other than the player, which is nothing the player can
+## be blamed for.
+func hit_by(damage: float) -> void:
+	if health > 0.0 and take_damage(damage):
+		_fall()
+
+
+## Goes down, leaving a body that nobody has to report.
+func _fall() -> Body:
+	var body := _leave_body(UNIFORM_COLOR, &"assault", Heat.new_crime_id())
+	body.found = true
+	return body
+
+
+func _leave_body(color: Color, crime: StringName, crime_id: int, kind := &"police") -> Body:
+	health = 0.0
 	if is_guard:
 		color = GUARD_COLOR
 	elif is_armed_response:
 		color = ARMED_RESPONSE_COLOR
-	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max), &"police")
+	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max), kind)
 	get_parent().add_child(body)
 	body.global_transform = global_transform
 	# Thrown the way whatever killed them was going, or crumpling on the spot.
 	body.go_limp(get_meta(&"impact", velocity * 0.5))
 	queue_free()
+	return body
 
 
 ## Drop whatever the officer was doing, after the player has been caught.
@@ -290,7 +313,10 @@ func _physics_process(delta: float) -> void:
 		_taser_aim = 0.0
 
 	var move := Vector3.ZERO
-	match state:
+	var rival := _find_rival(delta)
+	match int(state) if rival == null else -1:
+		-1:
+			_shoot_at(rival, delta)
 		State.PATROL:
 			move = _patrol(delta, wanted)
 		State.RESPOND:
@@ -343,6 +369,29 @@ func _physics_process(delta: float) -> void:
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta, is_shooting, false, false, is_shooting,
 		arrest_progress > 0.0)
 	_update_indicator()
+
+
+## A gang in the middle of a shooting is trouble enough for any officer who
+## is not already after the player. The nearest of them in view, or null.
+func _find_rival(delta: float) -> Node3D:
+	if state == State.CHASE or is_guard:
+		return null
+	_rival_wait -= delta
+	if _rival_wait <= 0.0:
+		_rival_wait = RIVAL_EVERY
+		_rival = null
+		var best := gun_range
+		for gangster: Gangster in get_tree().get_nodes_in_group(&"gangsters"):
+			var distance := global_position.distance_to(gangster.global_position)
+			if not gangster.hideout.is_hostile or distance > best:
+				continue
+			var query := PhysicsRayQueryParameters3D.create(perception.global_position, gangster.global_position + Vector3.UP * 1.3, 1)
+			if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+				_rival = gangster
+				best = distance
+	if not is_instance_valid(_rival) or _rival.is_queued_for_deletion():
+		_rival = null
+	return _rival
 
 
 ## True if this officer would know the player for the suspect. Police
@@ -485,6 +534,7 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 
 	var shoots := not _player.is_surrendering and (
 		(Heat.stars >= 3 and _player.is_armed)
+		or (Heat.stars >= 2 and _player.combat.is_armed and Profile.level == Profile.Level.PSYCHO)
 		or (Heat.stars >= 4 and is_armed_response)
 		or Heat.stars >= 5
 	)
@@ -564,18 +614,10 @@ func _update_taser(delta: float, in_range: bool) -> void:
 func _update_gun(in_range: bool, distance: float) -> void:
 	if not in_range or _gun_wait > 0.0 or is_reloading:
 		return
-	rounds -= 1
-	if rounds <= 0:
+	_pull_trigger()
+	if is_reloading:
 		# An officer changing magazines is a chance to move or shoot back.
-		_reload_left = reload_time
 		_find_cover()
-		_model.reload(reload_time)
-		Sfx.play_at(&"reload", global_position)
-	else:
-		_model.shoot()
-	Sfx.play_at(&"shot", global_position, -2.0)
-	_gun_wait = gun_interval
-	_since_shot = 0.0
 	var chance := gun_accuracy * (1.0 - distance / gun_range * 0.7)
 	if _player.is_sprinting:
 		chance *= 0.6
@@ -583,6 +625,40 @@ func _update_gun(in_range: bool, distance: float) -> void:
 		chance *= COVER_HIT_CHANCE
 	if randf() < chance:
 		_player.take_damage(gun_damage)
+	else:
+		get_tree().call_group(&"partners", &"stray_shot", self, gun_damage)
+
+
+## Turns to somebody and shoots at them whenever the gun is ready.
+func _shoot_at(target: Node3D, delta: float) -> void:
+	_face(target.global_position, delta)
+	if _gun_wait > 0.0 or is_reloading:
+		return
+	_pull_trigger()
+	var chance := gun_accuracy * (1.0 - global_position.distance_to(target.global_position) / gun_range * 0.7)
+	var player := target as Player
+	if player != null and player.is_covered_from(global_position):
+		chance *= COVER_HIT_CHANCE
+	if randf() >= chance:
+		return
+	if player != null:
+		player.take_damage(gun_damage)
+	else:
+		(target as Officer).hit_by(gun_damage)
+
+
+## One round out of the magazine, and a new magazine after the last.
+func _pull_trigger() -> void:
+	rounds -= 1
+	if rounds <= 0:
+		_reload_left = reload_time
+		_model.reload(reload_time)
+		Sfx.play_at(&"reload", global_position)
+	else:
+		_model.shoot()
+	Sfx.play_at(&"shot", global_position, -2.0)
+	_gun_wait = gun_interval
+	_since_shot = 0.0
 
 
 ## Walk to where a noise came from, look around, then go back to the beat.

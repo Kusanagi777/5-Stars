@@ -140,6 +140,9 @@ func _settle_world() -> void:
 		tow.queue_free()
 	for dog in get_tree().get_nodes_in_group(&"police_dogs"):
 		dog.queue_free()
+	for partner: Partner in get_tree().get_nodes_in_group(&"partners"):
+		partner.dismiss()
+	get_tree().call_group(&"gang_hideouts", &"settle")
 	for civilian: Civilian in get_tree().get_nodes_in_group(&"civilians"):
 		civilian.calm()
 	for body in get_tree().get_nodes_in_group(&"bodies"):
@@ -383,6 +386,20 @@ func _spawn_officer(at: Vector3) -> Officer:
 	var officer := make_officer(at)
 	add_child(officer, true)
 	return officer
+
+
+## Officers sent on foot to look into a noise. They are nobody's beat: who
+## asked for them clears them away.
+func send_patrol(place: Vector3, count: int) -> Array[Officer]:
+	var sent: Array[Officer] = []
+	var from := Kerb.spots(place, 40.0, 75.0)
+	for index in (count if not from.is_empty() else 0):
+		var officer := make_officer(from[randi() % from.size()].at + Vector3.UP * 0.4)
+		officer.waypoints = PackedVector3Array([place + Vector3(3, 0, 0), place + Vector3(-3, 0, 2)])
+		add_child(officer, true)
+		officer.hear_noise(place, INF)
+		sent.append(officer)
+	return sent
 
 
 ## An officer ready to be put in the world by whoever asked for one.

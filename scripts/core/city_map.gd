@@ -31,6 +31,7 @@ const PLACE_KINDS := {
 	&"car_drop": {"name": "Car drop", "sign": "C", "color": Color(0.35, 0.5, 0.85), "group": &"car_drops"},
 	&"atm": {"name": "ATM", "sign": "$", "color": Color(0.25, 0.55, 0.65), "group": &"atms"},
 	&"respray": {"name": "Respray", "sign": "R", "color": Color(0.85, 0.45, 0.1), "group": &"spray_shops"},
+	&"gang": {"name": "Gang hideout", "sign": "G", "color": Color(0.7, 0.12, 0.15), "group": &"gang_hideouts"},
 	&"store": {"name": "Store", "sign": "S", "color": Color(0.2, 0.62, 0.62), "group": &"store"},
 }
 const MAX_MARKERS := 50
