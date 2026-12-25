@@ -25,6 +25,8 @@ var sweep_to := 0.0
 var perception: Perception
 ## Where the recordings go, if anywhere before the police.
 var recorder: Cctv
+## The guarded place it watches, if it is there to spot intruders.
+var site: Stronghold
 ## Seconds since this camera last recorded a crime.
 var since_recorded := INF
 var is_destroyed := false
@@ -109,7 +111,7 @@ func _physics_process(delta: float) -> void:
 
 	if _player == null:
 		_player = get_tree().get_first_node_in_group(&"player") as Player
-	perception.update(delta, _player, Heat.active_crime != &"")
+	perception.update(delta, _player, Heat.active_crime != &"" or (site != null and _player != null and site.holds(_player)))
 	if perception.awareness >= 1.0:
 		perception.awareness = 0.0
 		_record(Heat.active_crime, Heat.active_crime_id)
@@ -145,6 +147,10 @@ func destroy() -> void:
 
 
 func _record(crime: StringName, crime_id: int) -> void:
+	if site != null:
+		since_recorded = 0.0
+		site.raise_alarm(null)
+		return
 	if crime == &"" or _player == null:
 		return
 	if recorder != null:

@@ -30,7 +30,8 @@ func _run() -> void:
 	_check(office.valuables.size() == 5, "the office has five things to take")
 	_check(is_instance_valid(office.guard) and office.staff.size() == 2, "it has a guard and two staff")
 	get_first_node_in_group("police_dispatch").free()
-	office.guard.free()
+	for extra in get_nodes_in_group("guards") + get_nodes_in_group("cameras"):
+		extra.free()
 	heat.crime_reported.connect(func(crime: StringName, _position: Vector3) -> void: _reports.append(crime))
 	await _physics_frames(10)
 

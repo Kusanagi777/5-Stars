@@ -19,7 +19,7 @@ const RANKS: Array[Dictionary] = [
 		"line": "Out of the Slums. Rob people who have something."},
 	{"name": "Operator", "district": "Maple Row", "jobs": "Meridian Trust, high security gangs and small banks",
 		"line": "Small jobs will not buy what comes next."},
-	{"name": "Underboss", "district": "City Centre", "jobs": "armoured trucks and the vaults of the richest banks",
+	{"name": "Underboss", "district": "City Centre", "jobs": "the richest vaults, armoured trucks and the three final jobs",
 		"line": "One man is left above you, and he has named his price."},
 	{"name": "Kingpin", "district": "City Centre", "jobs": "",
 		"line": "The city is yours."},

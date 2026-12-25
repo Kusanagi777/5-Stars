@@ -201,13 +201,41 @@ it is worth, and what you are about to take shows its value:
 | Cash machine torn out | $12,000 to $24,000 marked |
 | Expensive car, once the tracker is out | $25,000 |
 | Gang hideout, low, medium or high security | about $2,400, $15,000 or $61,000, and up to double if left to refill |
-| Meridian Trust, all three floors | $83,500 |
+| Meridian Trust, all three floors, with a guard on each | $83,500 |
 | Armoured truck, four bags | $300,000 marked |
 | Bank vault | $60,000, $200,000 or $600,000 marked, by how rich the bank is |
+| Final job: the Skyline car | $1,200,000 |
+| Final job: Councillor Fang, alive | $1,500,000 |
+| Final job: the missile launcher | $2,500,000, and $225,000 of missiles in the armoury |
 
 Marked money is worth 65% at a fence. Rooms in the real city scale the same way
 with how well off whoever lives or works there is (`WEALTH_VALUE` in
 `scripts/world/interiors.gd`).
+
+The more something is worth, the harder it is to take:
+
+- **Richer means better guarded.** Alarmed houses have a guard outside.
+  Meridian Trust has one on every floor, the top one with a rifle, and a camera
+  by the safe. The richest gangs are all hardened men. Banks have up to three
+  guards, armed with rifles from the second richest kind up, whose vaults take
+  20 or 30 seconds and call the police as they open. Four riflemen get out of an
+  armoured truck. Guards with rifles shoot from two stars.
+- **The Skyline car** is on the roof of the high-rise garage in the City Centre:
+  ten guards, a camera on every floor and one ramp down. The alarm shuts the gate
+  until somebody opens it from the switch beside it. The box by the booth cuts
+  the cameras for a minute. The car has a live tracker.
+- **Councillor Fang** walks a pavement in the north-west of the City Centre with six
+  bodyguards. Come too close and they warn you, show a gun and they shoot. At
+  the first alarm Fang runs for the car and is gone for five minutes, unless
+  the car has been moved, taken or has flat tyres. Take Fang alive to a dealer.
+- **The army base** is west of the centre: eight soldiers, two marksmen in towers,
+  and a gun that shells you once the alarm goes, in the base and for 200 m
+  around it. The red ground is where the next shell lands. A roof stops them. The
+  gate shuts too; there is a ladder on the south wall.
+- **Captives go in trunks.** Carry somebody to the back of any unlocked car. A
+  dealer pays for whoever is in a trunk within 20 m of the hatch.
+- **Finding them.** The phone lists the final jobs with what they pay. There is
+  no rank needed for any of them. Each comes back 20 minutes after it is taken.
 
 - **What is next** shows on the right of the screen when your money changes or
   you stand still, and always on the phone, where Show me where puts a tracked

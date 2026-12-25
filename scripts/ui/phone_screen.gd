@@ -93,6 +93,11 @@ func _fill(player: Player) -> void:
 	var next := Career.next_place()
 	if next.is_finite():
 		_row("Show me where", 0, "", CityMap.track_point.bind(next))
+	_heading("Final jobs")
+	for job: Heist in get_tree().get_nodes_in_group(&"heists"):
+		_note(job.brief)
+		_row("%s: $%s" % [job.title, UiTheme.grouped(job.prize)], 0, "" if job.is_ready() else "Taken. There will be another before long",
+			CityMap.track_point.bind(CityMap.flat(job.global_position)))
 	_heading("Your car")
 	var refusal := _delivery.refusal(player)
 	_row("Bring it to me", CarDelivery.PRICE, refusal, func() -> void:

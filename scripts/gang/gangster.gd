@@ -5,19 +5,15 @@ extends Gunman
 ## They shoot at the police as well, and the police shoot back. One who has
 ## their back turned can be put down quietly.
 
-const WARN_TIME := 5.0
 const TAKE_DOWN_TIME := 1.6
 const HOLD_DISTANCE := 11.0
 const PACE := 1.5
 const RUN := 4.8
-const LINES: Array[String] = ["This is private", "Wrong door, friend", "Nothing for you here"]
 ## How far off one notices another lying on the ground.
 const BODY_RANGE := 11.0
-## How far outside the hideout they will chase someone.
-const LEASH := 26.0
 const TOUGH_HEALTH := 190.0
 
-var hideout: GangHideout
+var hideout: Stronghold
 var is_tough := false
 var is_warning: bool:
 	get:
@@ -54,15 +50,9 @@ func _think(delta: float) -> Vector3:
 		return _keep_watch(delta)
 	gun_out = true
 	_warned = 0.0
-	var foes: Array[Node3D] = [_player]
-	if _player.is_riding or _player.is_hidden:
-		foes.clear()
-	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
-		if officer.global_position.distance_to(hideout.global_position) < hideout.radius + LEASH:
-			foes.append(officer)
-	var foe := _nearest_foe(foes)
+	var foe := _nearest_foe(_foes())
 	if foe == null:
-		if _flat_distance(hideout.last_seen) > 2.0 and hideout.last_seen.distance_to(hideout.global_position) < hideout.radius + LEASH:
+		if _flat_distance(hideout.last_seen) > 2.0 and hideout.last_seen.distance_to(hideout.global_position) < hideout.radius + Stronghold.LEASH:
 			return _path_toward(hideout.last_seen, RUN * 0.7)
 		return Vector3.ZERO
 	hideout.saw(foe)
@@ -70,6 +60,17 @@ func _think(delta: float) -> Vector3:
 	if _flat_distance(foe.global_position) > HOLD_DISTANCE:
 		return _path_toward(foe.global_position, RUN)
 	return Vector3.ZERO
+
+
+## Everyone they would shoot at: the player, and any police about.
+func _foes() -> Array[Node3D]:
+	var foes: Array[Node3D] = [_player]
+	if _player.is_riding or _player.is_hidden:
+		foes.clear()
+	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
+		if officer.global_position.distance_to(hideout.global_position) < hideout.radius + Stronghold.LEASH:
+			foes.append(officer)
+	return foes
 
 
 ## Walks the beat, with an eye on who comes in.
@@ -80,7 +81,7 @@ func _keep_watch(delta: float) -> Vector3:
 			return Vector3.ZERO
 	var inside := hideout.holds(_player)
 	perception.update(delta, _player, inside)
-	if inside and perception.can_see(_player) and (hideout.is_being_robbed(_player) or perception.awareness >= 1.0 and _player.is_armed):
+	if inside and perception.can_see(_player) and (hideout.is_being_robbed(_player) or perception.awareness >= 1.0 and hideout.shoots_on_sight(_player)):
 		hideout.raise_alarm(self)
 		return Vector3.ZERO
 	if perception.awareness < 1.0 and _warned <= 0.0:
@@ -89,12 +90,12 @@ func _keep_watch(delta: float) -> Vector3:
 		_warned = 0.0
 		return _walk_beat()
 	if _warned <= 0.0:
-		_speak(LINES[randi() % LINES.size()])
+		_speak(hideout.warnings.pick_random())
 	_warned += delta
 	_face(_player.global_position, delta)
-	if _warned > WARN_TIME:
+	if _warned > hideout.patience:
 		hideout.raise_alarm(self)
-	elif _warned > WARN_TIME * 0.6:
+	elif _warned > hideout.patience * 0.6:
 		_speak("Last chance. Out!")
 	return Vector3.ZERO
 

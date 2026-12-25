@@ -144,9 +144,11 @@ var is_handbraking := false
 var is_grounded := true
 var sale_value: int:
 	get:
-		var value := LUXURY_VALUE if is_luxury else SALE_VALUE
+		var value := price if price > 0 else (LUXURY_VALUE if is_luxury else SALE_VALUE)
 		return int(value * (1.0 - DAMAGE_DISCOUNT)) if window_broken else value
 
+## What this one sells for, if it is not an ordinary car.
+var price := 0
 ## An expensive car, faster and worth more, with a tracker hidden in it.
 ## Set before it is put in the world.
 var is_luxury := false
@@ -166,6 +168,8 @@ var tow_drag := 1.0
 ## Loot stashed in the trunk: how many pieces, and their worth together.
 var trunk_count := 0
 var trunk_value := 0
+## What a dealer will pay for whoever is tied up in the trunk, or 0.
+var captive_ransom := 0
 ## True once the player has driven it, which is when the trunk is theirs.
 var was_driven := false
 
@@ -232,7 +236,8 @@ func _ready() -> void:
 	if is_luxury:
 		model = "car_sedan"
 		size = LUXURY_SIZE
-		tracker = &"live" if randf() < LIVE_TRACKER_CHANCE else &"plain"
+		if tracker == &"":
+			tracker = &"live" if randf() < LIVE_TRACKER_CHANCE else &"plain"
 	var body := Models.fitted(Models.CITY % model, size, MODEL_YAW)
 	body.position += Vector3(0, size.y / 2 + 0.02, 0)
 	_chassis = Node3D.new()
@@ -258,9 +263,16 @@ func _ready() -> void:
 	_trunk = Interactable.create("open the trunk", TRUNK_TIME, &"", false, 1.0)
 	_trunk.position = Vector3(0, 0.9, SIZE.z / 2 + 0.4)
 	_trunk.usable_when = func(_player: Player) -> bool:
-		return was_driven and driver == null and _trunk_prompt() != ""
-	_trunk.dynamic_prompt = func(_player: Player) -> String: return _trunk_prompt()
-	_trunk.completed.connect(func(_player: Player) -> void: _use_trunk())
+		return driver == null and (_can_take_captive(_player) or was_driven and _player.carried == null and _trunk_prompt() != "")
+	_trunk.dynamic_prompt = func(player: Player) -> String:
+		return "put the captive in the trunk" if _can_take_captive(player) else _trunk_prompt()
+	_trunk.completed.connect(func(player: Player) -> void:
+		if _can_take_captive(player):
+			captive_ransom = player.carried.ransom
+			player.take_carried()
+			get_tree().call_group(&"hud", &"say", "Drive them to a dealer and trade at the hatch")
+		else:
+			_use_trunk())
 	add_child(_trunk)
 
 
@@ -724,6 +736,11 @@ func put_down(at: Vector3, yaw: float) -> void:
 	reset_physics_interpolation()
 
 
+## There is room in a trunk for one person, if the car has been opened.
+func _can_take_captive(player: Player) -> bool:
+	return captive_ransom == 0 and not is_locked and player.carried != null and player.carried.alive
+
+
 ## What can be done at the trunk right now, or nothing.
 func _trunk_prompt() -> String:
 	if Wallet.loot_count > 0 and trunk_count < TRUNK_CAPACITY:
@@ -769,10 +786,10 @@ func repaint() -> void:
 
 
 ## Puts a new coat of paint on: another hue, or for an expensive car
-## another lacquer.
-func _paint_body() -> void:
+## another lacquer. A `lacquer` picked for it goes on any car.
+func _paint_body(picked := Color.TRANSPARENT) -> void:
 	_hue = fposmod(_hue + randf_range(0.25, 0.75), 1.0)
-	var lacquer := LACQUERS[int(_hue * LACQUERS.size())]
+	var lacquer := LACQUERS[int(_hue * LACQUERS.size())] if picked == Color.TRANSPARENT else picked
 	for mesh: MeshInstance3D in _chassis.find_children("*", "MeshInstance3D", true, false):
 		var base := mesh.mesh.surface_get_material(0) as BaseMaterial3D
 		if base == null:
@@ -785,7 +802,7 @@ func _paint_body() -> void:
 			mesh.material_override = paint
 		paint.set_shader_parameter(&"turn", _hue)
 		paint.set_shader_parameter(&"lacquer", lacquer)
-		paint.set_shader_parameter(&"shine", 1.0 if is_luxury else 0.0)
+		paint.set_shader_parameter(&"shine", 1.0 if is_luxury or picked != Color.TRANSPARENT else 0.0)
 
 
 static var _paint: Shader
@@ -833,6 +850,8 @@ func driver_prompt() -> String:
 	if car_drop() != null:
 		if tracker != &"":
 			return "get out (nobody buys a car with a tracker: respray it first)"
+		if captive_ransom > 0:
+			return "get out (hand over who is in the trunk first)"
 		return "sell the car for $%s" % UiTheme.grouped(sale_value + trunk_value)
 	if SprayShop.under(self) != null:
 		return SprayShop.prompt(get_tree(), tracker != &"")
@@ -855,7 +874,7 @@ func _on_interact_pressed() -> void:
 		bail_out()
 		return
 	var drop := car_drop()
-	if drop != null and tracker != &"":
+	if drop != null and (tracker != &"" or captive_ransom > 0):
 		drop = null
 	elif drop == null and SprayShop.respray(self):
 		return

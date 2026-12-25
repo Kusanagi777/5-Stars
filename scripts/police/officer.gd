@@ -131,6 +131,8 @@ var is_armed_response := false
 ## A private security guard: keeps to their rounds, reports what they see,
 ## and goes after the player only on sight. Not part of the police response.
 var is_guard := false
+## A guard of something worth a lot: a rifle, and leave to use it.
+var is_armed_guard := false
 var exit_point := Vector3.ZERO
 var state := State.PATROL
 ## How close this officer is to completing an arrest, from 0 to 1.
@@ -193,12 +195,19 @@ func _ready() -> void:
 	add_child(_model)
 
 
-## Turns this officer into a security guard.
-func make_guard() -> void:
+## Turns this officer into a security guard. An armed one carries a rifle
+## and is as hard to put down as armed response.
+func make_guard(armed := false) -> void:
 	is_guard = true
+	is_armed_guard = armed
 	add_to_group(&"guards")
-	max_health = GUARD_HEALTH
+	max_health = ARMED_RESPONSE_HEALTH if armed else GUARD_HEALTH
 	health = max_health
+	if armed:
+		gun_damage = ARMED_RESPONSE_DAMAGE
+		gun_interval = ARMED_RESPONSE_INTERVAL
+		magazine_size = ARMED_RESPONSE_MAGAZINE
+		rounds = magazine_size
 	_model.tint(CharacterModel.outfit(GUARD_COLOR))
 
 
@@ -365,7 +374,7 @@ func _physics_process(delta: float) -> void:
 	if not move.is_zero_approx():
 		rotation.y = lerp_angle(rotation.y, atan2(-move.x, -move.z), 10.0 * delta)
 	move_and_slide()
-	_model.hold_gun(is_shooting or is_reloading, &"rifle" if is_armed_response else &"pistol")
+	_model.hold_gun(is_shooting or is_reloading, &"rifle" if is_armed_response or is_armed_guard else &"pistol")
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta, is_shooting, false, false, is_shooting,
 		arrest_progress > 0.0)
 	_update_indicator()
@@ -536,6 +545,7 @@ func _chase(delta: float, wanted: bool, sees_player: bool) -> Vector3:
 		(Heat.stars >= 3 and _player.is_armed)
 		or (Heat.stars >= 2 and _player.combat.is_armed and Profile.level == Profile.Level.PSYCHO)
 		or (Heat.stars >= 4 and is_armed_response)
+		or (Heat.stars >= 2 and is_armed_guard)
 		or Heat.stars >= 5
 	)
 	if shoots:

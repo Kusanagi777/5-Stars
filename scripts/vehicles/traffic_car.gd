@@ -226,5 +226,8 @@ func _on_door_used(player: Player) -> void:
 		thrown.position = global_position - global_basis.x * (SIZE.x / 2 + 1.6) - global_basis.z * 1.5 + Vector3.UP * 0.3
 		thrown.car_key = key_id
 		get_parent().add_child(thrown, true)
+		# Nobody gives up a car like that without a fight.
+		if is_luxury:
+			thrown.temperament = Civilian.Temperament.FIGHTER
 		thrown.witness_instant_crime(&"vehicle_theft", _door.last_crime_id, true)
 	super(player)
