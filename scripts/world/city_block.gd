@@ -203,8 +203,16 @@ const GARAGE_FOR := "TowerSouthEast"
 const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south": "north"}
 
 
+## Which dumpster of each district's main block has a crate beside it, how
+## far along from the middle of it, and how good what is in it is.
+const ALLEY_CRATES := {"City Centre": 2, "Industrial Estate": 1, "Maple Row": 0, "The Slums": 2}
+const ALLEY_CRATE_ASIDE := 1.9
+const CRATE_TIERS := {"City Centre": 2, "Industrial Estate": 1, "Maple Row": 1, "The Slums": 0}
+
+
 func _ready() -> void:
 	add_to_group(&"city_block")
+	WeaponCrate.town_count = 0
 	_build_sky()
 	_build_ground()
 	_build_buildings()
@@ -239,6 +247,7 @@ func _ready() -> void:
 	life.name = "CityLife"
 	add_child(life)
 	add_child(StreetEvents.new())
+	add_child(CrateKeeper.new())
 	add_child(PublicOuting.new())
 	add_child(MilitaryBase.new())
 	# A script run from the command line starts where the scene puts it.
@@ -466,6 +475,7 @@ func _add_roof_access(body: Node3D, size: Vector3, building: Dictionary) -> void
 		ladder.rotation.y = SIDE_YAW[side]
 		ladder.position = _wall_point(size, side, 0.0) - Vector3(0, roof, 0)
 		body.add_child(ladder)
+		_add_crate(body, Vector3(size.x * 0.28, roof, size.z * 0.22))
 	if building.has("billboard"):
 		var side: String = building["billboard"]
 		var billboard := Billboard.create(int(absf(body.position.x + body.position.z)), 0.4)
@@ -776,8 +786,24 @@ func _build_dumpsters() -> void:
 		# Mirrored blocks get their dumpsters mirrored with them.
 		var flip := Vector2(1.0 if is_equal_approx(origin.x, home.x) else -1.0,
 			1.0 if is_equal_approx(origin.y, home.y) else -1.0)
-		for spot: Vector3 in DISTRICT_DUMPSTERS[district["name"]]:
+		var spots: Array = DISTRICT_DUMPSTERS[district["name"]]
+		for spot: Vector3 in spots:
 			_add_dumpster(origin + Vector2(spot.x, spot.y) * flip, spot.z > 0.0)
+		if origin.is_equal_approx(home):
+			var by: Vector3 = spots[ALLEY_CRATES[district["name"]]]
+			var along := Vector3(0, 0, ALLEY_CRATE_ASIDE) if by.z > 0.0 else Vector3(ALLEY_CRATE_ASIDE, 0, 0)
+			_add_crate(self, Vector3(origin.x + by.x, KERB_HEIGHT, origin.y + by.y) + along, PI / 2 if by.z > 0.0 else 0.0)
+
+
+## A hidden crate of gear, known by where it is.
+func _add_crate(parent: Node3D, at: Vector3, yaw := 0.0) -> void:
+	var place := at if parent == self else parent.position + at
+	var crate := WeaponCrate.create("%s%d,%d" % [WeaponCrate.TOWN, roundi(place.x), roundi(place.z)],
+		CRATE_TIERS[Districts.at(place)["name"]])
+	crate.position = at
+	crate.rotation.y = yaw
+	parent.add_child(crate)
+	WeaponCrate.town_count += 1
 
 
 func _add_dumpster(spot: Vector2, north_south: bool) -> void:

@@ -1,7 +1,8 @@
 extends Node
 ## Autoload "Loadout". What the player owns and what they have equipped: one
-## costume, two side arms, a heavy weapon on the back and one on the hip.
-## Tools work from the moment they are bought and take no slot.
+## costume, two side arms, a heavy weapon on the back and one on the hip,
+## and something to hit people with. Tools work from the moment they are
+## bought and take no slot. Gadgets are carried by number and used up.
 
 signal changed
 
@@ -12,73 +13,33 @@ const DESCRIPTION_HEAT := 15.0
 const MASK_NOTICE := 1.25
 const COLOR_BANDANA := Color(0.5, 0.06, 0.07)
 
-## Everything that can be owned, in shop order. Prices and effects are
-## starting values, to tune in play.
-##   visibility: multiplies how quickly witnesses notice the player.
-##   heat:       multiplies heat from reported crimes.
-##   speeds:     multiplies how long jobs of each kind take, by tool tag.
-##   loot_capacity: how many pieces of loot can be carried.
-##   damage, interval, range, noise: weapon stats. A civilian has 100 health;
-##               noise is how far away, in metres, the shot is heard.
-##   magazine, reload: rounds held, and seconds to reload.
-##   spread:     degrees a shot from the hip can stray. Aimed shots do not.
-const ITEMS: Dictionary[StringName, Dictionary] = {
-	&"street": {"name": "Street clothes", "kind": "costume", "price": 0,
-		"description": "What you walked in wearing.", "color": Color(0.2, 0.45, 0.85)},
-	&"hoodie": {"name": "Dark hoodie", "kind": "costume", "price": 300,
-		"description": "Witnesses notice you 25% slower.", "color": Color(0.16, 0.17, 0.2), "visibility": 0.75},
-	&"ski_mask": {"name": "Ski mask", "kind": "costume", "price": 400,
-		"description": "Hides your face. Reports add 40% less heat, but you are noticed 25% faster.",
-		"color": Color(0.05, 0.05, 0.05), "heat": 0.6, "visibility": 1.25, "covers_face": true},
-	&"bandana": {"name": "Bandana", "kind": "tool", "price": 150,
-		"description": "Pull it up (H or D-pad down) before a crime and nobody can describe your face. People notice you 25% faster while it is up."},
-	&"crowbar": {"name": "Crowbar", "kind": "tool", "price": 250,
-		"description": "Registers and display cases open in half the time. Helps a little with doors.",
-		"speeds": {&"smash": 0.5, &"lock": 0.7}},
-	&"lock_picks": {"name": "Lock picks", "kind": "tool", "price": 200,
-		"description": "Doors open three times faster, and silently.", "speeds": {&"lock": 0.35}},
-	&"slim_jim": {"name": "Slim jim", "kind": "tool", "price": 300,
-		"description": "Opens a car door quietly, without smashing the window."},
-	&"wiring_kit": {"name": "Wiring kit", "kind": "tool", "price": 350,
-		"description": "Hot-wires a car in less than half the time.", "speeds": {&"wire": 0.4}},
-	&"winch": {"name": "Winch", "kind": "tool", "price": 450,
-		"description": "Park with your back bumper by a cash machine, hook it up, and drive off with it."},
-	&"duffel_bag": {"name": "Duffel bag", "kind": "tool", "price": 500,
-		"description": "Carry six pieces of loot instead of three.", "loot_capacity": 6},
-	&"scanner": {"name": "Police scanner", "kind": "tool", "price": 600,
-		"description": "Shows how far away the nearest officer is."},
-	&"pistol": {"name": "Pistol", "kind": "side_arm", "price": 400,
-		"description": "Concealed side arm. Loud.",
-		"damage": 50.0, "interval": 0.35, "range": 40.0, "noise": 40.0,
-		"magazine": 12, "reload": 1.2, "spread": 3.0},
-	&"silenced_pistol": {"name": "Silenced pistol", "kind": "side_arm", "price": 900,
-		"description": "Concealed side arm. Only heard close by.",
-		"damage": 45.0, "interval": 0.4, "range": 35.0, "noise": 8.0,
-		"magazine": 10, "reload": 1.3, "spread": 3.0},
-	&"tranquilliser": {"name": "Tranquilliser pistol", "kind": "side_arm", "price": 700,
-		"description": "Silent. Knocks a civilian out without killing them. Useless on officers.",
-		"damage": 0.0, "interval": 0.3, "range": 20.0, "noise": 0.0, "tranquilliser": true,
-		"magazine": 1, "reload": 1.5, "spread": 2.0},
-	&"shotgun": {"name": "Shotgun", "kind": "heavy", "price": 1200,
-		"description": "Kills in one hit at short range. Officers who see it add heat.",
-		"damage": 150.0, "interval": 1.0, "range": 14.0, "noise": 60.0,
-		"magazine": 6, "reload": 2.4, "spread": 4.0},
-	&"rifle": {"name": "Rifle", "kind": "heavy", "price": 2000,
-		"description": "Fast and long-ranged. Officers who see it add heat.",
-		"damage": 80.0, "interval": 0.25, "range": 80.0, "noise": 60.0,
-		"magazine": 30, "reload": 2.0, "spread": 4.0},
-}
+const ITEMS := Catalogue.ITEMS
 
 const DEFAULT_COSTUME := &"street"
 ## The player starts with this for now, so shooting can be tried at once.
 const STARTING_WEAPON := &"pistol"
 const BASE_LOOT_CAPACITY := 3
+const MAX_ARMOUR := 100.0
+## What a spare fetches when something found is already owned, as a share
+## of its price, and the most that can be.
+const SPARE_WORTH := 0.1
+const SPARE_MOST := 1500
+## Minutes before a crate that has been emptied has gadgets in it again.
+const CRATE_REFILL := 20.0
 
 var owned: Dictionary[StringName, bool] = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
 var costume := DEFAULT_COSTUME
 var side_arms: Array[StringName] = [STARTING_WEAPON]
 var heavy_back := &""
 var heavy_hip := &""
+## What the player hits people with when no gun is drawn, or &"" for fists.
+var melee := &""
+## How many of each gadget, and of each kind of ammunition, are carried.
+var stock: Dictionary[StringName, int] = {}
+## The gadget the use button uses, or &"" with none to use.
+var gadget := &""
+## Damage the armour being worn can still take.
+var armour := 0.0
 ## True while the bandana is pulled up over the player's face.
 var mask_on := false
 ## True while nobody could describe the player's face.
@@ -104,6 +65,17 @@ var loot_capacity: int:
 			capacity = maxi(capacity, ITEMS[id].get("loot_capacity", 0))
 		return capacity + int(Upgrades.bonus(&"strong_back"))
 
+## How much faster the player sprints for what they wear.
+var pace: float:
+	get:
+		var faster: float = ITEMS[costume].get("pace", 1.0)
+		for id in owned:
+			if ITEMS[id]["kind"] == "tool":
+				faster *= ITEMS[id].get("pace", 1.0)
+		return faster
+
+# When each hidden crate was last emptied, in seconds, by its key.
+var _crates: Dictionary[String, int] = {}
 # Costumes the police already have a description of. Cleared with the heat.
 var _burned_costumes: Dictionary[StringName, bool] = {}
 
@@ -131,16 +103,126 @@ func owns(id: StringName) -> bool:
 
 
 func is_equipped(id: StringName) -> bool:
-	return id == costume or id in side_arms or id == heavy_back or id == heavy_hip
+	return id == costume or id in side_arms or id == heavy_back or id == heavy_hip or id == melee or id == gadget
+
+
+## How many of a gadget are carried.
+func count(id: StringName) -> int:
+	return stock.get(id, 0)
+
+
+## True if there is no use for another: it is owned already, or no more of
+## them can be carried.
+func is_full(id: StringName) -> bool:
+	return count(id) >= ITEMS[id]["most"] if Catalogue.is_stock(id) else owns(id)
 
 
 ## Buys an item if the player can afford it. Returns true on success.
 func buy(id: StringName) -> bool:
-	if owns(id) or not Wallet.spend(ITEMS[id]["price"]):
+	if is_full(id) or not Wallet.spend(ITEMS[id]["price"]):
 		return false
-	owned[id] = true
+	_gain(id)
+	return true
+
+
+## Picks something up for nothing. Returns the line that says what became
+## of it: a spare of something already owned is worth a little cash.
+func find(id: StringName) -> String:
+	var item_name: String = ITEMS[id]["name"]
+	if is_full(id):
+		var worth := clampi(int(ITEMS[id]["price"] * SPARE_WORTH), 10, SPARE_MOST)
+		Wallet.add_cash(worth)
+		return "%s: you have enough of those. Worth $%s" % [item_name, UiTheme.grouped(worth)]
+	_gain(id)
+	Juice.popup.emit("+ %s" % item_name, Juice.COLOR_LOOT)
+	Sfx.play(&"pickup", -4.0, 0.85)
+	return "Found: %s" % item_name
+
+
+func _gain(id: StringName) -> void:
+	if Catalogue.is_stock(id):
+		stock[id] = count(id) + 1
+		if gadget == &"":
+			_pick_gadget()
+	else:
+		owned[id] = true
+		# Something better than bare hands goes straight into them.
+		if ITEMS[id]["kind"] == "melee" and melee == &"":
+			melee = id
+	changed.emit()
+
+
+## Uses up one of a gadget. Returns false if there are none.
+func use_up(id: StringName) -> bool:
+	if count(id) <= 0:
+		return false
+	stock[id] -= 1
+	if stock[id] == 0:
+		stock.erase(id)
+		if gadget == id:
+			_pick_gadget()
 	changed.emit()
 	return true
+
+
+## The gadgets carried, in shop order.
+func gadgets() -> Array[StringName]:
+	var carried: Array[StringName] = []
+	for id: StringName in ITEMS:
+		if ITEMS[id]["kind"] == "gadget" and count(id) > 0:
+			carried.append(id)
+	return carried
+
+
+## Moves on to the next gadget carried, or back to the last.
+func cycle_gadget(step: int) -> void:
+	var carried := gadgets()
+	if carried.is_empty():
+		return
+	gadget = carried[posmod(carried.find(gadget) + step, carried.size())]
+	changed.emit()
+
+
+func _pick_gadget() -> void:
+	var carried := gadgets()
+	gadget = carried[0] if not carried.is_empty() else &""
+
+
+## Puts on fresh plates. Returns false if those worn are still whole.
+func wear_armour() -> bool:
+	if armour >= MAX_ARMOUR:
+		return false
+	armour = MAX_ARMOUR
+	changed.emit()
+	return true
+
+
+## Takes harm on the armour first. Returns what gets through.
+func absorb(amount: float) -> float:
+	var harm: float = amount * ITEMS[costume].get("protection", 1.0)
+	var taken := minf(armour, harm)
+	if taken > 0.0:
+		armour -= taken
+		changed.emit()
+	return harm - taken
+
+
+## True if a crate has never been opened by this player.
+func is_new_crate(key: String) -> bool:
+	return not _crates.has(key)
+
+
+func crate_is_full(key: String) -> bool:
+	return is_new_crate(key) or Time.get_unix_time_from_system() - _crates[key] > CRATE_REFILL * 60.0
+
+
+func empty_crate(key: String) -> void:
+	_crates[key] = int(Time.get_unix_time_from_system())
+	changed.emit()
+
+
+func crates_found(prefix: String) -> int:
+	return _crates.keys().filter(func(key: String) -> bool: return key.begins_with(prefix)).size()
 
 
 ## Pulls the bandana up or down. Returns false if the player has none.
@@ -153,7 +235,7 @@ func toggle_mask() -> bool:
 
 
 func equip(id: StringName) -> void:
-	if not owns(id) or is_equipped(id):
+	if is_equipped(id) or not (owns(id) or count(id) > 0):
 		return
 	match ITEMS[id]["kind"]:
 		"costume":
@@ -162,6 +244,10 @@ func equip(id: StringName) -> void:
 			if side_arms.size() >= MAX_SIDE_ARMS:
 				side_arms.pop_front()
 			side_arms.append(id)
+		"melee":
+			melee = id
+		"gadget":
+			gadget = id
 		"heavy":
 			if heavy_back == &"":
 				heavy_back = id
@@ -176,6 +262,8 @@ func unequip(id: StringName) -> void:
 	if id == costume and id != DEFAULT_COSTUME:
 		_wear(DEFAULT_COSTUME)
 	side_arms.erase(id)
+	if melee == id:
+		melee = &""
 	if heavy_back == id:
 		heavy_back = &""
 	if heavy_hip == id:
@@ -187,7 +275,8 @@ func unequip(id: StringName) -> void:
 func to_save() -> Dictionary:
 	return {
 		"owned": owned.keys(), "costume": costume, "side_arms": side_arms,
-		"heavy_back": heavy_back, "heavy_hip": heavy_hip,
+		"heavy_back": heavy_back, "heavy_hip": heavy_hip, "melee": melee,
+		"stock": stock, "gadget": gadget, "armour": armour, "crates": _crates,
 	}
 
 
@@ -196,7 +285,7 @@ func to_save() -> Dictionary:
 func from_save(data: Dictionary) -> void:
 	owned = {DEFAULT_COSTUME: true, STARTING_WEAPON: true}
 	for id: String in data.get("owned", []):
-		if ITEMS.has(StringName(id)):
+		if ITEMS.has(StringName(id)) and not Catalogue.is_stock(StringName(id)):
 			owned[StringName(id)] = true
 	side_arms.clear()
 	for id: String in data.get("side_arms", []):
@@ -207,6 +296,24 @@ func from_save(data: Dictionary) -> void:
 	var hip := str(data.get("heavy_hip", ""))
 	heavy_back = StringName(back) if _fits(back, "heavy") else &""
 	heavy_hip = StringName(hip) if _fits(hip, "heavy") and hip != back else &""
+	var fists := str(data.get("melee", ""))
+	melee = StringName(fists) if _fits(fists, "melee") else &""
+	stock.clear()
+	var saved_stock: Variant = data.get("stock")
+	if saved_stock is Dictionary:
+		for id: String in saved_stock:
+			var item := StringName(id)
+			if ITEMS.has(item) and Catalogue.is_stock(item) and int(saved_stock[id]) > 0:
+				stock[item] = mini(int(saved_stock[id]), ITEMS[item]["most"])
+	gadget = StringName(str(data.get("gadget", "")))
+	if gadget not in gadgets():
+		_pick_gadget()
+	armour = clampf(float(data.get("armour", 0.0)), 0.0, MAX_ARMOUR)
+	_crates.clear()
+	var saved_crates: Variant = data.get("crates")
+	if saved_crates is Dictionary:
+		for key: String in saved_crates:
+			_crates[key] = int(saved_crates[key])
 	var saved_costume := str(data.get("costume", ""))
 	costume = StringName(saved_costume) if _fits(saved_costume, "costume") else DEFAULT_COSTUME
 	Heat.witness_heat_multiplier = ITEMS[costume].get("heat", 1.0)
@@ -225,6 +332,11 @@ func reset() -> void:
 	mask_on = false
 	heavy_back = &""
 	heavy_hip = &""
+	melee = &""
+	stock.clear()
+	gadget = &""
+	armour = 0.0
+	_crates.clear()
 	_burned_costumes.clear()
 	_wear(DEFAULT_COSTUME)
 	changed.emit()

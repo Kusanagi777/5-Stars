@@ -21,6 +21,9 @@ const ROUTE_EVERY := 1.5
 ## Out in the real city the crew gets out this close, once the road runs out.
 const STREET_DEPLOY_DISTANCE := 35.0
 const CREW := 2
+## How fast a police car on burst tyres slows down.
+const FLAT_BRAKING := 9.0
+const COLOR_WRECK := Color(0.09, 0.085, 0.08)
 const COLOR_BODY := Color(0.9, 0.9, 0.92)
 
 var dispatch: PoliceDispatch
@@ -28,6 +31,8 @@ var dispatch: PoliceDispatch
 var is_roadblock := false
 ## True once the crew has got out. The car is then just an obstacle.
 var crew_deployed := false
+## Blown up: a burnt-out shell in the road.
+var is_wrecked := false
 ## Seconds since the crew got out.
 var deployed_time := 0.0
 
@@ -78,6 +83,14 @@ func _physics_process(delta: float) -> void:
 		if _player == null:
 			return
 	_ram_wait = maxf(_ram_wait - delta, 0.0)
+	if tyres_flat:
+		# It rolls to a stop, and the crew carry on without it.
+		speed = move_toward(speed, 0.0, FLAT_BRAKING * delta)
+		_drive(-global_basis.z * speed, delta)
+		speed = minf(speed, velocity.length())
+		if absf(speed) < 0.5:
+			_deploy_crew()
+		return
 
 	var wanted := Heat.stars >= 2
 	var sees_player := wanted and _sees(_player)
@@ -171,10 +184,50 @@ func _deploy_crew() -> void:
 		dispatch.spawn_reinforcement(global_position + global_basis.x * side * (SIZE.x / 2 + 0.7))
 
 
+## A blast near enough finishes the car, and whoever is still in it.
+func blow_up(share: float) -> void:
+	if share < 0.45:
+		super(share)
+		return
+	if is_wrecked:
+		return
+	is_wrecked = true
+	if not crew_deployed and not is_roadblock and _player != null:
+		# Nobody has to be told who did it: the radio went dead.
+		Heat.report_crime(&"murder_officer", Heat.new_crime_id(), global_position)
+	is_roadblock = false
+	crew_deployed = true
+	speed = 0.0
+	tyres_flat = true
+	window_broken = true
+	_burn_out()
+
+
+## Turns the car black, and leaves it smoking.
+func _burn_out() -> void:
+	for mesh: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = Greybox.material(COLOR_WRECK)
+	var smoke := CPUParticles3D.new()
+	smoke.amount = 24
+	smoke.lifetime = 2.2
+	smoke.position.y = 1.0
+	smoke.direction = Vector3.UP
+	smoke.spread = 14.0
+	smoke.gravity = Vector3(0, 1.0, 0)
+	smoke.initial_velocity_min = 0.8
+	smoke.initial_velocity_max = 2.0
+	smoke.scale_amount_min = 0.6
+	smoke.scale_amount_max = 1.8
+	var quad := QuadMesh.new()
+	quad.material = SmokeCloud.soft_material(Color(0.1, 0.1, 0.1, 0.5))
+	smoke.mesh = quad
+	add_child(smoke)
+
+
 func _sees(player: Player) -> bool:
 	var eyes := global_position + Vector3.UP * 1.2
 	var point := player.get_aim_point()
-	if eyes.distance_to(point) > minf(SIGHT_RANGE, player.hidden_range):
+	if eyes.distance_to(point) > minf(SIGHT_RANGE, player.hidden_range) or SmokeCloud.blocks(eyes, point):
 		return false
 	var query := PhysicsRayQueryParameters3D.create(eyes, point, 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()

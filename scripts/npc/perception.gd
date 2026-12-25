@@ -16,6 +16,24 @@ extends Node3D
 @export var body_range := 12.0
 
 var awareness := 0.0
+var _blind_left := 0.0
+
+
+func _ready() -> void:
+	set_process(false)
+
+
+func _process(delta: float) -> void:
+	_blind_left -= delta
+	if _blind_left <= 0.0:
+		set_process(false)
+
+
+## Sees nothing at all for a while.
+func blind(seconds: float) -> void:
+	_blind_left = maxf(_blind_left, seconds)
+	awareness = 0.0
+	set_process(true)
 
 
 func can_see(target: Player) -> bool:
@@ -25,12 +43,12 @@ func can_see(target: Player) -> bool:
 ## True if `point` is in range, inside the view cone and not behind a wall.
 func can_see_point(point: Vector3, max_range: float) -> bool:
 	var to_point := point - global_position
-	if to_point.length() > max_range:
+	if _blind_left > 0.0 or to_point.length() > max_range:
 		return false
 	if (-global_basis.z).angle_to(to_point) > deg_to_rad(fov_degrees) / 2:
 		return false
 	var query := PhysicsRayQueryParameters3D.create(global_position, point, 1)  # World only.
-	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty() and not SmokeCloud.blocks(global_position, point)
 
 
 ## The first body in view that nobody has found yet, or null.

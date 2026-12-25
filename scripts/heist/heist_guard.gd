@@ -11,7 +11,7 @@ const GRADES: Array[Dictionary] = [
 	{"health": 120.0, "damage": 10.0, "every": 0.8, "aim": 0.5, "range": 20.0, "sight": 16.0, "gun": &"pistol", "color": Color(0.16, 0.18, 0.24)},
 	{"health": 180.0, "damage": 9.0, "every": 0.5, "aim": 0.5, "range": 22.0, "sight": 18.0, "gun": &"smg", "color": Color(0.05, 0.05, 0.06)},
 	{"health": 200.0, "damage": 14.0, "every": 0.5, "aim": 0.55, "range": 32.0, "sight": 24.0, "gun": &"rifle", "color": Color(0.24, 0.27, 0.16)},
-	{"health": 150.0, "damage": 32.0, "every": 2.2, "aim": 0.85, "range": 60.0, "sight": 42.0, "gun": &"rifle", "color": Color(0.2, 0.22, 0.14)},
+	{"health": 150.0, "damage": 32.0, "every": 2.2, "aim": 0.85, "range": 60.0, "sight": 42.0, "gun": &"sniper_rifle", "color": Color(0.2, 0.22, 0.14)},
 ]
 ## One who stands at a post looks this far to either side of it.
 const SCAN := 0.9
@@ -52,6 +52,15 @@ func _foes() -> Array[Node3D]:
 	if not _player.is_riding and not _player.is_hidden:
 		foes.append(_player)
 	return foes
+
+
+func _pockets() -> StringName:
+	match grade:
+		Grade.SECURITY:
+			return &"guard"
+		Grade.BODYGUARD:
+			return &"tough"
+	return &"soldier"
 
 
 func _walk_beat() -> Vector3:

@@ -140,7 +140,7 @@ func _physics_process(delta: float) -> void:
 		turn_needed = wrapf(atan2(-beside.x, -beside.z) - rotation.y, -PI, PI)
 		if gone > PASS_LENGTH:
 			_pass_left = 0.0
-	if is_lost or blocked or (threatened and not _bolts and _scared_left <= 0.0):
+	if is_lost or tyres_flat or blocked or (threatened and not _bolts and _scared_left <= 0.0):
 		wanted_speed = 0.0
 	speed = move_toward(speed, wanted_speed, (BRAKING if wanted_speed < speed else ACCELERATION) * delta)
 	rotation.y += clampf(turn_needed * 2.5, -1.0, 1.0) * TURN_RATE * clampf(speed / (2.0 if _pass_left > 0.0 else 5.0), 0.0, 1.0) * delta

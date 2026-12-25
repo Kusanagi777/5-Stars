@@ -18,6 +18,12 @@ const COLOR_STRIP := Color(0.08, 0.08, 0.09)
 const COLOR_SPIKE := Color(0.75, 0.77, 0.8)
 const COLOR_FLAG := Color(1.0, 0.45, 0.05)
 
+## A strip of the player's own: how wide, how long it lies there, and how
+## many cars it stops.
+const OWN_HALF := 3.4
+const OWN_LASTS := 90.0
+const OWN_CARS := 3
+
 ## The ends of the strip, along this node's own x axis.
 var from_x := 0.0
 var to_x := 0.0
@@ -25,6 +31,11 @@ var to_x := 0.0
 var _left := LASTS
 var _was_z := NAN
 var _player: Player
+# Laid by the player, for the police and anyone else behind them.
+var _is_own := false
+var _cars_left := OWN_CARS
+# Which side of the strip each car was on last, by instance id.
+var _sides: Dictionary[int, float] = {}
 
 
 ## Where to lay a strip in front of a car, as {"at", "yaw", "half"}: the
@@ -112,8 +123,22 @@ static func create(spot: Dictionary) -> SpikeStrip:
 	return strip
 
 
+## A strip the player has put down.
+static func lay(at: Vector3, yaw: float) -> SpikeStrip:
+	var strip := SpikeStrip.new()
+	strip.name = "OwnSpikes"
+	strip.position = at
+	strip.rotation.y = yaw
+	strip.from_x = -OWN_HALF
+	strip.to_x = OWN_HALF
+	strip._left = OWN_LASTS
+	strip._is_own = true
+	return strip
+
+
 func _ready() -> void:
-	add_to_group(&"spike_strips")
+	if not _is_own:
+		add_to_group(&"spike_strips")
 	var low := minf(from_x, to_x)
 	var length := absf(to_x - from_x)
 	var pieces := maxi(int(length), 1)
@@ -127,6 +152,8 @@ func _ready() -> void:
 			for spike: float in [-0.25, 0.25]:
 				var prong := Greybox.box(self, "Spike", at + Vector3(spike * each, 0.11, row), Vector3(0.05, 0.14, 0.05), COLOR_SPIKE, false)
 				prong.rotation = Vector3(0.3, 0.6, 0.3)
+	if _is_own:
+		return
 	# A marker at the open end, which is where to aim for.
 	var post := Greybox.box(self, "Post", Vector3(to_x, _ground(to_x) + 0.35, 0), Vector3(0.2, 0.7, 0.2), COLOR_FLAG, false)
 	post.name = "Post"
@@ -140,6 +167,9 @@ func _ground(x: float) -> float:
 
 func _physics_process(delta: float) -> void:
 	_left -= delta
+	if _is_own:
+		_watch_road()
+		return
 	if _player == null:
 		_player = get_tree().get_first_node_in_group(&"player") as Player
 		return
@@ -151,10 +181,31 @@ func _physics_process(delta: float) -> void:
 	if car == null:
 		_was_z = NAN
 		return
+	if _crossed(car, _was_z):
+		car.puncture()
+	_was_z = to_local(car.global_position).z
+
+
+## True if a car has gone over the strip since it was at `was` along the
+## road, however fast that was.
+func _crossed(car: Car, was: float) -> bool:
 	var at := to_local(car.global_position)
-	# Over it since the last frame, however fast that was.
-	if not is_nan(_was_z) and signf(at.z) != signf(_was_z) and absf(at.z - _was_z) < 8.0 and car.is_grounded and absf(at.y) < 2.5:
-		var half := Car.SIZE.x / 2.0 - 0.1
-		if at.x + half > minf(from_x, to_x) and at.x - half < maxf(from_x, to_x):
+	if is_nan(was) or signf(at.z) == signf(was) or absf(at.z - was) >= 8.0 or not car.is_grounded or absf(at.y) >= 2.5:
+		return false
+	var half := Car.SIZE.x / 2.0 - 0.1
+	return at.x + half > minf(from_x, to_x) and at.x - half < maxf(from_x, to_x)
+
+
+## The player's own strip stops the police and anyone else but them.
+func _watch_road() -> void:
+	if _left <= 0.0 or _cars_left <= 0:
+		queue_free()
+		return
+	for car: Car in get_tree().get_nodes_in_group(&"police_cars") + get_tree().get_nodes_in_group(&"traffic"):
+		if car.driver != null or car.global_position.distance_to(global_position) > 30.0:
+			continue
+		var key := car.get_instance_id()
+		if not car.tyres_flat and _crossed(car, _sides.get(key, NAN)):
 			car.puncture()
-	_was_z = at.z
+			_cars_left -= 1
+		_sides[key] = to_local(car.global_position).z

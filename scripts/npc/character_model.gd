@@ -34,12 +34,6 @@ const TROUSERS: Array[Color] = [
 ]
 const SHOES: Array[Color] = [Color(0.07, 0.06, 0.06), Color(0.3, 0.2, 0.12), Color(0.85, 0.85, 0.85)]
 const DEFAULT_SHIRT := Color(0.75, 0.75, 0.72)
-## Gun models, cut from the Asimov Weapon Pack by tools/extract_weapons.gd.
-const GUNS := {
-	&"pistol": "pistol", &"silenced_pistol": "compact_pistol", &"tranquilliser": "compact_pistol",
-	&"shotgun": "shotgun", &"rifle": "rifle", &"smg": "smg",
-}
-const GUN_FOLDER := "res://assets/weapons/"
 const LOOPS: Array[StringName] = [
 	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Pistol_Idle", &"Pistol_Aim_Neutral",
 	&"Jump", &"Interact", &"Idle_Talking", &"Walk_Formal",
@@ -204,13 +198,13 @@ func tint(color: Color) -> void:
 			material.set_shader_parameter(&"shoes", SHOES[0])
 
 
-## Shows or hides a gun in the right hand. `weapon` is an item id.
+## Shows or hides a gun, or something to swing, in the right hand. `weapon` is an item id.
 func hold_gun(held: bool, weapon := &"pistol") -> void:
 	if held and weapon != _gun_id:
 		if _gun != null:
 			_gun.queue_free()
 		_gun_id = weapon
-		_gun = (load(GUN_FOLDER + GUNS.get(weapon, "pistol") + ".scn") as PackedScene).instantiate()
+		_gun = Arms.model(weapon)
 		_hand.add_child(_gun)
 	if _gun != null:
 		_gun.visible = held
@@ -473,6 +467,16 @@ func reload(seconds: float) -> void:
 func punch() -> void:
 	_jab = not _jab
 	act(&"Punch_Jab" if _jab else &"Punch_Cross", 1.6)
+
+
+## A swing of something held in the fist, in about `seconds`.
+func swing(seconds: float) -> void:
+	act(&"Sword_Attack", _library.get_animation(&"Sword_Attack").length / maxf(seconds, 0.2))
+
+
+## Something thrown overarm.
+func throw() -> void:
+	act(&"Punch_Cross", 1.3)
 
 
 func flinch() -> void:

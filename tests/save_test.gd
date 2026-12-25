@@ -30,6 +30,8 @@ func _run() -> void:
 	loadout.buy(&"hoodie")
 	loadout.buy(&"rifle")
 	loadout.buy(&"silenced_pistol")
+	loadout.buy(&"smoke")
+	loadout.buy(&"smoke")
 	loadout.equip(&"hoodie")
 	loadout.equip(&"rifle")
 	loadout.equip(&"silenced_pistol")
@@ -44,6 +46,7 @@ func _run() -> void:
 	_check(loadout.owns(&"hoodie") and loadout.owns(&"rifle") and loadout.owns(&"silenced_pistol"), "owned gear comes back")
 	_check(loadout.costume == &"hoodie" and loadout.heavy_back == &"rifle", "the costume and heavy weapon are still equipped")
 	_check(loadout.side_arms == [&"pistol", &"silenced_pistol"], "side arms are still equipped, in order (%s)" % [loadout.side_arms])
+	_check(loadout.count(&"smoke") == 2, "gadgets come back, counted")
 	_check(is_equal_approx(loadout.visibility_multiplier, 0.75), "the costume's effect applies again")
 
 	# --- Saving by itself. ---

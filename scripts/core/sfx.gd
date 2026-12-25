@@ -26,7 +26,7 @@ const SOUNDS := {
 	&"ui_close": "res://assets/sounds/ui_close.ogg",
 }
 ## Sounds made here rather than loaded from a file.
-const GENERATED: Array[StringName] = [&"siren", &"alarm", &"rotor", &"bark", &"kill", &"star_up", &"star_down", &"pickup", &"skid"]
+const GENERATED: Array[StringName] = [&"siren", &"alarm", &"rotor", &"bark", &"kill", &"star_up", &"star_down", &"pickup", &"skid", &"boom", &"hiss", &"burn"]
 const MIX_RATE := 22050
 ## How far away a sound in the world can be heard.
 const HEARING_RANGE := 45.0
@@ -49,6 +49,9 @@ func stream(sound: StringName) -> AudioStream:
 				&"star_down": _generated[sound] = _make_sting(false)
 				&"pickup": _generated[sound] = _make_pickup()
 				&"skid": _generated[sound] = _make_skid()
+				&"boom": _generated[sound] = _make_boom()
+				&"hiss": _generated[sound] = _make_hiss()
+				&"burn": _generated[sound] = _make_burn()
 				&"siren": _generated[sound] = _make_siren()
 				&"alarm": _generated[sound] = _make_alarm()
 				&"rotor": _generated[sound] = _make_rotor()
@@ -170,6 +173,31 @@ func _make_skid() -> AudioStreamWAV:
 	return _tone(0.5, func(t: float) -> float:
 		var squeal := sin(TAU * 1250.0 * t + 2.5 * sin(TAU * 24.0 * t))
 		return 0.22 * randf_range(-1.0, 1.0) + 0.2 * squeal * (0.7 + 0.3 * sin(TAU * 8.0 * t)))
+
+
+## An explosion: a crack, and a low rumble that rolls away after it.
+func _make_boom() -> AudioStreamWAV:
+	var state := [0.0]
+	return _once(_tone(1.6, func(t: float) -> float:
+		# Noise with the top taken off it, more so as it goes on.
+		state[0] = lerpf(state[0], randf_range(-1.0, 1.0), 0.06 + 0.5 * exp(-t * 14.0))
+		var thump := sin(TAU * (62.0 - 22.0 * t) * t) * exp(-t * 4.5)
+		return 1.9 * state[0] * exp(-t * 3.0) + 0.7 * thump))
+
+
+## Gas let out of a can.
+func _make_hiss() -> AudioStreamWAV:
+	return _once(_tone(1.8, func(t: float) -> float:
+		return 0.3 * randf_range(-1.0, 1.0) * minf(t * 30.0, 1.0) * exp(-t * 2.2)))
+
+
+## Petrol catching, and crackling for a while.
+func _make_burn() -> AudioStreamWAV:
+	var state := [0.0]
+	return _once(_tone(7.0, func(t: float) -> float:
+		state[0] = lerpf(state[0], randf_range(-1.0, 1.0), 0.12)
+		var crackle := randf_range(-0.8, 0.8) if randf() < 0.004 else 0.0
+		return (1.1 * state[0] * (0.5 + 1.2 * exp(-t * 3.0)) + crackle) * clampf(7.0 - t, 0.0, 1.0)))
 
 
 func _once(sound: AudioStreamWAV) -> AudioStreamWAV:

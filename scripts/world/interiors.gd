@@ -52,6 +52,16 @@ const LIGHTS := {
 ## What an occupant has worth taking, by how well off they are. The best
 ## off are banks and offices in towers, which are guarded to match.
 const WEALTH_VALUE := [0.5, 1.5, 5.0, 15.0]
+## How many rooms have some gear in them, and which list in
+## `Catalogue.FINDS` it comes off for each occupant.
+const GEAR_CHANCE := 0.45
+## Metres there must be between it and the middle of any furniture.
+const GEAR_ROOM := 0.75
+const GEAR_OF := {
+	FLAT: &"home", CORNER_SHOP: &"store_room", PHARMACY: &"medical", CLINIC: &"medical", NOODLE_SHOP: &"kitchen",
+	TEAHOUSE: &"kitchen", MAHJONG_PARLOUR: &"civilian", PAWN_SHOP: &"pawn", NET_CAFE: &"office", WORKSHOP: &"workshop",
+	OFFICE: &"office", TOWER_LOBBY: &"security", WAREHOUSE: &"store_room", BANK: &"security",
+}
 ## Seconds to crack a bank's vault, by how rich the bank is.
 const VAULT_TIME: Array[float] = [14.0, 14.0, 20.0, 30.0]
 
@@ -306,6 +316,7 @@ func _furnish(front: Dictionary) -> Node3D:
 		CLINIC: _clinic(plan)
 		BANK: _bank(plan)
 	_scene(plan)
+	_gear(plan, front)
 	if front.occupant in HOMELY:
 		_pictures(plan)
 	if not front.tidy:
@@ -676,6 +687,8 @@ func _bank(plan: Dictionary) -> void:
 	_cameras(plan, Vector3(-half + 0.45, 0, depth - 0.45))
 	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 2000, false, true)
 	var vault := _loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, VAULT_TIME[wealth], 40000, false, true)
+	if vault != null:
+		vault.tool_tag = &"safe"
 	if vault != null and wealth >= 2:
 		# The rich ones are wired straight to the police.
 		vault.completed.connect(func(player: Player) -> void:
@@ -823,6 +836,52 @@ func _scene(plan: Dictionary) -> void:
 		5:  # A caged songbird, the old Chongqing way.
 			_box(plan, "Cage", corner + Vector3(0, 1.9, 0), Vector3(0.35, 0.45, 0.35), GOLD.darkened(0.2), false)
 			_box(plan, "Bird", corner + Vector3(0, 1.85, 0), Vector3(0.1, 0.1, 0.14), Color(0.9, 0.8, 0.2), false)
+
+
+## The place along the walls with the most room round it, or INF if every
+## one of them is taken. The doorway is kept clear.
+func _bare_spot(plan: Dictionary) -> Vector3:
+	var x: float = plan.half - 0.45
+	var z: float = plan.depth - 0.4
+	var best := Vector3.INF
+	var most := GEAR_ROOM
+	for spot: Vector3 in [Vector3(-x, 0, 0.5), Vector3(x, 0, 0.5), Vector3(-x, 0, z / 2), Vector3(x, 0, z / 2),
+			Vector3(-x, 0, z), Vector3(x, 0, z), Vector3(0, 0, z)]:
+		var space := INF
+		for thing in (plan.room as Node3D).get_children():
+			if thing is Node3D and thing != plan.people:
+				space = minf(space, Vector2(thing.position.x - spot.x, thing.position.z - spot.z).length())
+		if space > most:
+			most = space
+			best = spot
+	return best
+
+
+## Something the player can use, left lying about, in some rooms. What it
+## is depends on who the place belongs to.
+func _gear(plan: Dictionary, front: Dictionary) -> void:
+	var chance := RandomNumberGenerator.new()
+	chance.seed = hash(front.id) + 7
+	var key := "%s/Gear" % plan.id
+	if chance.randf() > GEAR_CHANCE or _taken.has(key):
+		return
+	var at := _bare_spot(plan)
+	if at == Vector3.INF:
+		return
+	var id := Catalogue.pick(&"gangster" if _is_den(front) else GEAR_OF[front.occupant])
+	_box(plan, "GearBox", at + Vector3(0, 0.3, 0), Vector3(0.6, 0.6, 0.45), CARDBOARD)
+	var item := Arms.model(id) if Arms.is_known(id) else Arms.parcel()
+	item.position = at + Vector3(0, 0.67, 0)
+	item.rotation = Vector3(0, PI / 2, PI / 2) if Loadout.ITEMS[id]["kind"] in ["melee", "side_arm", "heavy"] else Vector3.ZERO
+	plan.room.add_child(item)
+	var take := Interactable.create("take the %s" % (Loadout.ITEMS[id]["name"] as String).to_lower(), 0.6,
+		&"store_robbery" if plan.shop else &"burglary", true, 0.9)
+	take.position = item.position
+	take.completed.connect(func(_player: Player) -> void:
+		_taken[key] = true
+		item.visible = false
+		get_tree().call_group(&"hud", &"say", Loadout.find(id)))
+	plan.room.add_child(take)
 
 
 ## The clutter of someone who does not tidy up.
@@ -1000,6 +1059,7 @@ func _safe(plan: Dictionary, prompt: String, at: Vector3, hold: float, value: in
 	var take := _loot(plan, "SafeCash", prompt, at, GOLD, hold, value, false)
 	if take == null:
 		return
+	take.tool_tag = &"safe"
 	_safes.get_or_add(plan.id, []).append(take)
 	if _codes.has(plan.id):
 		SafeCode.unlock(take)

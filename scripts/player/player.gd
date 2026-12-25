@@ -124,6 +124,29 @@ const VAULT_TIME := 0.45
 const CLIMB_TIME := 0.35
 const CLIMB_TIME_PER_METRE := 0.3
 const EYE_OFFSET := 0.3
+## Seconds to open something a charge has already blown.
+const BLOWN_TIME := 0.4
+## A heavy weapon hangs by its middle, which is above its grip, and close
+## in at the hip.
+const HOLSTER_DOWN := -0.22
+const HOLSTER_IN := 0.12
+## Climbing gloves: how high a jump can catch, and how fast ladders go by.
+const CLIMB_GLOVED := 3.3
+const LADDER_GLOVED := 1.5
+## The parachute: how fast it sinks and glides, how hard it brakes a fall,
+## and the room there must be underneath to open it.
+const GLIDE_SINK := 2.6
+const GLIDE_SPEED := 9.0
+const GLIDE_BRAKING := 45.0
+const GLIDE_STEERING := 9.0
+const GLIDE_ROOM := 3.0
+const COLOR_CANOPY := Color(0.85, 0.3, 0.12)
+## A shot of adrenaline: how much faster, and for how long.
+const ADRENALINE_PACE := 1.25
+const ADRENALINE_TIME := 10.0
+## The camera comes in close behind a scope.
+const SCOPE_DISTANCE := 0.5
+const SCOPE_OFFSET := 0.45
 ## Ducking down in a parked car: how slow it must be going, and from how
 ## near someone still sees the player through the window. Police who are
 ## looking for that very car come and look from further off.
@@ -159,6 +182,14 @@ var is_aiming: bool:
 		if vehicle != null:
 			return Input.is_action_pressed("drive_aim") and combat.can_fire_from_car and not is_stunned
 		return Input.is_action_pressed("aim") and combat.is_armed and carried == null and not is_stunned
+## True while looking down a scope.
+var is_scoped: bool:
+	get:
+		return is_aiming and vehicle == null and combat.zoom > 0.0
+## True while hanging from the parachute.
+var is_gliding := false
+## Seconds of adrenaline left.
+var adrenaline_left := 0.0
 ## The body slung over the player's shoulder, or null.
 var carried: Body
 ## The car the player is driving, or null.
@@ -274,6 +305,9 @@ var _surrender_alone := 0.0
 @onready var combat: PlayerCombat = $Combat
 ## Dealing with whoever the player is facing.
 var talk: PlayerTalk
+## Throwing, laying down and taking what is carried by number.
+var gadgets: PlayerGadgets
+var _canopy: Node3D
 ## The animated figure. Combat tells it when to shoot and reload.
 var model: CharacterModel
 var _steps: AudioStreamPlayer
@@ -288,6 +322,9 @@ func _ready() -> void:
 	talk = PlayerTalk.new()
 	talk.name = "Talk"
 	add_child(talk)
+	gadgets = PlayerGadgets.new()
+	gadgets.name = "Gadgets"
+	add_child(gadgets)
 	model = CharacterModel.create(&"player")
 	_visual.add_child(model)
 	_steps = AudioStreamPlayer.new()
@@ -307,6 +344,10 @@ func _input(event: InputEvent) -> void:
 		_on_controller = true
 	elif event is InputEventKey or event is InputEventMouseButton:
 		_on_controller = false
+
+
+func is_on_controller() -> bool:
+	return _on_controller
 
 
 ## True when cover stands between the player and `point`. Leaning out to
@@ -420,7 +461,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not combat.wheel_open:
-		var sensitivity := mouse_sensitivity * (AIM_LOOK_SCALE if is_aiming else 1.0)
+		var sensitivity := mouse_sensitivity * _look_scale()
 		_look_idle = 0.0
 		_pivot.rotation.y -= event.relative.x * sensitivity
 		_spring_arm.rotation.x = clampf(
@@ -444,9 +485,10 @@ func stun(duration: float) -> void:
 
 
 ## Being shot. At zero health the player goes down, which costs the same as
-## being arrested.
-func take_damage(amount: float) -> void:
-	health -= amount
+## being arrested. What is worn takes its share first, except of harm that
+## gets `past_armour`, such as a fall.
+func take_damage(amount: float, past_armour := false) -> void:
+	health -= amount if past_armour else Loadout.absorb(amount)
 	_since_hurt = 0.0
 	_shake_left = SHAKE_TIME
 	Juice.shake(clampf(amount / 40.0, 0.2, 0.6))
@@ -464,11 +506,19 @@ func revive() -> void:
 	health = max_health
 	_stun_left = 0.0
 	velocity = Vector3.ZERO
+	adrenaline_left = 0.0
+	_fold_parachute()
+
+
+## Runs faster for a while.
+func take_adrenaline() -> void:
+	adrenaline_left = ADRENALINE_TIME
 
 
 func _physics_process(delta: float) -> void:
 	_stun_left = maxf(_stun_left - delta, 0.0)
 	_since_hurt += delta
+	adrenaline_left = maxf(adrenaline_left - delta, 0.0)
 	if _since_hurt >= REGEN_DELAY:
 		health = minf(health + REGEN_RATE * delta, max_health)
 	_update_stick_look(delta)
@@ -499,11 +549,14 @@ func _physics_process(delta: float) -> void:
 		else:
 			_update_interaction(delta)
 
-	if not is_on_floor():
+	_update_parachute()
+	if is_gliding:
+		velocity.y = move_toward(velocity.y, -GLIDE_SINK, GLIDE_BRAKING * delta)
+	elif not is_on_floor():
 		velocity += get_gravity() * delta
 	elif Input.is_action_just_pressed("jump") and not is_crouching and not is_stunned and carried == null:
 		# A jump beside something climbable is a climb onto it.
-		if _try_climb(facing, CLIMB_JUMPING, false):
+		if _try_climb(facing, _jump_reach(), false):
 			return
 		velocity.y = jump_velocity
 		Sfx.play(&"jump", -8.0)
@@ -535,7 +588,9 @@ func _physics_process(delta: float) -> void:
 	elif is_crouching:
 		speed = crouch_speed
 	elif is_sprinting:
-		speed = sprint_speed * Upgrades.faster(&"running")
+		speed = sprint_speed * Upgrades.faster(&"running") * Loadout.pace
+	if adrenaline_left > 0.0:
+		speed *= ADRENALINE_PACE
 	if carried != null:
 		speed *= carry_speed_multiplier
 	_land_slow_left = maxf(_land_slow_left - delta, 0.0)
@@ -555,6 +610,11 @@ func _physics_process(delta: float) -> void:
 			rate = SPRINT_ACCELERATION
 		else:
 			rate = GROUND_ACCELERATION
+	if is_gliding:
+		# It always sails forward some, and goes where the stick says.
+		var along := direction if not direction.is_zero_approx() else facing * 0.6
+		wanted = Vector2(along.x, along.z) * GLIDE_SPEED
+		rate = GLIDE_STEERING
 	ground = ground.move_toward(wanted, rate * delta)
 	velocity.x = ground.x
 	velocity.z = ground.y
@@ -583,7 +643,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	if is_on_floor() and not was_on_floor and not is_climbing:
 		if fall_speed > SAFE_FALL_SPEED:
-			take_damage((fall_speed - SAFE_FALL_SPEED) * FALL_DAMAGE)
+			take_damage((fall_speed - SAFE_FALL_SPEED) * FALL_DAMAGE, true)
 		if fall_speed > LAND_SPEED and _air_time > AIRBORNE_TIME:
 			var hard := fall_speed > HARD_LAND_SPEED
 			model.land(hard)
@@ -682,7 +742,7 @@ func _update_climbing(direction: Vector3, delta: float) -> bool:
 		_ladder_ignore = 0.5
 		velocity = -ladder.into_wall * 3.0
 		return false
-	velocity.y = climb * CLIMB_SPEED
+	velocity.y = climb * CLIMB_SPEED * (LADDER_GLOVED if Loadout.owns(&"climbing_gloves") else 1.0)
 	if global_position.y >= ladder.top + 0.05 and climb > 0.0:
 		# Over the top: step onto the ledge.
 		velocity = ladder.into_wall * walk_speed
@@ -692,6 +752,60 @@ func _update_climbing(direction: Vector3, delta: float) -> bool:
 	var into := ladder.into_wall
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(-into.x, -into.z), turn_speed * delta)
 	return true
+
+
+## How high a jump can catch hold of something.
+func _jump_reach() -> float:
+	return CLIMB_GLOVED if Loadout.owns(&"climbing_gloves") else CLIMB_JUMPING
+
+
+## Jump in mid air opens the parachute, and again lets go of it.
+func _update_parachute() -> void:
+	if is_gliding:
+		if is_on_floor() or is_climbing or is_stunned or global_position.y < Terrain.WATER_LEVEL or Input.is_action_just_pressed("jump"):
+			_fold_parachute()
+		return
+	if (
+		not Input.is_action_just_pressed("jump") or is_on_floor() or is_climbing or is_stunned or carried != null
+		or _air_time < AIRBORNE_TIME or not Loadout.owns(&"parachute")
+	):
+		return
+	var under := PhysicsRayQueryParameters3D.create(global_position, global_position + Vector3.DOWN * GLIDE_ROOM, 1, [get_rid()])
+	if not get_world_3d().direct_space_state.intersect_ray(under).is_empty():
+		return
+	is_gliding = true
+	if _canopy == null:
+		_canopy = _make_canopy()
+		_visual.add_child(_canopy)
+	_canopy.visible = true
+	_canopy.create_tween().tween_property(_canopy, "scale", Vector3.ONE, 0.25).from(Vector3(0.2, 0.4, 0.2))
+	Sfx.play(&"hiss", -8.0, 0.6)
+
+
+func _fold_parachute() -> void:
+	is_gliding = false
+	if _canopy != null:
+		_canopy.visible = false
+
+
+## A wing of seven panels bent over the player's head, and its lines.
+static func _make_canopy() -> Node3D:
+	const PANELS := 7
+	const ARC := 1.9
+	const HIGH := 4.6
+	const WIDE := 3.4
+	var canopy := Node3D.new()
+	for index in PANELS:
+		var turn := (float(index) / (PANELS - 1) - 0.5) * ARC
+		var at := Vector3(sin(turn) * WIDE, HIGH - WIDE * 0.5 + cos(turn) * WIDE * 0.5, 0)
+		var color := COLOR_CANOPY if index % 2 == 0 else Color(0.92, 0.9, 0.85)
+		var panel := Greybox.box(canopy, "Panel", at, Vector3(WIDE * ARC / PANELS * 1.02, 0.12, 1.9), color, false)
+		panel.rotation.z = -turn * 0.62
+		if index % 2 == 0:
+			var hand := Vector3(signf(turn) * 0.22, 1.5, 0)
+			var line := Greybox.box(canopy, "Line", (at + hand) / 2.0, Vector3(0.015, at.distance_to(hand), 0.015), Color(0.2, 0.2, 0.2), false)
+			line.quaternion = Quaternion(Vector3.UP, (at - hand).normalized())
+	return canopy
 
 
 ## Climbing by context. Jumping into something catches its top; running
@@ -707,7 +821,7 @@ func _update_contextual_climb(direction: Vector3, delta: float) -> bool:
 	if not is_on_floor():
 		# In the air and rising or just past the top: grab what is in front.
 		_push_time = 0.0
-		return velocity.y > -3.0 and _air_time < 0.7 and _try_climb(toward, CLIMB_JUMPING, false)
+		return velocity.y > -3.0 and _air_time < 0.7 and _try_climb(toward, _jump_reach(), false)
 	if not pushing:
 		_push_time = 0.0
 		return false
@@ -836,7 +950,12 @@ func _update_mantle(delta: float) -> void:
 ## Keeps the animation and the footsteps in step with how the player moves.
 func _update_figure(delta: float) -> void:
 	var ground_speed := Vector2(velocity.x, velocity.z).length()
-	model.hold_gun(combat.is_armed and carried == null, combat.drawn)
+	model.visible = not is_scoped
+	if combat.is_armed:
+		model.hold_gun(carried == null, combat.drawn)
+	else:
+		model.hold_gun(combat.is_melee_out and carried == null, Loadout.melee)
+	_show_holsters()
 	model.move(ground_speed if is_on_floor() else 0.0, delta, combat.is_armed and carried == null, is_crouching,
 		_air_time > AIRBORNE_TIME, is_aiming, is_climbing or (_hold_time > 0.0 and focused != null))
 	# Creeping along crouched makes no sound.
@@ -851,6 +970,7 @@ func _update_figure(delta: float) -> void:
 ## Gets behind the wheel. The car reads the controls from here on.
 func enter_vehicle(car: Car) -> void:
 	drop_carried()
+	_fold_parachute()
 	_cancel_interaction()
 	focused = null
 	talk.cancel()
@@ -920,7 +1040,7 @@ func tumble(moving: Vector3, damage: float) -> void:
 	model.land(true)
 	_land_slow_left = HARD_LAND_SLOW_TIME
 	Sfx.play(&"jump", -2.0)
-	take_damage(minf(damage, health - 1.0))
+	take_damage(minf(damage, health - 1.0), true)
 
 
 ## Slings a body over the player's shoulder.
@@ -991,6 +1111,10 @@ func _update_camera(delta: float) -> void:
 		distance = AIM_DISTANCE
 		offset = AIM_SHOULDER_OFFSET
 		fov = AIM_FOV
+		if is_scoped:
+			distance = SCOPE_DISTANCE
+			offset = SCOPE_OFFSET
+			fov = combat.zoom
 	elif is_sprinting:
 		fov += SPRINT_FOV
 	_update_lock_on(delta)
@@ -1059,14 +1183,20 @@ func _update_stick_look(delta: float) -> void:
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
 	if look.length() > 0.1:
 		_look_idle = 0.0
-	if is_aiming:
-		look *= AIM_LOOK_SCALE
+	look *= _look_scale()
 	# The world slows down for Focus; looking round does not.
 	look /= combat.time_scale
 	_pivot.rotation.y -= look.x * stick_look_speed * delta
 	_spring_arm.rotation.x = clampf(
 		_spring_arm.rotation.x - look.y * stick_look_speed * 0.7 * delta, min_pitch, max_pitch
 	)
+
+
+## The view turns slower when aiming, and slower still down a scope.
+func _look_scale() -> float:
+	if not is_aiming:
+		return 1.0
+	return AIM_LOOK_SCALE * (combat.zoom / AIM_FOV if is_scoped else 1.0)
 
 
 func _update_crouch(delta: float) -> void:
@@ -1135,14 +1265,39 @@ func _can_reach(target: Interactable) -> bool:
 
 ## Tools shorten the jobs they are made for.
 func _required_hold_time() -> float:
+	if focused.is_blown:
+		return BLOWN_TIME
 	return focused.hold_time * Loadout.time_multiplier(focused.tool_tag) * Upgrades.less(&"quick_hands")
 
 
 func _show_loadout() -> void:
 	model.tint(CharacterModel.outfit(Loadout.ITEMS[Loadout.costume]["color"]))
-	_back_weapon.visible = Loadout.heavy_back != &""
-	_hip_weapon.visible = Loadout.heavy_hip != &""
+	_holster(_back_weapon, Loadout.heavy_back)
+	_holster(_hip_weapon, Loadout.heavy_hip)
 	model.cover_face(Loadout.face_covered, Loadout.COLOR_BANDANA if Loadout.mask_on else Loadout.ITEMS[Loadout.costume]["color"])
+
+
+## Hangs a heavy weapon on the back or the hip for everyone to see.
+func _holster(place: MeshInstance3D, id: StringName) -> void:
+	place.visible = id != &""
+	if place.get_meta(&"holds", &"") == id:
+		return
+	place.set_meta(&"holds", id)
+	for old in place.get_children():
+		old.queue_free()
+	if id != &"":
+		var arm := Arms.model(id)
+		# Muzzle up, flat against the body.
+		arm.rotation = Vector3(-PI / 2, PI / 2, 0)
+		arm.position = Vector3(-HOLSTER_IN if place == _hip_weapon else 0.0, HOLSTER_DOWN, 0.0)
+		place.add_child(arm)
+
+
+## What is in the hands is not on the back.
+func _show_holsters() -> void:
+	for place: MeshInstance3D in [_back_weapon, _hip_weapon]:
+		for arm: Node3D in place.get_children():
+			arm.visible = place.get_meta(&"holds", &"") != combat.drawn
 
 
 func _cancel_interaction() -> void:

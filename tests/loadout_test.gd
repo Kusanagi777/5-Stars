@@ -92,6 +92,15 @@ func _run() -> void:
 	loadout.unequip(&"rifle")
 	_check(loadout.heavy_hip == &"" and not player.get_node("Visual/HipWeapon").visible, "unequipping clears the slot")
 
+	# --- Gadgets are counted and used up. ---
+	wallet.add_cash(5000)
+	var most: int = loadout.ITEMS[&"smoke"]["most"]
+	for i in most:
+		_check(loadout.buy(&"smoke"), "smoke grenade %d of %d can be bought" % [i + 1, most])
+	_check(loadout.count(&"smoke") == most and not loadout.buy(&"smoke"), "no more than that can be carried")
+	loadout.use_up(&"smoke")
+	_check(loadout.count(&"smoke") == most - 1, "using one takes it away")
+
 	# --- A visible heavy weapon in front of an officer. ---
 	dispatch.process_mode = Node.PROCESS_MODE_INHERIT
 	var officer: CharacterBody3D = get_nodes_in_group("officers")[0]
@@ -118,14 +127,20 @@ func _run() -> void:
 	_check(shop.is_open and paused, "trading with the dealer opens the shop and pauses the game")
 	await process_frame
 	var upgrades: Node = root.get_node("Upgrades")
-	_check(shop._rows.get_child_count() == loadout.ITEMS.size() + upgrades.STATS.size(),
-		"the shop lists every item and every upgrade")
+	var listed := 0
+	for page in shop.SECTIONS.size():
+		shop.show_section(page)
+		listed += shop._rows.get_child_count()
+	_check(listed == loadout.ITEMS.size() + upgrades.STATS.size(),
+		"the pages of the shop list every item and every upgrade (%d)" % listed)
 	shop.close()
 	_check(not shop.is_open and not paused, "closing the shop resumes the game")
 	shop.open_loadout()
 	await process_frame
 	await process_frame
-	_check(shop._rows.get_child_count() == loadout.owned.size(), "the loadout screen lists only what is owned")
+	shop.show_section(0)
+	var guns: Array = loadout.owned.filter(func(id: StringName) -> bool: return loadout.ITEMS[id]["kind"] in ["side_arm", "heavy"])
+	_check(shop._rows.get_child_count() == guns.size(), "the loadout screen lists only what is owned")
 	shop.close()
 
 	print("Loadout test: %s" % ("PASSED" if _failures == 0 else "%d FAILED" % _failures))
