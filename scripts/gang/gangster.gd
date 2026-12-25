@@ -127,6 +127,10 @@ func _fall() -> Body:
 	return body
 
 
+func _pockets() -> StringName:
+	return &"tough" if is_tough else &"gangster"
+
+
 func _update_indicator() -> void:
 	super()
 	if _speech_left <= 0.0 and not is_reloading:

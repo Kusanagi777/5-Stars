@@ -33,6 +33,7 @@ func _physics_process(delta: float) -> void:
 		if _player == null:
 			return
 	_gun_wait = maxf(_gun_wait - delta, 0.0)
+	_dazed_left = maxf(_dazed_left - delta, 0.0)
 	_since_shot += delta
 	_speech_left = maxf(_speech_left - delta, 0.0)
 	if _reload_left > 0.0:
@@ -63,7 +64,7 @@ func _physics_process(delta: float) -> void:
 func _clear_shot(target: Node3D) -> bool:
 	var from := global_position + CHEST + Vector3.UP * 0.3
 	var to := (target as Player).get_aim_point() if target is Player else target.global_position + CHEST
-	if from.distance_to(to) > gun_range:
+	if from.distance_to(to) > gun_range or _dazed_left > 0.0 or SmokeCloud.blocks(from, to):
 		return false
 	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()

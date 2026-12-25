@@ -31,6 +31,9 @@ var wake_left := WAKE_TIME
 ## The key id of this person's car, or 0 if they have none on them.
 var car_key := 0
 
+## What might be found on them besides cash: a table in `Catalogue.FINDS`.
+var pockets := &""
+
 var _color := Color.GRAY
 var _kind := &"civilian"
 var _cash := 0
@@ -143,6 +146,9 @@ func _on_used(player: Player) -> void:
 		player.pick_up(self)
 	else:
 		Wallet.add_cash(_cash)
+		var found_id := Catalogue.on_body(pockets)
+		if found_id != &"":
+			get_tree().call_group(&"hud", &"say", Loadout.find(found_id))
 		_offer_pick_up("pick up the body")
 
 

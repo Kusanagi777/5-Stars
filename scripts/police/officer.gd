@@ -114,6 +114,7 @@ var _insult_left := 0.0
 var _speech := ""
 var _speech_left := 0.0
 var _stagger_left := 0.0
+var _dazed_left := 0.0
 var dispatch: PoliceDispatch
 ## Set by dispatch. Decides this officer's side in a chase and their slice
 ## of a search, so that officers spread out instead of bunching up.
@@ -253,6 +254,17 @@ func take_damage(amount: float) -> bool:
 	return health <= 0.0
 
 
+## Blind and helpless for a while: a flash in the eyes, or a shock.
+func daze(seconds: float) -> void:
+	_dazed_left = maxf(_dazed_left, seconds)
+	_stagger_left = maxf(_stagger_left, seconds)
+	_gun_wait = maxf(_gun_wait, seconds)
+	_taser_aim = 0.0
+	arrest_progress = 0.0
+	perception.blind(seconds)
+	_model.flinch()
+
+
 func die(crime: StringName, crime_id: int) -> void:
 	_leave_body(UNIFORM_COLOR, crime, crime_id)
 
@@ -278,12 +290,20 @@ func _leave_body(color: Color, crime: StringName, crime_id: int, kind := &"polic
 	elif is_armed_response:
 		color = ARMED_RESPONSE_COLOR
 	var body := Body.create(color, crime, crime_id, randi_range(cash_min, cash_max), kind)
+	body.pockets = _pockets()
 	get_parent().add_child(body)
 	body.global_transform = global_transform
 	# Thrown the way whatever killed them was going, or crumpling on the spot.
 	body.go_limp(get_meta(&"impact", velocity * 0.5))
 	queue_free()
 	return body
+
+
+## What might be found on them, as a table in `Catalogue.FINDS`.
+func _pockets() -> StringName:
+	if is_armed_response or is_armed_guard:
+		return &"armed_response"
+	return &"guard" if is_guard else &"officer"
 
 
 ## Drop whatever the officer was doing, after the player has been caught.
@@ -433,7 +453,8 @@ func _patrol(delta: float, wanted: bool) -> Vector3:
 ## true while the guard has left the beat to do it.
 func _shadow(delta: float) -> bool:
 	var armed: bool = _player.combat.is_armed
-	var suspect := armed or _player.is_crouching
+	# Nobody wonders what someone in work clothes is doing down there.
+	var suspect: bool = armed or (_player.is_crouching and not Loadout.ITEMS[Loadout.costume].get("belongs", false))
 	if suspect and _player.vehicle == null and _flat_distance(_player.global_position) < SHADOW_RANGE and perception.can_see(_player):
 		_shadow_left = SHADOW_MEMORY
 		_shadow_point = _player.global_position

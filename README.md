@@ -25,7 +25,10 @@ response climbs through five stars.
 | Give yourself up (gun away, police in sight) | Hold F | Hold right bumper |
 | Duck down in a stopped car | Hold Ctrl or C | Hold B |
 | Attack | Left click | Right trigger |
-| Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists | Bumpers or D-pad left and right cycle |
+| Change weapon | 1 and 2 side arms, 3 back, 4 hip, Q fists or melee | Hold the left bumper for the wheel |
+| Use the gadget in hand | Z or middle click | D-pad right |
+| Next gadget | 5 | D-pad left |
+| Parachute, once you own one | Space in mid air | A in mid air |
 | Talk (no weapon drawn): greet, taunt | Hold right click, then E or R | Hold left trigger, then X or right-stick click |
 | Drop what you carry | G | D-pad down |
 | Drive: accelerate | W | Right trigger |
@@ -34,13 +37,15 @@ response climbs through five stars.
 | Drive: handbrake | Space | A |
 | Drive: aim a side arm | Right click | Left bumper |
 | Drive: fire | Left click | Right bumper |
+| Drive: change side arm | 1 and 2 | Hold left bumper, D-pad left or right |
 | Drive: shove the door open (no side arm drawn) | Left click | Right bumper |
 | Drive: auto-drive to your marker, on or off | T | Click the left stick |
 | Drive: get out, or jump out at speed | E | X |
 | Free the mouse | Esc (click to capture it again) | |
 
 On-screen prompts follow whichever device you touched last. In the shop, the
-stick or d-pad moves, A chooses, and B or Y closes.
+stick or d-pad moves, the bumpers (or Q and E) turn the page, A chooses, and B
+or Y closes.
 
 ## Status
 
@@ -102,7 +107,7 @@ A city block dressed in free low-poly models, with animated characters and sound
   empty or on R or a right-stick click. Spare ammunition is unlimited for
   now. Officers reload after eight shots, shown as RELOADING over their
   heads.
-- **Combat.** You start with a pistol (press 1 to draw it). Fists, pistol, silenced pistol, shotgun and rifle. Whatever is
+- **Combat.** You start with a pistol (press 1 to draw it). For the rest see Weapons, gadgets and gear. Whatever is
   under the crosshair within range is hit. Ammunition is unlimited for now.
 - **Killing.** Search the body for cash. Anyone who sees the attack reports it,
   and so does anyone who finds the body later. Killing a witness before they
@@ -268,6 +273,37 @@ The city is four districts, one in each quarter of the map, separated by two wid
 | The Slums (south-east) | Eight houses with no alarms, tenements | No patrol, busy pavements | 30% less |
 
 Each district's main block is laid out by hand in `scripts/world/city_block.gd`; its other three blocks are the same plan mirrored. Cars reach 26 m/s on a highway against 18 on a street. Police cars find their way along the grid (`scripts/world/roads.gd`), and roadblocks go up on the roads nearest the player, with enough cars to close a highway. District data is in `scripts/world/districts.gd`.
+
+## Weapons, gadgets and gear
+
+There are 58 things to own, all in `scripts/core/catalogue.gd` with their prices
+and numbers. The dealer sells them on six pages, and opens up the dearer ones as
+you rise in rank. Prices are first guesses.
+
+- **Guns.** Side arms: pistol, silenced pistol, tranquilliser, stun gun, heavy
+  revolver, sawn-off shotgun and machine pistol. Heavy: shotgun, submachine gun,
+  combat shotgun, rifle, sniper rifle (aiming looks down the scope), machine
+  gun, grenade launcher and rocket launcher. The launchers use up the grenades
+  and rockets you carry.
+- **Melee.** Brass knuckles, bat, knife, machete and sledgehammer take the place
+  of fists. A knife kills outright anyone who has not seen you.
+- **Gadgets** are used up, and you carry a few of each: smoke, noisemaker,
+  molotov, first aid kit, flashbang, grenade, spike strip, adrenaline, body
+  armour, signal jammer and remote charge. They work from a car too. With a
+  charge out, the gadget button sets it off. Blasts wreck police cars, open
+  locked doors and safes, and are reported as explosions.
+- **Tools** work just by owning them. New ones: angle grinder, safe drill,
+  hiking pack, cargo rig, running shoes, climbing gloves, parachute, laser
+  sight, extended magazines, suppressors and run-flat tyres.
+- **Clothes.** Tracksuit, work overalls, tailored suit and riot gear join the
+  hoodie and ski mask.
+- **Finding things.** Weapon crates are hidden on rooftops and in alleys of the
+  old centre, and beside roads across the real city. The first time
+  you open one it has a piece of gear you do not own and two gadgets; after that
+  it has two gadgets again every 20 minutes. Officers, guards, gang members,
+  soldiers and now and then a passer-by have something on them when searched. About
+  half the rooms you can enter have something left lying about that suits whoever
+  lives or works there.
 
 ## Upgrades
 
@@ -451,7 +487,7 @@ Tuned with Grand Theft Auto as the reference: a character with weight, and guns 
 ## Gunfights
 
 - **Cover.** F or RB presses the player up against the nearest wall, car or dumpster within reach. Low cover is crouched behind. Move left and right to slide along it; pull away, jump, sprint or press the button again to leave. Behind cover, police on the far side hit only 15% as often. Aiming leans out and gives the protection up.
-- **Weapon wheel.** Hold X or LB: time slows to a quarter, and the right stick or mouse picks from fists, the two side arms and the two heavy weapons. Letting go draws it. The D-pad and number keys still work.
+- **Weapon wheel.** Hold X or LB: time slows to a quarter, and the right stick or mouse picks from fists or your melee weapon, the two side arms and the two heavy weapons. D-pad left or 5 changes the gadget while it is open. Letting go draws it. The number keys still work.
 - **Reactions.** Anyone who is hit staggers and stops moving and shooting for 0.4 seconds. A shot above shoulder height is a headshot and does two and a half times the damage. Shots throw a puff of blood from people and dust from everything else.
 - **Chase camera.** At the wheel, a view left alone for a second settles low behind the car.
 

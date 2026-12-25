@@ -19,6 +19,9 @@ const LAYER := 8  # Physics layer 4, "interactable".
 @export var restock_time := 0.0
 
 var enabled := true
+## True once a charge has gone off beside it: there is nothing left to
+## force, and the next use takes no time.
+var is_blown := false
 ## Optional extra condition, called with the player. Lets something be
 ## usable only in the right circumstances, such as while carrying a body.
 var usable_when := Callable()
@@ -80,6 +83,7 @@ func cancel() -> void:
 
 func complete(player: Player) -> void:
 	cancel()
+	is_blown = false
 	if crime != &"" and crime != &"kidnapping":
 		Profile.job_done(last_crime_id)
 	if one_shot:

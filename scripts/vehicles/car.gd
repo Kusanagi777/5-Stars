@@ -712,6 +712,10 @@ func _spring(delta: float) -> void:
 func puncture() -> void:
 	if tyres_flat:
 		return
+	if driver != null and Loadout.owns(&"run_flats"):
+		Juice.shake(0.3)
+		get_tree().call_group(&"hud", &"say", "Your run-flat tyres held")
+		return
 	tyres_flat = true
 	_pull = FLAT_PULL * (1.0 if randf() < 0.5 else -1.0)
 	_bounce_speed = -1.4
@@ -721,6 +725,15 @@ func puncture() -> void:
 		Juice.shake(0.45)
 		driver.kick_camera(0.08)
 		get_tree().call_group(&"hud", &"warn", "Your tyres have burst. Find another car, or a respray bay to fix them", 6.0)
+
+
+## Something has gone off beside the car. `share` is how much of the blast
+## reached it, from 0 to 1.
+func blow_up(share: float) -> void:
+	window_broken = true
+	speed *= 1.0 - share * 0.7
+	puncture()
+	_bounce_speed += 3.0 * share
 
 
 ## Parks the car somewhere else in the city, to settle onto the ground.

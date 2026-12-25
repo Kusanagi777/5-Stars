@@ -188,6 +188,8 @@ func _has_line_to(player: Player) -> bool:
 	var point := player.get_aim_point()
 	if global_position.distance_to(point) > minf(SIGHT_RANGE, player.hidden_range):
 		return false
+	if SmokeCloud.blocks(global_position, point):
+		return false
 	var query := PhysicsRayQueryParameters3D.create(global_position + Vector3.DOWN * 1.5, point, 1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 

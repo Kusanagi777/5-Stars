@@ -26,10 +26,10 @@ var _warning_left := 0.0
 @onready var _crosshair: ColorRect = $Crosshair
 @onready var _controls: Label = $Controls
 
-const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   P phone   H bandana   Click attack   Right-click aim   R reload   V focus   1-4 draw weapon   Q holster   F cover (hold to surrender)   Hold X weapon wheel   G drop"
-const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Hold Ctrl duck when stopped   Click (no gun) shove door   T auto-drive   H bandana   M map   E get out, or jump out at speed"
-const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire or shove door   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad left/right change weapon, down bandana   L3 auto-drive   View map   X get out, or jump out at speed"
-const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   L3+R3 focus   RB cover (hold to surrender)   Hold LB weapon wheel   D-pad left/right change weapon, up phone, down bandana"
+const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   P phone   H bandana   Click attack   Right-click aim   R reload   V focus   1-4 draw weapon   Q holster   F cover (hold to surrender)   Hold X weapon wheel   Z use gadget   5 next gadget   G drop"
+const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Z use gadget   Hold Ctrl duck when stopped   Click (no gun) shove door   T auto-drive   H bandana   M map   E get out, or jump out at speed"
+const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire or shove door   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad right use gadget, left next gadget (LB held: side arm), down bandana   L3 auto-drive   View map   X get out, or jump out at speed"
+const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   L3+R3 focus   RB cover (hold to surrender)   Hold LB weapon wheel   D-pad right use gadget, left next gadget, up phone, down bandana"
 
 ## True once the last thing the player touched was a controller.
 const HIT_MARKER_TIME := 0.25
@@ -70,8 +70,10 @@ var _hit_marker: Label
 var _verdict: ColorRect
 var _verdict_label: Label
 var _verdict_left := 0.0
+var _gear: GearDisplay
 var _wheel: Control
 var _wheel_labels: Array[Label] = []
+var _wheel_gadget: Label
 var _busted_text := ""
 var _weapon_icon: TextureRect
 var _health_icon: TextureRect
@@ -143,6 +145,9 @@ func _ready() -> void:
 	_car_tag = _description_tag()
 	_add_focus_bar()
 	_add_hurt_edges()
+	_gear = GearDisplay.new()
+	add_child(_gear)
+	move_child(_gear, 2)
 	Juice.popup.connect(_on_popup)
 	_dress()
 	_career = CareerPanel.new()
@@ -213,6 +218,11 @@ func warn(text: String, seconds := 4.0) -> void:
 	_warning_left = seconds
 
 
+## Blinds the player for a moment, as a flashbang does.
+func white_out(strength: float) -> void:
+	_gear.white_out(strength)
+
+
 func _update_minimap(player: Player, delta: float) -> void:
 	_minimap.centre = CityMap.flat(player.global_position)
 	_minimap.turn = player.camera_yaw()
@@ -271,9 +281,9 @@ func _weapon_picture(weapon_name: String) -> StringName:
 	var lower := weapon_name.to_lower()
 	if lower.contains("shotgun"):
 		return &"shotgun"
-	if lower.contains("rifle"):
+	if lower.contains("rifle") or lower.contains("submachine") or lower.contains("machine gun"):
 		return &"rifle"
-	if lower.contains("pistol"):
+	if lower.contains("pistol") or lower.contains("revolver") or lower.contains("stun gun"):
 		return &"pistol"
 	return &""
 
@@ -310,6 +320,15 @@ func _update_wheel(combat: PlayerCombat) -> void:
 			label.size = Vector2(220, 60)
 			_wheel.add_child(label)
 			_wheel_labels.append(label)
+		_wheel_gadget = Label.new()
+		_wheel_gadget.add_theme_font_size_override(&"font_size", 16)
+		_wheel_gadget.add_theme_color_override(&"font_outline_color", Color.BLACK)
+		_wheel_gadget.add_theme_constant_override(&"outline_size", 5)
+		_wheel_gadget.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_wheel_gadget.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_wheel_gadget.size = Vector2(180, 60)
+		_wheel_gadget.modulate = Color(0.75, 0.9, 1.0)
+		_wheel.add_child(_wheel_gadget)
 	_wheel.visible = combat.wheel_open
 	if not combat.wheel_open:
 		return
@@ -320,11 +339,17 @@ func _update_wheel(combat: PlayerCombat) -> void:
 		var turn := i * TAU / 5.0
 		label.position = centre + Vector2(sin(turn), -cos(turn)) * WHEEL_RADIUS - label.size / 2
 		var id := choices[i]
-		label.text = "Fists" if id == &"" else ("Empty" if id == &"none" else String(Loadout.ITEMS[id]["name"]))
+		label.text = (String(Loadout.ITEMS[Loadout.melee]["name"]) if Loadout.melee != &"" else "Fists") if id == &"" else ("Empty" if id == &"none" else String(Loadout.ITEMS[id]["name"]))
 		var picked := i == combat.wheel_pick
 		label.modulate = Color(1.0, 0.85, 0.2) if picked else (Color(1, 1, 1, 0.35) if id == &"none" else Color.WHITE)
 		label.scale = Vector2.ONE * (1.25 if picked else 1.0)
 		label.pivot_offset = label.size / 2
+	# The gadget sits in the middle, and its button steps through them.
+	_wheel_gadget.visible = Loadout.gadget != &""
+	if _wheel_gadget.visible:
+		_wheel_gadget.text = "%s (%d)\n%s for the next" % [Loadout.ITEMS[Loadout.gadget]["name"], Loadout.count(Loadout.gadget),
+			"D-pad left" if using_controller else "5"]
+		_wheel_gadget.position = centre - _wheel_gadget.size / 2
 
 
 ## White for a hit, red for one that finished them.
@@ -535,7 +560,7 @@ func _update_witnesses() -> void:
 		_crosshair.size = Vector2(size, size)
 		_crosshair.position = get_viewport().get_visible_rect().size / 2 - _crosshair.size / 2
 		_crosshair.color.a = 1.0 if player.is_aiming or not combat.is_armed else 0.45
-		_crosshair.visible = player.vehicle == null or combat.can_fire_from_car
+		_crosshair.visible = (player.vehicle == null or combat.can_fire_from_car) and not player.is_scoped
 		if not combat.hit_landed.is_connected(_on_hit_landed):
 			combat.hit_landed.connect(_on_hit_landed)
 		_hit_left = maxf(_hit_left - get_process_delta_time(), 0.0)
@@ -560,6 +585,7 @@ func _update_witnesses() -> void:
 		if picture != &"":
 			_weapon_icon.texture = UiTheme.ICONS[picture]
 			_weapon_icon.position = _weapon.position + Vector2(10, (_weapon.size.y - _weapon_icon.size.y) / 2)
+		_gear.refresh(player, _weapon.position + Vector2(_weapon.size.x, 0), using_controller)
 		_health_icon.position = Vector2(16, screen.y - 40)
 
 	# Show the most urgent thing only.

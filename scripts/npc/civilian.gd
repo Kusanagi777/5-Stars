@@ -256,6 +256,13 @@ func take_damage(amount: float) -> bool:
 	return health <= 0.0
 
 
+## Blinded by a flash. They saw nothing after that.
+func daze(seconds: float) -> void:
+	perception.blind(seconds)
+	_stagger_left = maxf(_stagger_left, seconds)
+	_model.flinch()
+
+
 ## Leaves this person unconscious on the ground as a captive. `kidnap_id`
 ## is the crime witnesses to the attack, or to them being carried, report.
 func knock_out(kidnap_id: int) -> Body:
@@ -272,6 +279,7 @@ func knock_out(kidnap_id: int) -> Body:
 
 func die(crime: StringName, crime_id: int) -> void:
 	var body := Body.create(body_color, crime, crime_id, randi_range(cash_min, cash_max), model_kind)
+	body.pockets = &"civilian"
 	body.car_key = car_key
 	get_parent().add_child(body)
 	body.global_transform = global_transform

@@ -31,6 +31,8 @@ const MELEE_REACH := 2.3
 const MELEE_ANGLE := deg_to_rad(70.0)
 const MELEE_LUNGE := 3.0
 const MELEE_KNOCKBACK := 2.2
+## Seconds something swung stays in the hand after the last swing.
+const MELEE_SHOWN := 6.0
 const COLOR_BLOOD := Color(0.6, 0.05, 0.05)
 const COLOR_DUST := Color(0.7, 0.7, 0.68)
 
@@ -40,6 +42,18 @@ const RECOIL_HEAVY := 0.03
 ## Degrees the view jumps wider at each shot.
 const FOV_PUNCH := 1.2
 const FOV_PUNCH_HEAVY := 2.6
+## What the tools for guns do: how far off a suppressed shot is heard, how
+## much a laser sight steadies the hip, and what a long magazine holds.
+const SUPPRESSED := 0.28
+const SUPPRESSIBLE: Array[StringName] = [&"pistol", &"machine_pistol", &"smg", &"rifle", &"sniper_rifle"]
+const LASER_SPREAD := 0.5
+const LONG_MAGAZINE := 1.5
+## Guns holding fewer than this are loaded a shell at a time.
+const LONG_FROM := 8
+## How fast what a launcher fires leaves it.
+const ROCKET_SPEED := 55.0
+const LAUNCH_SPEED := 34.0
+const LAUNCH_LIFT := 0.09
 const FISTS: Dictionary = {"name": "Fists", "damage": 34.0, "interval": 0.5, "range": 2.2, "noise": 0.0}
 ## How much a punch or a kick does to a dog: enough to see it off.
 const DOG_PUNCH := 0.2
@@ -67,12 +81,24 @@ var rounds: int:
 		return _rounds.get(drawn, magazine_size)
 var magazine_size: int:
 	get:
-		return _stats().get("magazine", 0)
+		var holds: int = _stats().get("magazine", 0)
+		if holds >= LONG_FROM and Loadout.owns(&"extended_magazines"):
+			holds = int(holds * LONG_MAGAZINE)
+		return holds
+## The view through the drawn weapon's scope, in degrees, or 0 without one.
+var zoom: float:
+	get:
+		return _stats().get("zoom", 0.0)
+## True while the bat, or whatever it is, is in the player's hand.
+var is_melee_out: bool:
+	get:
+		return Loadout.melee != &"" and _melee_left > 0.0
 var is_reloading: bool:
 	get:
 		return _reload_left > 0.0
 
 var _cooldown := 0.0
+var _melee_left := 0.0
 var _reload_left := 0.0
 var _reload_age := 0.0
 # Rounds left in each weapon that has been fired, by item id.
@@ -116,15 +142,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		draw(&"")
 	elif _player.vehicle != null and event is InputEventJoypadButton and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
 		pass  # At the wheel the bumpers aim and fire.
+	elif event is InputEventJoypadButton and (_player.vehicle == null or not Input.is_action_pressed("drive_aim")):
+		pass  # The D-pad is for gadgets, except when aiming out of a car.
 	elif event.is_action_pressed("weapon_next"):
 		cycle(1)
 	elif event.is_action_pressed("weapon_previous"):
 		cycle(-1)
 
 
-
 func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
+	_melee_left = maxf(_melee_left - delta, 0.0)
 	if _reload_left > 0.0:
 		_reload_left -= delta
 		if _reload_left <= 0.0:
@@ -275,7 +303,7 @@ func _show_impact(at: Vector3, normal: Vector3, on_person: bool) -> void:
 func _melee_target() -> Node3D:
 	var facing := _player.facing
 	var best: Node3D
-	var best_distance := MELEE_REACH
+	var best_distance := maxf(_stats()["range"], MELEE_REACH)
 	for target: Node3D in get_tree().get_nodes_in_group(&"witnesses"):
 		var to_target := target.global_position - _player.global_position
 		if absf(to_target.y) > 1.0:
@@ -331,10 +359,16 @@ func attack() -> bool:
 		reload()
 		return false
 	var stats := _stats()
+	var fires: StringName = stats.get("fires", &"")
+	if fires != &"" and not Loadout.use_up(fires):
+		_cooldown = 1.0
+		Sfx.play(&"click", -4.0)
+		get_tree().call_group(&"hud", &"say", "You have no %ss for it" % (Loadout.ITEMS[fires]["name"] as String).to_lower())
+		return false
 	if magazine_size > 0:
 		_rounds[drawn] = rounds - 1
 	var weapon_range: float = stats["range"]
-	var noise: float = stats["noise"]
+	var noise := noise_made()
 	_cooldown = stats["interval"]
 
 	# Start the ray level with the player so nothing behind them is hit.
@@ -345,7 +379,8 @@ func attack() -> bool:
 	var origin := _camera.project_ray_origin(centre)
 	var direction := _camera.project_ray_normal(centre)
 	if not _player.is_aiming:
-		direction = _stray(direction, stats.get("spread", 0.0) * Upgrades.less(&"steady_aim"))
+		var steadied := LASER_SPREAD if Loadout.owns(&"laser_sight") else 1.0
+		direction = _stray(direction, stats.get("spread", 0.0) * Upgrades.less(&"steady_aim") * steadied)
 	var space := _player.get_world_3d().direct_space_state
 	var ignored: Array[RID] = [_player.get_rid()]
 	if _player.vehicle != null:
@@ -353,12 +388,15 @@ func attack() -> bool:
 	var behind := _camera.global_position.distance_to(_pivot.global_position)
 	# Look well past the weapon's reach, so that with nothing under the
 	# crosshair the attack still goes straight ahead.
-	var sight_end := origin + direction * (behind + SIGHT_RANGE)
+	var sight_end := origin + direction * (behind + maxf(SIGHT_RANGE, weapon_range))
 	var sight := space.intersect_ray(PhysicsRayQueryParameters3D.create(
 		origin + direction * behind, sight_end, HIT_MASK, ignored))
 	var target: Vector3 = sight.get("position", sight_end)
 
 	var from := _player.get_aim_point()
+	if fires != &"":
+		_launch(fires, from, from.direction_to(target), noise)
+		return true
 	var to := from + from.direction_to(target) * weapon_range
 	var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK, ignored)
 	var hit := space.intersect_ray(query)
@@ -392,7 +430,12 @@ func attack() -> bool:
 		else:
 			Sfx.play(&"click", -6.0)
 	else:
-		_player.model.punch()
+		if Loadout.melee in [&"", &"knuckles"] or _player.vehicle != null:
+			_player.model.punch()
+		else:
+			_player.model.swing(stats["interval"])
+			Sfx.play(&"draw", -10.0, 0.7)
+		_melee_left = MELEE_SHOWN
 		if victim != null:
 			Sfx.play(&"punch", -2.0, randf_range(0.9, 1.1))
 
@@ -414,35 +457,73 @@ func attack() -> bool:
 		if not is_armed and victim.has_method(&"shove"):
 			var push := (victim as Node3D).global_position - _player.global_position
 			push.y = 0.0
-			victim.shove(push.normalized() * MELEE_KNOCKBACK)
+			victim.shove(push.normalized() * MELEE_KNOCKBACK * stats.get("knockback", 1.0))
 		var headshot: bool = (
 			is_armed and (victim is Civilian or victim is Officer)
 			and not hit.is_empty() and hit["position"].y - (victim as Node3D).global_position.y > HEAD_HEIGHT
 		)
-		resolve_hit(victim, stats["damage"] * (HEADSHOT_DAMAGE if headshot else 1.0), headshot)
+		var damage: float = stats["damage"] * (HEADSHOT_DAMAGE if headshot else 1.0)
+		if stats.has("backstab") and _is_unseen_by(victim):
+			damage *= stats["backstab"]
+		resolve_hit(victim, damage, headshot)
+		if stats.has("daze") and victim.has_method(&"daze") and not victim.is_queued_for_deletion():
+			victim.daze(stats["daze"])
 	elif is_armed and noise > 0.0:
 		_commit(&"shots_fired")
 	return true
 
 
-func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
+## True if whoever it is has no idea the player is there.
+func _is_unseen_by(victim: Node) -> bool:
+	var eyes := victim.get(&"perception") as Perception
+	return eyes != null and not eyes.can_see(_player)
+
+
+## How far off the drawn weapon is heard.
+func noise_made() -> float:
+	var quieter := SUPPRESSED if drawn in SUPPRESSIBLE and Loadout.owns(&"suppressors") else 1.0
+	return _stats()["noise"] * quieter
+
+
+## Sends a grenade or a rocket on its way.
+func _launch(id: StringName, from: Vector3, direction: Vector3, noise: float) -> void:
+	var moving := direction * ROCKET_SPEED
+	if id != &"rocket":
+		moving = (direction + Vector3.UP * LAUNCH_LIFT).normalized() * LAUNCH_SPEED
+	var shell := Throwable.launch(_player, id, from + direction * 0.6, moving)
+	shell.on_contact = true
+	_player.model.shoot()
+	_player.kick_camera(RECOIL_HEAVY)
+	_player.punch_fov(FOV_PUNCH_HEAVY)
+	Juice.shake(0.3)
+	Juice.muzzle_flash(from, direction, true)
+	Sfx.play(&"shot_heavy", -2.0, 0.7)
+	get_tree().call_group(&"witnesses", &"hear_noise", _player.global_position, noise)
+	get_tree().call_group(&"traffic", &"hear_noise", _player.global_position, noise)
+	_commit(&"shots_fired")
+
+
+## Harm done by the player. With `blast_id`, it was done by a blast or a
+## fire of theirs, and everyone it only hurts is part of that one crime.
+func resolve_hit(victim: Node, damage: float, headshot := false, blast_id := 0) -> void:
 	if victim is Civilian and victim.is_thief and not victim.would_die_of(damage):
 		# Nobody minds a bag snatcher being stopped, short of killing them.
 		victim.take_damage(damage)
 		hit_landed.emit(false, headshot)
 		return
 	if victim is Gangster:
-		_hit_gangster(victim as Gangster, damage, headshot)
+		_hit_gangster(victim as Gangster, damage, headshot, blast_id != 0)
 		return
 	if victim is PoliceDog:
-		_hit_dog(victim as PoliceDog, damage, headshot)
+		_hit_dog(victim as PoliceDog, damage, headshot, blast_id != 0)
 		return
 	var is_officer := victim is Officer or victim is PoliceHelicopter
 	var was_shooting: bool = victim is Officer and (victim as Officer).is_shooting
 	var was_helpless: bool = victim is Civilian and ((victim as Civilian).is_held_up or (victim as Civilian).at_gunpoint)
 	var started_it: bool = victim is Civilian and (victim as Civilian).is_fighting
 	var killed: bool = victim.take_damage(damage)
-	hit_landed.emit(killed, headshot)
+	if killed or blast_id == 0:
+		hit_landed.emit(killed, headshot)
 	if is_officer:
 		Profile.hurt_officer(killed, was_shooting)
 	elif victim is Civilian and not started_it:
@@ -450,8 +531,10 @@ func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 	var crime := &"assault"
 	if killed:
 		crime = &"murder_officer" if is_officer else &"murder"
-	# However many shots it takes, attacking one vehicle is one crime.
-	var crime_id := _commit(crime, victim.attack_id if not killed and &"attack_id" in victim else 0)
+	# However many shots it takes, attacking one vehicle is one crime, and
+	# so is hurting any number of people with one blast.
+	var known_id: int = victim.attack_id if &"attack_id" in victim else blast_id
+	var crime_id := _commit(crime, 0 if killed else known_id)
 	if is_officer:
 		# Officers have radios: an attack on one is always reported.
 		Heat.report_crime(crime, crime_id, _player.global_position)
@@ -462,24 +545,27 @@ func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 
 
 ## What happens to a gang is its own affair. Only the noise is noticed.
-func _hit_gangster(gangster: Gangster, damage: float, headshot: bool) -> void:
+func _hit_gangster(gangster: Gangster, damage: float, headshot: bool, by_blast: bool) -> void:
 	var killed := gangster.take_damage(damage)
-	hit_landed.emit(killed, headshot)
+	if killed or not by_blast:
+		hit_landed.emit(killed, headshot)
 	if killed:
 		gangster.die(&"", 0)
-	if is_armed and _stats()["noise"] > 0.0:
+	if not by_blast and is_armed and _stats()["noise"] > 0.0:
 		_commit(&"shots_fired")
 
 
 ## Seeing off a police dog is nobody's idea of a crime. Killing one is.
-func _hit_dog(dog: PoliceDog, damage: float, headshot: bool) -> void:
-	var killed := dog.take_damage(damage if is_armed or _player.vehicle != null else damage * DOG_PUNCH)
-	hit_landed.emit(killed, headshot)
+func _hit_dog(dog: PoliceDog, damage: float, headshot: bool, by_blast: bool) -> void:
+	var bare := not by_blast and not is_armed and _player.vehicle == null and Loadout.melee == &""
+	var killed := dog.take_damage(damage * DOG_PUNCH if bare else damage)
+	if killed or not by_blast:
+		hit_landed.emit(killed, headshot)
 	if killed:
 		var crime_id := Heat.new_crime_id()
 		Heat.report_crime(&"dog_killed", crime_id, _player.global_position)
 		dog.die(&"dog_killed", crime_id)
-	elif is_armed and _stats()["noise"] > 0.0:
+	elif not by_blast and is_armed and _stats()["noise"] > 0.0:
 		_commit(&"shots_fired")
 
 
@@ -516,7 +602,9 @@ func _commit(crime: StringName, known_id := 0) -> int:
 
 
 func _stats() -> Dictionary:
-	return Loadout.ITEMS[drawn] if drawn != &"" else FISTS
+	if drawn != &"":
+		return Loadout.ITEMS[drawn]
+	return Loadout.ITEMS[Loadout.melee] if Loadout.melee != &"" else FISTS
 
 
 func _on_loadout_changed() -> void:

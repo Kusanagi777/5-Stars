@@ -3,7 +3,20 @@ extends CanvasLayer
 ## shop; the loadout key opens it anywhere to change what is equipped. The
 ## game is paused while it is open.
 
-const KIND_LABELS := {"costume": "Costume", "tool": "Tool", "side_arm": "Side arm", "heavy": "Heavy weapon"}
+const KIND_LABELS := {
+	"costume": "Costume", "tool": "Tool", "side_arm": "Side arm", "heavy": "Heavy weapon", "melee": "Melee weapon",
+	"gadget": "Gadget", "ammo": "Ammunition",
+}
+## The pages of the list, and the kinds of item on each. The last holds the
+## upgrades, which are not items.
+const SECTIONS: Array[Dictionary] = [
+	{"name": "Guns", "kinds": ["side_arm", "heavy", "ammo"]},
+	{"name": "Melee", "kinds": ["melee"]},
+	{"name": "Gadgets", "kinds": ["gadget"]},
+	{"name": "Tools", "kinds": ["tool"]},
+	{"name": "Clothes", "kinds": ["costume"]},
+	{"name": "Upgrades", "kinds": []},
+]
 
 var is_open := false
 
@@ -12,6 +25,10 @@ var _panel: PanelContainer
 var _title: Label
 var _summary: Label
 var _rows: VBoxContainer
+var _scroll: ScrollContainer
+var _tabs: Array[Button] = []
+## Which of SECTIONS is showing.
+var section := 0
 var _new_game: Button
 var _new_game_armed := false
 ## True while the list is being rebuilt, so moving the focus back to where
@@ -35,6 +52,12 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("loadout") or event.is_action_pressed("ui_cancel"):
 			close()
 			get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+			turn_page(1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_Q, KEY_E]:
+			turn_page(1 if event.physical_keycode == KEY_E else -1)
+			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("loadout") and not get_tree().paused:
 		open_loadout()
 		get_viewport().set_input_as_handled()
@@ -57,6 +80,21 @@ func close() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func turn_page(step: int) -> void:
+	show_section(posmod(section + step, SECTIONS.size()))
+
+
+func show_section(index: int) -> void:
+	section = index
+	Sfx.play(&"ui_move", -8.0)
+	# Start at the top of the page, not where the last one was left.
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null:
+		focused.release_focus()
+	_scroll.scroll_vertical = 0
+	_refresh()
+
+
 func _open(shop_mode: bool) -> void:
 	_shop_mode = shop_mode
 	_new_game_armed = false
@@ -71,7 +109,7 @@ func _open(shop_mode: bool) -> void:
 func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.theme = UiTheme.theme()
-	_panel.custom_minimum_size = Vector2(760, 520)
+	_panel.custom_minimum_size = Vector2(840, 620)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -96,7 +134,21 @@ func _build() -> void:
 	column.add_child(_summary)
 	column.add_child(HSeparator.new())
 
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	column.add_child(tabs)
+	for index in SECTIONS.size():
+		var tab := Button.new()
+		tab.text = SECTIONS[index]["name"]
+		tab.toggle_mode = true
+		tab.focus_mode = Control.FOCUS_NONE  # The bumpers turn the pages.
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.pressed.connect(show_section.bind(index))
+		tabs.add_child(tab)
+		_tabs.append(tab)
+
 	var scroll := ScrollContainer.new()
+	_scroll = scroll
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	column.add_child(scroll)
@@ -113,7 +165,7 @@ func _build() -> void:
 	_voice(_new_game)
 	footer.add_child(_new_game)
 	var hint := Label.new()
-	hint.text = "Progress saves by itself.   Tab or Esc to close      Controller: Y or B to close, A to choose"
+	hint.text = "Progress saves by itself.   Tab or Esc to close, Q and E to turn the page\nController: Y or B to close, A to choose, LB and RB to turn the page"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(hint)
@@ -125,9 +177,9 @@ func _refresh() -> void:
 	_title.text = "Black market" if _shop_mode else "Loadout"
 	_new_game.visible = not _shop_mode
 	_new_game.text = "Press again to erase everything" if _new_game_armed else "New game"
-	_summary.text = "Cash $%s    Bank $%s\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s" % [
+	_summary.text = "Cash $%s    Bank $%s\nCostume: %s    Side arms: %s\nBack: %s    Hip: %s    Melee: %s    Gadget: %s" % [
 		UiTheme.grouped(Wallet.cash), UiTheme.grouped(Wallet.banked), _item_name(Loadout.costume), _side_arm_names(),
-		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip),
+		_item_name(Loadout.heavy_back), _item_name(Loadout.heavy_hip), _item_name(Loadout.melee), _item_name(Loadout.gadget),
 	]
 	_rebuilding = true
 	# Rebuild the rows, keeping the controller's place in the list.
@@ -138,14 +190,21 @@ func _refresh() -> void:
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
+	for index in _tabs.size():
+		_tabs[index].set_pressed_no_signal(index == section)
 	for id: StringName in Loadout.ITEMS:
-		if _shop_mode or Loadout.owns(id):
+		if Loadout.ITEMS[id]["kind"] in SECTIONS[section]["kinds"] and (_shop_mode or Loadout.owns(id) or Loadout.count(id) > 0):
 			_rows.add_child(_build_row(id))
-	# Upgrades are sold after the gear, and listed in the loadout once bought.
+	# Upgrades have the last page, and are in the loadout once bought.
 	for id: StringName in Upgrades.STATS:
-		if _shop_mode or Upgrades.level(id) > 0:
+		if section == SECTIONS.size() - 1 and (_shop_mode or Upgrades.level(id) > 0):
 			_rows.add_child(_build_upgrade_row(id))
-	if _rows.get_child_count() > 0:
+	if _rows.get_child_count() == 0:
+		var nothing := Label.new()
+		nothing.text = "Nothing here yet. The black market sells some, and there is more to be found around the city."
+		nothing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_rows.add_child(nothing)
+	else:
 		var row := _rows.get_child(mini(focused_row, _rows.get_child_count() - 1))
 		(row.get_child(1) as Button).grab_focus()
 	_rebuilding = false
@@ -156,7 +215,10 @@ func _refresh() -> void:
 func _voice(button: Button) -> void:
 	button.focus_entered.connect(func() -> void:
 		if not _rebuilding:
-			Sfx.play(&"ui_move", -10.0))
+			Sfx.play(&"ui_move", -10.0)
+		# The words on a greyed-out button are lost on the bright one.
+		button.add_theme_color_override(&"font_disabled_color", Color(0.12, 0.1, 0.05)))
+	button.focus_exited.connect(func() -> void: button.remove_theme_color_override(&"font_disabled_color"))
 	button.pressed.connect(func() -> void: Sfx.play(&"ui_click", -4.0))
 
 
@@ -185,8 +247,10 @@ func _build_row(id: StringName) -> Control:
 	button.custom_minimum_size = Vector2(150, 0)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.focus_mode = Control.FOCUS_ALL
-	if not Loadout.owns(id):
-		button.text = "Buy  $%d" % item["price"]
+	if Catalogue.is_stock(id):
+		_offer_stock(button, id)
+	elif not Loadout.owns(id):
+		button.text = "Buy  $%s" % UiTheme.grouped(item["price"])
 		button.disabled = Wallet.funds < item["price"]
 		_lock(button, Career.sale_refusal(id))
 		button.pressed.connect(Loadout.buy.bind(id))
@@ -203,6 +267,22 @@ func _build_row(id: StringName) -> Control:
 	_voice(button)
 	row.add_child(button)
 	return row
+
+
+## Things that are used up are sold one at a time. In the loadout they can
+## be picked as the gadget to use.
+func _offer_stock(button: Button, id: StringName) -> void:
+	var item: Dictionary = Loadout.ITEMS[id]
+	var carried := "%d of %d" % [Loadout.count(id), item["most"]]
+	if not _shop_mode:
+		button.text = ("In hand  (%s)" if Loadout.gadget == id or item["kind"] == "ammo" else "Pick  (%s)") % carried
+		button.disabled = Loadout.gadget == id or item["kind"] == "ammo"
+		button.pressed.connect(Loadout.equip.bind(id))
+		return
+	button.text = "Full  (%s)" % carried if Loadout.is_full(id) else "Buy  $%s\n%s" % [UiTheme.grouped(item["price"]), carried]
+	button.disabled = Loadout.is_full(id) or Wallet.funds < item["price"]
+	_lock(button, Career.sale_refusal(id))
+	button.pressed.connect(Loadout.buy.bind(id))
 
 
 ## Greys out what the dealer will not sell to somebody of the player's
