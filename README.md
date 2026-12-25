@@ -322,6 +322,17 @@ No new features: what is there, made to look and play better.
   middle, some have blinds drawn, the glass catches the sky, and the ground
   floor has shop glass under a coloured fascia.
 - **Ground.** Grass and pavements are less glaring.
+- **Land that fits the city.** The height data reads towers as hills, which
+  left streets in trenches and buildings buried to the roof. The land between
+  roads is now a sheet stretched from one road to the next
+  (`settle` in `tools/make_chongqing.py`); far from any road it keeps its own
+  shape.
+- **Buildings that stand on it.** Storeys are counted from the ground, no
+  window or shopfront is drawn below it, and a concrete footing follows the
+  slope along each wall.
+- **Tunnel mouths.** The walls are only as tall as the hill behind them and
+  step down with it, the roof over the mouth is banked to the land, and
+  concrete shows its slabs.
 - **Screen.** The list of controls fades after 14 seconds and comes back when
   you stand still for five, or when it changes. Notices sit below the cash
   instead of over it.
