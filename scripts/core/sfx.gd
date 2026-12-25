@@ -39,12 +39,13 @@ func _ready() -> void:
 
 
 func stream(sound: StringName) -> AudioStream:
-	if sound in [&"siren", &"alarm", &"rotor"]:
+	if sound in [&"siren", &"alarm", &"rotor", &"bark"]:
 		if not _generated.has(sound):
 			match sound:
 				&"siren": _generated[sound] = _make_siren()
 				&"alarm": _generated[sound] = _make_alarm()
-				_: _generated[sound] = _make_rotor()
+				&"rotor": _generated[sound] = _make_rotor()
+				_: _generated[sound] = _make_bark()
 		return _generated[sound]
 	return load(SOUNDS[sound])
 
@@ -116,6 +117,16 @@ func _make_rotor() -> AudioStreamWAV:
 	return _tone(4.0 / 11.0, func(t: float) -> float:
 		var beat := fmod(t * 11.0, 1.0)
 		return 0.75 * sin(TAU * 58.0 * beat / 11.0) * exp(-beat * 5.0) + 0.12 * sin(TAU * 88.0 * t))
+
+
+## A dog's bark: a rough note that jumps up and falls away, once.
+func _make_bark() -> AudioStreamWAV:
+	var bark := _tone(0.24, func(t: float) -> float:
+		var pitch := 420.0 + 260.0 * exp(-t * 18.0) - 700.0 * t
+		var throat := 0.6 * sin(TAU * pitch * t) + 0.3 * signf(sin(TAU * pitch * 0.5 * t)) + randf_range(-0.35, 0.35)
+		return 0.8 * throat * minf(t * 90.0, 1.0) * exp(-t * 13.0))
+	bark.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	return bark
 
 
 func _tone(seconds: float, wave: Callable) -> AudioStreamWAV:

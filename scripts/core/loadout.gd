@@ -41,6 +41,8 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "Opens a car door quietly, without smashing the window."},
 	&"wiring_kit": {"name": "Wiring kit", "kind": "tool", "price": 350,
 		"description": "Hot-wires a car in less than half the time.", "speeds": {&"wire": 0.4}},
+	&"winch": {"name": "Winch", "kind": "tool", "price": 450,
+		"description": "Park with your back bumper by a cash machine, hook it up, and drive off with it."},
 	&"duffel_bag": {"name": "Duffel bag", "kind": "tool", "price": 500,
 		"description": "Carry six pieces of loot instead of three.", "loot_capacity": 6},
 	&"scanner": {"name": "Police scanner", "kind": "tool", "price": 600,

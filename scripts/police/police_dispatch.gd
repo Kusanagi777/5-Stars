@@ -18,8 +18,17 @@ const ROADBLOCKS_BY_STARS: Array[int] = [0, 0, 0, 0, 1, 2]
 ## Helicopters over the player at each star level, and how long another
 ## takes to come after one is shot down.
 const HELICOPTERS_BY_STARS: Array[int] = [0, 0, 0, 0, 1, 1]
+## Dogs after a player on foot at each star level.
+const DOGS_BY_STARS: Array[int] = [0, 0, 0, 1, 2, 2]
+const DOG_SCENE := preload("res://scenes/police/police_dog.tscn")
 const HELICOPTER_REPLACED := 75.0
 const HELICOPTER_FROM := 190.0
+## From this many stars the police lay spikes ahead of the player's car,
+## if it is going at least this fast, with this long between strips.
+const SPIKES_FROM_STARS := 3
+const SPIKES_MIN_SPEED := 9.0
+const SPIKES_EVERY := 24.0
+const SPIKES_RETRY := 1.5
 ## Seconds an emptied police car stays where its crew left it.
 const EMPTY_CAR_TIME := 20.0
 ## Share of the cash carried that is taken when the player is caught. What
@@ -55,6 +64,7 @@ var gave_up := false
 
 var _since_sighting := INF
 var _helicopter_wait := 0.0
+var _spikes_wait := SPIKES_EVERY / 3.0
 var _officers_spawned := 0
 var _top_up_wait := TOP_UP_INTERVAL
 # The officer walking each patrol route, by route index.
@@ -79,6 +89,7 @@ func _physics_process(delta: float) -> void:
 	for car: PoliceCar in get_tree().get_nodes_in_group(&"police_cars"):
 		if car.crew_deployed and car.deployed_time > EMPTY_CAR_TIME:
 			car.queue_free()
+	_update_spikes(delta)
 	_top_up_wait -= delta
 	if _top_up_wait <= 0.0:
 		_top_up_wait = TOP_UP_INTERVAL
@@ -125,6 +136,10 @@ func _settle_world() -> void:
 			officer.queue_free()
 		else:
 			officer.stand_down()
+	for tow in get_tree().get_nodes_in_group(&"atm_tows") + get_tree().get_nodes_in_group(&"cash_boxes"):
+		tow.queue_free()
+	for dog in get_tree().get_nodes_in_group(&"police_dogs"):
+		dog.queue_free()
 	for civilian: Civilian in get_tree().get_nodes_in_group(&"civilians"):
 		civilian.calm()
 	for body in get_tree().get_nodes_in_group(&"bodies"):
@@ -134,6 +149,8 @@ func _settle_world() -> void:
 	for camera: SecurityCamera in get_tree().get_nodes_in_group(&"cameras"):
 		camera.perception.awareness = 0.0
 		camera.since_recorded = INF
+	for cctv: Cctv in get_tree().get_nodes_in_group(&"cctv"):
+		cctv.wipe()
 
 
 func _on_crime_reported(_crime: StringName, position: Vector3) -> void:
@@ -149,6 +166,7 @@ func _on_stars_changed(stars: int) -> void:
 		_send_cars()
 		_set_up_roadblocks()
 		_send_helicopter()
+		_send_dogs()
 
 
 ## Sends a helicopter if the stars call for one and none is up. It comes
@@ -161,6 +179,74 @@ func _send_helicopter() -> void:
 			return
 	var from := last_known_position + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * HELICOPTER_FROM
 	add_child(PoliceHelicopter.create(self, from + Vector3.UP * 70.0), true)
+
+
+## Lets a dog loose, up to what the stars call for, if the player is on
+## foot. Dogs come with whoever is arriving.
+func _send_dogs() -> void:
+	var player := get_tree().get_first_node_in_group(&"player") as Player
+	if player == null or player.vehicle != null or player.is_riding:
+		return
+	for i in DOGS_BY_STARS[Heat.stars] - get_tree().get_nodes_in_group(&"police_dogs").size():
+		var dog: PoliceDog = DOG_SCENE.instantiate()
+		dog.dispatch = self
+		dog.position = dog_arrival()
+		dog.exit_point = dog.position
+		add_child(dog, true)
+
+
+## In a car chase somebody gets ahead now and then, and throws a strip of
+## spikes across the road the player is on.
+func _update_spikes(delta: float) -> void:
+	if Heat.stars < SPIKES_FROM_STARS:
+		_spikes_wait = SPIKES_EVERY / 3.0
+		return
+	_spikes_wait = maxf(_spikes_wait - delta, 0.0)
+	var player := get_tree().get_first_node_in_group(&"player") as Player
+	if _spikes_wait > 0.0 or player == null or player.vehicle == null or not Heat.fits_car:
+		return
+	if player.vehicle.tyres_flat or player.vehicle.speed < SPIKES_MIN_SPEED:
+		return
+	_spikes_wait = SPIKES_RETRY
+	if lay_spikes(player.vehicle) != null:
+		_spikes_wait = SPIKES_EVERY
+		get_tree().call_group(&"hud", &"warn", "Spike strip ahead! Go round the end with the orange post")
+
+
+## Lays a strip ahead of a car, with an officer beside it. Returns null if
+## there is nowhere to put one.
+func lay_spikes(car: Car) -> SpikeStrip:
+	var spot := SpikeStrip.spot_ahead(car)
+	if spot.is_empty():
+		return null
+	var strip := SpikeStrip.create(spot)
+	add_child(strip, true)
+	# At the kerb end, off the road.
+	spawn_reinforcement(strip.to_global(Vector3(strip.from_x + signf(strip.from_x) * 1.2, 0.4, 0)))
+	return strip
+
+
+## Where a dog is let loose. In the real city two streets can be close
+## together and a long way round, so the handler picks the best of a few.
+func dog_arrival() -> Vector3:
+	var best := _farthest_spawn_point()
+	if StreetGraph.in_centre(last_known_position):
+		return best
+	var target := StreetGraph.nearest(last_known_position)
+	var shortest := INF
+	for attempt in 6:
+		var spot := _street_arrival(last_known_position)
+		var length := 0.0
+		var from := spot
+		for index in StreetGraph.route(StreetGraph.nearest(spot), target):
+			length += from.distance_to(StreetGraph.point(index))
+			from = StreetGraph.point(index)
+		# A route that stops short has the rest still to go, and then some.
+		length += from.distance_to(last_known_position) * 3.0
+		if length < shortest:
+			shortest = length
+			best = spot
+	return best
 
 
 ## One has been shot down: the next takes a while.
@@ -273,6 +359,8 @@ func _recall_vehicles() -> void:
 		for helicopter in get_tree().get_nodes_in_group(&"police_helicopters"):
 			helicopter.queue_free()
 		_helicopter_wait = 0.0
+	for strip in get_tree().get_nodes_in_group(&"spike_strips"):
+		strip.queue_free()
 	_roadblocks.clear()
 
 
@@ -288,6 +376,7 @@ func _replace_losses() -> void:
 		_send_cars()
 		_set_up_roadblocks()
 		_send_helicopter()
+		_send_dogs()
 
 
 func _spawn_officer(at: Vector3) -> Officer:

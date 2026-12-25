@@ -65,10 +65,13 @@ func _run() -> void:
 	await _physics_frames(5)
 	Input.action_press("interact")
 	var frames := 0
-	while _reports.is_empty() and frames < 280:
+	while store.cctv.upload_left == INF and frames < 280:
 		await physics_frame
 		frames += 1
 	Input.action_release("interact")
+	_check(_reports.is_empty() and store.cctv.upload_left < INF, "a camera that sees a robbery puts it on the recorder first")
+	store.cctv.upload_left = 0.1
+	await _physics_frames(12)
 	_check(_reports == [&"store_robbery"], "a camera that sees a robbery reports it (after %.1f s: %s)" % [frames / 60.0, _reports])
 	_check(is_equal_approx(heat.heat, 25.0), "the recording adds the robbery's 25 heat")
 

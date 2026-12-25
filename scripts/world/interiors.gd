@@ -509,6 +509,7 @@ func _pawn_shop(plan: Dictionary) -> void:
 	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
 	_safe(plan, "crack the safe", Vector3(half - 0.5, 1.05, depth - 0.5), 9.0, 1200)
 	_code_note(plan, Vector3(-half * 0.5, 1.1, depth - 1.6))
+	_cameras(plan, Vector3(-half + 0.45, 0, depth - 0.45))
 	_person(plan, "Broker", [Vector3(-0.3, 0, depth - 0.7)], 5.0, STAFF_COLORS[plan.occupant], false)
 
 
@@ -630,6 +631,7 @@ func _bank(plan: Dictionary) -> void:
 		_model(plan, "cactus_medium_A", Vector3(half - 0.45, 0, depth * 0.3), 0.0, MODEL_SCALE * 1.4, false)
 	_box(plan, "Vault", Vector3(0, 1.1, depth - 0.3), Vector3(1.8, 2.2, 0.5), STEEL.darkened(0.3))
 	_box(plan, "VaultWheel", Vector3(0, 1.2, depth - 0.6), Vector3(0.6, 0.6, 0.1), GOLD, false)
+	_cameras(plan, Vector3(-half + 0.45, 0, depth - 0.45))
 	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 900, false, true)
 	_loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, 14.0, 6000, false, true)
 	_person(plan, "Teller", [Vector3(half * 0.4, 0, depth * 0.55 + 0.9)], 5.0, STAFF_COLORS[plan.occupant], false)
@@ -910,6 +912,17 @@ func _guard(plan: Dictionary, spots: Array) -> void:
 	guard.make_guard()
 	for spot: Vector3 in spots:
 		guard.waypoints.append(room.to_global(spot))
+
+
+## A camera over the front door watching the counter, and the recorder it
+## feeds on a cabinet at `at`, on the staff's side.
+func _cameras(plan: Dictionary, at: Vector3) -> void:
+	_box(plan, "Cabinet", at + Vector3(0, 0.5, 0), Vector3(0.6, 1.0, 0.5), STEEL.darkened(0.2))
+	var cctv := Cctv.create()
+	_prop(plan, cctv, at + Vector3(0, 1.0, 0))
+	var camera := SecurityCamera.create(Vector3.ZERO, PI - 0.45, PI + 0.45)
+	_prop(plan, camera, Vector3(0, 2.6, 0.3))
+	cctv.connect_camera(camera)
 
 
 func _shelf(plan: Dictionary, at: Vector3, stock: Array, against_wall: bool) -> void:

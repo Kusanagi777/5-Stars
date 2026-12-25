@@ -19,6 +19,8 @@ var _face_tag: Label
 var _focus: ProgressBar
 var _said := ""
 var _said_left := 0.0
+var _warning := ""
+var _warning_left := 0.0
 @onready var _health: ProgressBar = $Health
 @onready var _weapon: Label = $Weapon
 @onready var _crosshair: ColorRect = $Crosshair
@@ -177,6 +179,13 @@ func say(text: String, seconds := 4.0) -> void:
 	_said_left = seconds
 
 
+## The same for something the player has to act on at once, which goes
+## above the police notices.
+func warn(text: String, seconds := 4.0) -> void:
+	_warning = text
+	_warning_left = seconds
+
+
 func _update_minimap(player: Player, delta: float) -> void:
 	_minimap.centre = CityMap.flat(player.global_position)
 	_minimap.turn = player.camera_yaw()
@@ -301,6 +310,7 @@ func _on_hit_landed(killed: bool, headshot: bool) -> void:
 func _process(delta: float) -> void:
 	_busted_time = maxf(_busted_time - delta, 0.0)
 	_said_left = maxf(_said_left - delta, 0.0)
+	_warning_left = maxf(_warning_left - delta, 0.0)
 	if _verdict != null:
 		_verdict_left = maxf(_verdict_left - delta, 0.0)
 		_verdict.visible = _verdict_left > 0.0
@@ -366,8 +376,11 @@ func _update_witnesses() -> void:
 			Civilian.State.ROUTINE:
 				awareness = maxf(awareness, civilian.perception.awareness)
 			Civilian.State.ALARMED:
-				reporting = true
+				reporting = reporting or civilian.is_reporting
 
+	var upload_left := INF
+	for cctv: Cctv in get_tree().get_nodes_in_group(&"cctv"):
+		upload_left = minf(upload_left, cctv.upload_left)
 	var recorded := false
 	for camera: SecurityCamera in get_tree().get_nodes_in_group(&"cameras"):
 		awareness = maxf(awareness, camera.perception.awareness)
@@ -417,7 +430,7 @@ func _update_witnesses() -> void:
 		else:
 			_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
 		if player.vehicle != null:
-			_weapon.text = "Driving   %d km/h   %s%s" % [roundi(absf(player.vehicle.speed) * 3.6),
+			_weapon.text = "Driving   %d km/h   %s%s%s" % [roundi(absf(player.vehicle.speed) * 3.6), "Burst tyres   " if player.vehicle.tyres_flat else "",
 				{&"plain": "Tracker   ", &"live": "Live tracker   "}.get(player.vehicle.tracker, ""), _weapon.text]
 		elif player.carried != null:
 			_weapon.text = "Carrying a %s (%s to drop)" % [
@@ -446,9 +459,14 @@ func _update_witnesses() -> void:
 		notice = "Hands up. Jump or sprint to break away"
 	elif player != null and player.surrender_progress > 0.0:
 		notice = "Keep holding to give yourself up"
+	elif player != null and player.is_stunned and _dog_has_hold():
+		notice = "A police dog has hold of you!"
+		meter = arrest
 	elif player != null and player.is_stunned:
 		notice = "Tasered!"
 		meter = arrest
+	elif _warning_left > 0.0:
+		notice = _warning
 	elif shooting:
 		notice = "The police are shooting at you!"
 	elif arrest > 0.0:
@@ -465,11 +483,13 @@ func _update_witnesses() -> void:
 			"Speed up!" if player.vehicle.tracker == &"live" else "Keep moving!", ceili(player.vehicle.tracker_left)]
 	elif dispatch != null and dispatch.player_spotted:
 		notice = "The police can see you"
+	elif upload_left < INF:
+		notice = "You are on camera. Wipe the recorder: footage uploads in %d s" % ceili(upload_left)
 	elif player != null and player.is_hidden:
 		notice = "Keeping your head down"
 	elif Heat.stars >= 2:
 		notice = "The police are searching for you"
-	elif recorded:
+	elif recorded and upload_left == INF:
 		notice = "A camera recorded you!"
 	elif reporting:
 		notice = "A witness is calling the police!"
@@ -493,6 +513,13 @@ func _update_witnesses() -> void:
 	_detection.value = meter
 	# Under a notice the meter moves down a line so the two do not overlap.
 	_detection.position.y = 112.0 if notice != "" else 70.0
+
+
+func _dog_has_hold() -> bool:
+	for dog: PoliceDog in get_tree().get_nodes_in_group(&"police_dogs"):
+		if dog.is_biting:
+			return true
+	return false
 
 
 func _in_helicopter_light() -> bool:
@@ -543,7 +570,12 @@ func _update_prompt() -> void:
 	var focused := player.focused if player != null else null
 	_prompt.visible = focused != null
 	_progress.visible = focused != null and player.interact_progress > 0.0
-	if focused != null:
+	if player != null and player.talk.is_busy:
+		_prompt.visible = true
+		_prompt.text = player.talk.prompt(using_controller)
+		_progress.visible = player.talk.progress > 0.0
+		_progress.value = player.talk.progress
+	elif focused != null:
 		_prompt.text = "Hold %s to %s" % ["X" if using_controller else "E", focused.get_prompt(player)]
 		_progress.value = player.interact_progress
 	elif player != null and player.vehicle != null:

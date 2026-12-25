@@ -64,6 +64,12 @@ const LEAD_TIME := 1.5
 const STAND_OFF_DISTANCE := 10.0
 ## How far an officer will go to get behind something while reloading.
 const COVER_DISTANCES: Array[float] = [3.0, 6.0]
+## Insults an officer on the beat puts up with before making an arrest,
+## and how long before they have forgotten about it.
+const PATIENCE := 3
+const FORGIVES := 30.0
+const SPEECH_TIME := 2.8
+const WARNINGS: Array[String] = ["Move along", "Last warning"]
 ## Metres a second the searched area grows by, up to the limit.
 const SEARCH_GROWTH := 0.8
 const SEARCH_MAX_RADIUS := 40.0
@@ -101,6 +107,10 @@ const STREET_EVERY := 2.0
 const ACCELERATION := 18.0
 const KNOCK_DECAY := 10.0
 var _knock := Vector3.ZERO
+var _insults := 0
+var _insult_left := 0.0
+var _speech := ""
+var _speech_left := 0.0
 var _stagger_left := 0.0
 var dispatch: PoliceDispatch
 ## Set by dispatch. Decides this officer's side in a chase and their slice
@@ -273,6 +283,8 @@ func _physics_process(delta: float) -> void:
 			_reload_left = 0.0
 			rounds = magazine_size
 	_since_shot += delta
+	_speech_left = maxf(_speech_left - delta, 0.0)
+	_insult_left = maxf(_insult_left - delta, 0.0)
 	if state != State.CHASE:
 		arrest_progress = 0.0
 		_taser_aim = 0.0
@@ -375,6 +387,32 @@ func _shadow(delta: float) -> bool:
 		_shadow_left -= delta
 		challenge = 0.0
 	return _shadow_left > 0.0
+
+
+## An officer walking the beat has a moment for the public.
+func will_talk() -> bool:
+	return state == State.PATROL
+
+
+func greeted() -> void:
+	_speak("Stay out of trouble")
+
+
+## Officers take a couple of insults, and then make something of it.
+func taunted() -> void:
+	_insults = _insults + 1 if _insult_left > 0.0 else 1
+	_insult_left = FORGIVES
+	if _insults < PATIENCE:
+		_speak(WARNINGS[_insults - 1])
+		return
+	_insults = 0
+	_speak("Right, that is it!")
+	Heat.report_crime(&"insulting_officer", Heat.new_crime_id(), _player.global_position)
+
+
+func _speak(line: String) -> void:
+	_speech = line
+	_speech_left = SPEECH_TIME
 
 
 ## Staff have shouted: a guard on the beat goes to see.
@@ -691,7 +729,12 @@ func _flat_distance(point: Vector3) -> float:
 
 
 func _update_indicator() -> void:
-	if in_cover:
+	_indicator.font_size = 56 if _speech_left > 0.0 else 160
+	_indicator.outline_size = 14 if _speech_left > 0.0 else 32
+	if _speech_left > 0.0:
+		_indicator.text = _speech
+		_indicator.modulate = Color.WHITE
+	elif in_cover:
 		_indicator.text = "IN COVER"
 		_indicator.modulate = Color(0.6, 0.8, 1.0)
 	elif is_reloading:

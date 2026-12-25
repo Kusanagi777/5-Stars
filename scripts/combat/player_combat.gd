@@ -38,6 +38,8 @@ const COLOR_DUST := Color(0.7, 0.7, 0.68)
 const RECOIL := 0.012
 const RECOIL_HEAVY := 0.03
 const FISTS: Dictionary = {"name": "Fists", "damage": 34.0, "interval": 0.5, "range": 2.2, "noise": 0.0}
+## How much a punch or a kick does to a dog: enough to see it off.
+const DOG_PUNCH := 0.2
 const HIT_MASK := 21  # World, NPCs and vehicles.
 const SIGHT_RANGE := 100.0
 const TRACER_TIME := 0.06
@@ -384,6 +386,8 @@ func attack() -> bool:
 
 	if victim is Civilian and stats.get("tranquilliser", false):
 		victim.knock_out(_commit(&"kidnapping"))
+	elif victim is PoliceDog and stats.get("tranquilliser", false):
+		victim.doze()
 	elif victim != null and victim.has_method(&"destroy") and is_armed:
 		victim.destroy()  # Something breakable, like a camera.
 		if noise > 0.0:
@@ -409,6 +413,9 @@ func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 		victim.take_damage(damage)
 		hit_landed.emit(false, headshot)
 		return
+	if victim is PoliceDog:
+		_hit_dog(victim as PoliceDog, damage, headshot)
+		return
 	var is_officer := victim is Officer or victim is PoliceHelicopter
 	var killed: bool = victim.take_damage(damage)
 	hit_landed.emit(killed, headshot)
@@ -424,6 +431,18 @@ func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 		victim.die(crime, crime_id)
 	else:
 		victim.witness_instant_crime(crime, crime_id, true)
+
+
+## Seeing off a police dog is nobody's idea of a crime. Killing one is.
+func _hit_dog(dog: PoliceDog, damage: float, headshot: bool) -> void:
+	var killed := dog.take_damage(damage if is_armed or _player.vehicle != null else damage * DOG_PUNCH)
+	hit_landed.emit(killed, headshot)
+	if killed:
+		var crime_id := Heat.new_crime_id()
+		Heat.report_crime(&"dog_killed", crime_id, _player.global_position)
+		dog.die(&"dog_killed", crime_id)
+	elif is_armed and _stats()["noise"] > 0.0:
+		_commit(&"shots_fired")
 
 
 ## Tilts a shot off line by up to `degrees`, for firing from the hip.
