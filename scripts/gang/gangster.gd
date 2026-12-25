@@ -60,9 +60,6 @@ func _think(delta: float) -> Vector3:
 	for officer: Officer in get_tree().get_nodes_in_group(&"officers"):
 		if officer.global_position.distance_to(hideout.global_position) < hideout.radius + LEASH:
 			foes.append(officer)
-	for partner: Partner in get_tree().get_nodes_in_group(&"partners"):
-		if partner.visible:
-			foes.append(partner)
 	var foe := _nearest_foe(foes)
 	if foe == null:
 		if _flat_distance(hideout.last_seen) > 2.0 and hideout.last_seen.distance_to(hideout.global_position) < hideout.radius + LEASH:

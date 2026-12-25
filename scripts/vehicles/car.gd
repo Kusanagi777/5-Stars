@@ -872,7 +872,7 @@ func _hit(victim: Object, impact_speed: float) -> void:
 			driver.kick_camera(clampf(impact_speed * 0.006, 0.02, 0.1))
 		return
 	var culprit := driver if driver != null else launched_by
-	if culprit == null or victim is Partner or not (victim is Civilian or victim is Officer):
+	if culprit == null or not (victim is Civilian or victim is Officer):
 		return
 	_hit_wait = 0.5
 	var person := victim as Node3D

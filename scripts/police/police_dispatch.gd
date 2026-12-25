@@ -140,8 +140,6 @@ func _settle_world() -> void:
 		tow.queue_free()
 	for dog in get_tree().get_nodes_in_group(&"police_dogs"):
 		dog.queue_free()
-	for partner: Partner in get_tree().get_nodes_in_group(&"partners"):
-		partner.dismiss()
 	get_tree().call_group(&"gang_hideouts", &"settle")
 	for civilian: Civilian in get_tree().get_nodes_in_group(&"civilians"):
 		civilian.calm()

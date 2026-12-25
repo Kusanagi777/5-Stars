@@ -1,5 +1,5 @@
 extends CanvasLayer
-## The phone: sends for the player's car, a partner, or a taxi to the marker
+## The phone: sends for the player's car or a taxi to the marker
 ## they are tracking or a place they know, and shows their criminal profile. The game is paused while it is out.
 
 const WIDTH := 330.0
@@ -103,15 +103,6 @@ func _fill(player: Player) -> void:
 		if CityMap.tracked == null:
 			_note("Track a marker on the map to be taken there.")
 
-	_heading("Partner")
-	var partner := Partner.find(get_tree())
-	if partner == null:
-		_row("Call your partner", Partner.PRICE, Partner.refusal(player), func() -> void:
-			if Partner.call_for(player) != null:
-				get_tree().call_group(&"hud", &"say", "Your partner is on their way"))
-	else:
-		_row("Draw the police away", Partner.DECOY_PRICE, partner.decoy_refusal(), partner.draw_away)
-		_row("Send them home", 0, "", partner.dismiss)
 	_heading("Criminal profile: %s" % Profile.NAMES[Profile.level])
 	_note(Profile.NOTES[Profile.level])
 

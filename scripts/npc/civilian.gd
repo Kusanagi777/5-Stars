@@ -161,8 +161,6 @@ var was_robbed := false
 var is_reporting: bool:
 	get:
 		return state == State.ALARMED and not _witnessed.is_empty()
-## Seconds more that the player's partner has a gun on this person.
-var covered_left := 0.0
 var _held_time := 0.0
 var _resists := false
 var _taunts := 0
@@ -379,9 +377,7 @@ func _physics_process(delta: float) -> void:
 ## them. A fighter only waits for a chance to grab it.
 func _update_held_up(delta: float) -> void:
 	var was := is_held_up
-	covered_left = maxf(covered_left - delta, 0.0)
-	var by_player := _gun_in_face()
-	is_held_up = by_player or covered_left > 0.0
+	is_held_up = _gun_in_face()
 	if not is_held_up:
 		_held_time = 0.0
 		if was and state == State.ROUTINE:
@@ -391,7 +387,7 @@ func _update_held_up(delta: float) -> void:
 	_held_time += delta
 	var to_player := _player.global_position - global_position
 	rotation.y = lerp_angle(rotation.y, atan2(-to_player.x, -to_player.z), 8.0 * delta)
-	if by_player and temperament == Temperament.FIGHTER and _held_time > GRAB_TIME and to_player.length() < GRAB_REACH:
+	if temperament == Temperament.FIGHTER and _held_time > GRAB_TIME and to_player.length() < GRAB_REACH:
 		_resists = true
 		is_held_up = false
 		_speak("Not today!")

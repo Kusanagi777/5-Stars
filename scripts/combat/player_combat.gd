@@ -415,8 +415,6 @@ func resolve_hit(victim: Node, damage: float, headshot := false) -> void:
 		victim.take_damage(damage)
 		hit_landed.emit(false, headshot)
 		return
-	if victim is Partner:
-		return  # They know better than to stand in the way, and so do you.
 	if victim is Gangster:
 		_hit_gangster(victim as Gangster, damage, headshot)
 		return

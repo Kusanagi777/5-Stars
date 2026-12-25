@@ -625,8 +625,6 @@ func _update_gun(in_range: bool, distance: float) -> void:
 		chance *= COVER_HIT_CHANCE
 	if randf() < chance:
 		_player.take_damage(gun_damage)
-	else:
-		get_tree().call_group(&"partners", &"stray_shot", self, gun_damage)
 
 
 ## Turns to somebody and shoots at them whenever the gun is ready.

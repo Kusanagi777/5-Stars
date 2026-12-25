@@ -276,7 +276,7 @@ Every price, time and distance here is a first guess to tune.
   and break it by hand. Three boxes of marked money spill out. Another
   machine is put in after four minutes.
 
-## Gangs, a partner and your reputation
+## Gangs, auto-drive and your reputation
 
 The fifth round of ideas from GTA 6. The prices, times and distances are first
 guesses to tune.
@@ -290,11 +290,6 @@ guesses to tune.
   brings a patrol, which fights the gang as well. A cleaned-out place fills up
   again after eight minutes, with more in it each time, up to double
   (`scripts/gang/gang_hideout.gd`).
-- **A partner.** Call them from the phone for $200. They follow you, ride with
-  you, carry three more pieces of loot, hold a witness at gunpoint before the
-  call is made, and shoot back once the police do. For $250 they draw the
-  police away while you leave. You cannot hurt them; if the police bring them
-  down they lie low for three minutes (`scripts/gang/partner.gd`).
 - **Auto-drive.** Track a marker, then press T (click the left stick) and the
   car follows the route, waiting for people and traffic. The accelerator
   hurries it, the brake slows it, and steering takes over. It refuses at two
