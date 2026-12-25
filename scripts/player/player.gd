@@ -105,6 +105,9 @@ const SAFE_FALL_SPEED := 13.0
 ## Health lost for each metre a second over the safe speed.
 const FALL_DAMAGE := 8.0
 const CROUCH_HEIGHT := 1.1
+## Crouching out of a sprint slides along the ground, slowing all the way.
+const SLIDE_TIME := 0.7
+const SLIDE_BRAKING := 6.0
 ## Climbing whatever is in the way. Things between these heights can be
 ## climbed: lower is a step, and the taller limit needs a jump at it.
 const CLIMB_MIN := 0.45
@@ -122,8 +125,13 @@ const VAULT_DEPTH := 1.3
 const VAULT_TIME := 0.45
 ## Seconds a climb takes: a base, and more for each metre of height.
 const CLIMB_TIME := 0.35
+## The last part of a climb is getting a leg up and over.
+const STEP_UP_TIME := 0.7
 const CLIMB_TIME_PER_METRE := 0.3
 const EYE_OFFSET := 0.3
+## Where a body lies in the arms.
+const CARRY_OFFSET := Vector3(0.0, 1.08, -0.38)
+const CARRY_ROTATION := Vector3(0.0, PI / 2, 0.0)
 ## Seconds to open something a charge has already blown.
 const BLOWN_TIME := 0.4
 ## A heavy weapon hangs by its middle, which is above its grip, and close
@@ -178,11 +186,18 @@ const CROUCH_LERP_SPEED := 10.0
 var is_crouching := false
 ## True while the player is moving at sprint speed. Stealth systems read this.
 var is_sprinting := false
+## True while sliding out of a sprint. The player is crouched meanwhile.
+var is_sliding: bool:
+	get:
+		return _slide_left > 0.0
+var _slide_left := 0.0
 ## How easy the player is to notice: crouching halves it, sprinting raises it.
 var visibility: float:
 	get:
 		var stance := 1.0
-		if is_crouching:
+		if is_sliding:
+			stance = 1.0
+		elif is_crouching:
 			stance = 0.5
 		elif is_sprinting:
 			stance = 1.5
@@ -307,6 +322,7 @@ var _mantle_from := Vector3.ZERO
 var _mantle_to := Vector3.ZERO
 var _mantle_peak := 0.0
 var _mantle_exit := Vector3.ZERO
+var _mantle_stepped := false
 var _push_time := 0.0
 var _surrender_hold := 0.0
 var _surrender_alone := 0.0
@@ -640,6 +656,13 @@ func _physics_process(delta: float) -> void:
 			rate = SPRINT_ACCELERATION
 		else:
 			rate = GROUND_ACCELERATION
+	_slide_left = maxf(_slide_left - delta, 0.0)
+	if not is_on_floor() or is_aiming or is_stunned:
+		_slide_left = 0.0
+	if is_sliding:
+		# Along the way they were going, whatever the stick says.
+		wanted = ground.limit_length(crouch_speed)
+		rate = SLIDE_BRAKING
 	if is_gliding:
 		# It always sails forward some, and goes where the stick says.
 		var along := direction if not direction.is_zero_approx() else facing * 0.6
@@ -655,7 +678,7 @@ func _physics_process(delta: float) -> void:
 	elif in_cover:
 		# Back to the wall.
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(-_cover_normal.x, -_cover_normal.z), turn_speed * delta)
-	elif not direction.is_zero_approx():
+	elif not direction.is_zero_approx() and not is_sliding:
 		var facing := atan2(-direction.x, -direction.z)
 		var before := _visual.rotation.y
 		_visual.rotation.y = lerp_angle(before, facing, (SPRINT_TURN_SPEED if is_sprinting else turn_speed) * delta)
@@ -898,7 +921,6 @@ func _update_contextual_climb(direction: Vector3, delta: float) -> bool:
 		return false
 	if is_sprinting and ledge.has("far") and ledge.height <= VAULT_HEIGHT:
 		_start_mantle(ledge.far, ledge.top + 0.3, VAULT_TIME, toward * Vector2(velocity.x, velocity.z).length())
-		model.jump()
 		return true
 	_push_time += delta
 	if _push_time < CLIMB_PUSH_TIME:
@@ -919,7 +941,6 @@ func _try_climb(toward: Vector3, limit: float, over: bool) -> bool:
 		_start_mantle(ledge.far, ledge.top + 0.25, time + 0.2, Vector3.ZERO)
 	else:
 		_start_mantle(ledge.on, ledge.top + 0.05, time, Vector3.ZERO)
-	model.reach()
 	return true
 
 
@@ -983,6 +1004,7 @@ func _start_mantle(to: Vector3, peak: float, time: float, exit: Vector3) -> void
 	_mantle_time = time
 	_mantle_left = time
 	_mantle_exit = exit
+	_mantle_stepped = false
 	_push_time = 0.0
 	_sprint_latched = _sprint_latched and exit != Vector3.ZERO
 	velocity = Vector3.ZERO
@@ -995,6 +1017,10 @@ func _start_mantle(to: Vector3, peak: float, time: float, exit: Vector3) -> void
 ## Carries the player along the climb: up to its high point first, then
 ## across and down onto the landing spot.
 func _update_mantle(delta: float) -> void:
+	if not _mantle_stepped and _mantle_left <= STEP_UP_TIME:
+		# Up a tall one it is arms first, then a leg over the edge.
+		_mantle_stepped = true
+		model.climb(_mantle_left)
 	_mantle_left -= delta
 	var t := clampf(1.0 - _mantle_left / _mantle_time, 0.0, 1.0)
 	var flat := _mantle_from.lerp(_mantle_to, smoothstep(0.25, 1.0, t))
@@ -1023,6 +1049,8 @@ func _update_figure(delta: float) -> void:
 	else:
 		model.hold_gun(combat.is_melee_out and carried == null, Loadout.melee)
 	_show_holsters()
+	model.carrying = carried != null
+	model.sliding = is_sliding
 	model.move(ground_speed if is_on_floor() else 0.0, delta, combat.is_armed and carried == null, is_crouching,
 		_air_time > AIRBORNE_TIME, is_aiming, is_climbing or (_hold_time > 0.0 and focused != null))
 	# Creeping along crouched makes no sound.
@@ -1110,15 +1138,15 @@ func tumble(moving: Vector3, damage: float) -> void:
 	take_damage(minf(damage, health - 1.0), true)
 
 
-## Slings a body over the player's shoulder.
+## Lifts a body in the player's arms.
 func pick_up(body: Body) -> void:
 	if carried != null:
 		return
 	carried = body
 	body.set_carried(true)
 	body.reparent(_visual, false)
-	body.position = Vector3(0.0, 1.15, 0.25)
-	body.rotation = Vector3.ZERO
+	body.position = CARRY_OFFSET
+	body.rotation = CARRY_ROTATION
 
 
 ## Puts the carried body down in front of the player.
@@ -1276,8 +1304,11 @@ func _update_crouch(delta: float) -> void:
 	# Behind low cover the player keeps their head down until they aim.
 	var wants_crouch := Input.is_action_pressed("crouch") or (in_cover and _cover_low and not is_aiming)
 	if wants_crouch and is_on_floor():
+		if not is_crouching and is_sprinting and Vector2(velocity.x, velocity.z).length() > walk_speed:
+			_slide_left = SLIDE_TIME
+			Sfx.play(&"jump", -10.0, 0.7)
 		is_crouching = true
-	elif not wants_crouch and is_crouching and not _headroom.is_colliding():
+	elif not wants_crouch and is_crouching and not is_sliding and not _headroom.is_colliding():
 		# Only stand up when there is room overhead.
 		is_crouching = false
 

@@ -9,3 +9,6 @@ export_presets.cfg
 
 # Python bytecode
 __pycache__/
+
+# Screenshots and logs from the playtesting tool (godot-mcp-runtime)
+.mcp/

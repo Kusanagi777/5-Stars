@@ -76,6 +76,8 @@ const STAGGER_TIME := 0.4
 ## Metres a second gained or lost each second.
 const ACCELERATION := 14.0
 const KNOCK_DECAY := 10.0
+## A push harder than this from in front, as from a bat, floors them.
+const KNOCK_DOWN := 4.0
 ## Chatting: how near two people must pass, how likely they are to stop,
 ## how long they talk, and how long before either will stop again.
 const CHAT_DISTANCE := 2.2
@@ -257,7 +259,7 @@ func take_damage(amount: float) -> bool:
 	if is_thief:
 		loses_grip.emit(global_position)
 	_model.flinch()
-	_stagger_left = STAGGER_TIME
+	_stagger_left = maxf(_stagger_left, STAGGER_TIME)
 	Sfx.play_at(&"hurt", global_position)
 	return health <= 0.0
 
@@ -385,7 +387,8 @@ func _physics_process(delta: float) -> void:
 	# Someone who freezes cowers; someone on the phone or chatting talks.
 	var cowering := state != State.ROUTINE and _reaction() == Temperament.FREEZER and not is_calling and not _gun_out
 	_model.hold_gun(_gun_out)
-	_model.idle = &"Idle_Talking" if is_calling or _chat_left > 0.0 else &"Idle"
+	_model.idle = &"Idle_Talking" if _chat_left > 0.0 else &"Idle"
+	_model.phoning = is_calling
 	_model.move(Vector2(velocity.x, velocity.z).length(), delta, false, cowering and not is_held_up, false, false, false, is_held_up)
 	_update_indicator()
 
@@ -532,6 +535,8 @@ func _wary_move(routine: Vector3) -> Vector3:
 ## Pushed by a blow. Takes effect while staggered.
 func shove(push: Vector3) -> void:
 	_knock = push
+	if push.length() > KNOCK_DOWN and push.dot(global_basis.z) > 0.0:
+		_stagger_left = maxf(_stagger_left, _model.knock_down())
 
 
 ## Now and then two people who meet on the pavement stop for a word.

@@ -4,6 +4,7 @@
 | --- | --- | --- | --- |
 | `people/` | Character bodies and hair | Universal Base Characters (Standard) by Quaternius, https://quaternius.com | CC0 1.0 |
 | `people/animations.glb` | Character animations | Universal Animation Library (Standard) by Quaternius | CC0 1.0 |
+| `people/animations_2.glb` | Seven more clips: climb, knockdown, phone call, hook, throw, slide, carry | Universal Animation Library 2 (Standard) by Quaternius, https://opengameart.org/content/universal-animation-library-2, cut down by `tools/pick_animations.py` | CC0 1.0 |
 | `downtown/` | Building walls, windows, cornices, roofs, streets, crossings, pavement textures, planters, bollards | Downtown City MegaKit (Standard) by Quaternius | CC0 1.0 |
 | `weapons/` | Gun models | Asimov Weapon Pack, supplied by Jacob | Not stated in the pack. Check before publishing. |
 | `sounds/*.wav` | Punch, coins, weapon handling, muffled shot, keys, lock, door break | "400 Sounds Pack" and "96 Extra SFX", supplied by Jacob | Not stated in the packs. Check before publishing. |

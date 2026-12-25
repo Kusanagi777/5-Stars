@@ -15,6 +15,7 @@ response climbs through five stars.
 | Look | Mouse | Right stick |
 | Sprint | Hold Shift | Click the left stick |
 | Crouch | Hold Ctrl or C | Hold B |
+| Slide | Crouch while sprinting | The same |
 | Jump | Space | A |
 | Interact | Hold E | Hold X |
 | Loadout | Tab | Y |
@@ -288,7 +289,8 @@ you rise in rank. Prices are first guesses.
   gun (slow to move with in your hands), grenade launcher and rocket launcher. The launchers use up the grenades
   and rockets you carry.
 - **Melee.** Bat, knife, machete and sledgehammer take the place
-  of fists. A knife kills outright anyone who has not seen you.
+  of fists. A bat or sledgehammer swung at someone facing you puts them on
+  their back for about two seconds. A knife kills outright anyone who has not seen you.
 - **Gadgets** are used up, and you carry a few of each: smoke, noisemaker,
   molotov, first aid kit, flashbang, grenade, spike strip, adrenaline, body
   armour, signal jammer (cameras only: phones need a mast cut), remote charge and
@@ -602,6 +604,8 @@ No button of its own: the player climbs by context.
 - **Jump** beside something up to 2.5 m high and the player hauls themselves on top of it.
 - **Push into** something up to 1.7 m high for a second and they climb it: onto it if it is deep, over to the far side if it is a thin barrier.
 - **Run at** a thin barrier up to 1.25 m high and they vault it without breaking stride.
+
+Crouching out of a sprint slides about four metres along the ground and ends in a crouch. It is no faster than running, and only a crouch is hard to see.
 
 Walls, crates, furniture and cars all count. It does not work while crouched, aiming, in cover or carrying someone.
 

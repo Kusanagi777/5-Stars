@@ -5,11 +5,13 @@ extends Node3D
 ##
 ## Bodies, hair and animations are Quaternius's Universal Base Characters
 ## and Universal Animation Library. They share one skeleton, so every body
-## plays every animation. The bodies come undressed, so a shader paints
+## plays every animation; a few more clips come from the second library (see
+## tools/pick_animations.py). The bodies come undressed, so a shader paints
 ## clothes onto the skin through a mask (see tools/make_clothes_masks.py).
 
 const FOLDER := "res://assets/people/"
 const ANIMATIONS := FOLDER + "animations.glb"
+const MORE_ANIMATIONS := FOLDER + "animations_2.glb"
 ## What each kind of person looks like. `skins` and `hair` are picked from
 ## by the colour of their clothes, so the same person always looks the same.
 const KINDS := {
@@ -36,18 +38,21 @@ const SHOES: Array[Color] = [Color(0.07, 0.06, 0.06), Color(0.3, 0.2, 0.12), Col
 const DEFAULT_SHIRT := Color(0.75, 0.75, 0.72)
 const LOOPS: Array[StringName] = [
 	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Pistol_Idle", &"Pistol_Aim_Neutral",
-	&"Jump", &"Interact", &"Idle_Talking", &"Walk_Formal",
+	&"Jump", &"Interact", &"Idle_Talking", &"Walk_Formal", &"Slide", &"Carry", &"Phone",
 ]
 ## Made from the standing pose, as no clip has the hands up.
 const HANDS_UP := &"Hands_Up"
 ## What the legs can be doing. One of these is always playing.
 const LEGS: Array[StringName] = [
 	&"Idle", &"Walk", &"Jog_Fwd", &"Sprint", &"Crouch_Idle", &"Crouch_Fwd", &"Jump", &"Death01",
-	&"Idle_Talking", &"Walk_Formal",
+	&"Idle_Talking", &"Walk_Formal", &"Slide",
 ]
 ## How a gun sits in the right hand.
 const GUN_ROTATION := Vector3(0.0, PI / 2, 0.0)
 const GUN_OFFSET := Vector3(0.0, 0.1, 0.0)
+const PHONE_SIZE := Vector3(0.02, 0.15, 0.075)
+const PHONE_OFFSET := Vector3(0.0, 0.1, 0.03)
+const PUNCHES: Array[StringName] = [&"Punch_Cross", &"Punch_Jab", &"Punch_Hook"]
 const WALK_SPEED := 0.3
 const RUN_SPEED := 3.2
 const SPRINT_SPEED := 7.0
@@ -66,6 +71,12 @@ const WALK_PACE := 1.5
 ## swap these, for someone talking or an officer's measured walk.
 var idle := &"Idle"
 var walk := &"Walk"
+## Both arms out in front, under something heavy.
+var carrying := false
+## Sliding along the ground out of a sprint.
+var sliding := false
+## A phone held to the ear.
+var phoning := false
 
 var _tree: AnimationTree
 var _skeleton: Skeleton3D
@@ -85,7 +96,8 @@ var _clothes: Array[ShaderMaterial] = []
 ## Uniforms are one colour from the collar to the ankle.
 var _uniform := false
 var _down := false
-var _jab := false
+var _punch := 0
+var _phone: Node3D
 var _face: MeshInstance3D
 
 static var _library: AnimationLibrary
@@ -153,6 +165,12 @@ static func create(kind: StringName, tint := Color.WHITE) -> CharacterModel:
 		var source: Node = (load(ANIMATIONS) as PackedScene).instantiate()
 		var source_player: AnimationPlayer = source.find_children("*", "AnimationPlayer", true, false)[0]
 		_library = source_player.get_animation_library(&"")
+		var more: Node = (load(MORE_ANIMATIONS) as PackedScene).instantiate()
+		var more_player: AnimationPlayer = more.find_children("*", "AnimationPlayer", true, false)[0]
+		var extra := more_player.get_animation_library(&"")
+		for animation in extra.get_animation_list():
+			_library.add_animation(animation, extra.get_animation(animation))
+		more.free()
 		for animation in LOOPS:
 			_library.get_animation(animation).loop_mode = Animation.LOOP_LINEAR
 		source.free()
@@ -296,6 +314,8 @@ func move(
 	var pace := 1.0
 	if airborne:
 		wanted = &"Jump"
+	elif sliding:
+		wanted = &"Slide"
 	elif crouching:
 		wanted = &"Crouch_Fwd" if speed > WALK_SPEED else &"Crouch_Idle"
 	elif speed > SPRINT_SPEED:
@@ -314,16 +334,40 @@ func move(
 	var pose := &""
 	if surrendering:
 		pose = HANDS_UP
+	elif carrying:
+		pose = &"Carry"
 	elif working:
 		pose = &"Interact"
 	elif aiming:
 		pose = &"Pistol_Aim_Neutral"
 	elif armed and wanted != &"Sprint":
 		pose = &"Pistol_Idle"
+	elif phoning:
+		pose = &"Phone"
+	_show_phone(pose == &"Phone")
 	if pose != &"" and _pose_clip.animation != pose:
 		_pose_clip.animation = pose
 	_pose = move_toward(_pose, 1.0 if pose != &"" else 0.0, delta / POSE_TIME)
 	_tree.set(&"parameters/pose/blend_amount", _pose)
+
+
+func _show_phone(shown: bool) -> void:
+	if shown and _phone == null:
+		_phone = MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = PHONE_SIZE
+		(_phone as MeshInstance3D).mesh = box
+		var case := StandardMaterial3D.new()
+		case.albedo_color = Color(0.05, 0.05, 0.06)
+		case.roughness = 0.3
+		(_phone as MeshInstance3D).material_override = case
+		var hand := BoneAttachment3D.new()
+		hand.bone_name = "hand_r"
+		_skeleton.add_child(hand)
+		hand.add_child(_phone)
+		_phone.position = PHONE_OFFSET
+	if _phone != null:
+		_phone.visible = shown
 
 
 func _stand(animation: StringName) -> void:
@@ -465,8 +509,8 @@ func reload(seconds: float) -> void:
 
 
 func punch() -> void:
-	_jab = not _jab
-	act(&"Punch_Jab" if _jab else &"Punch_Cross", 1.6)
+	_punch = (_punch + 1) % PUNCHES.size()
+	act(PUNCHES[_punch], 1.6)
 
 
 ## A swing of something held in the fist, in about `seconds`.
@@ -476,7 +520,7 @@ func swing(seconds: float) -> void:
 
 ## Something thrown overarm.
 func throw() -> void:
-	act(&"Punch_Cross", 1.3)
+	act(&"Throw", 1.3)
 
 
 func flinch() -> void:
@@ -491,6 +535,18 @@ func jump() -> void:
 ## Coming back to the ground: a roll after a long drop, a crouch otherwise.
 func land(hard: bool) -> void:
 	act_fully(&"Roll" if hard else &"Jump_Land", 1.3 if hard else 1.5)
+
+
+## Up over an edge, or across a low barrier, in `seconds`.
+func climb(seconds: float) -> void:
+	act_fully(&"Climb_Up", _library.get_animation(&"Climb_Up").length / maxf(seconds, 0.1))
+
+
+## Thrown onto their back by a blow from in front, then up again. Returns
+## the seconds it takes.
+func knock_down() -> float:
+	act_fully(&"Knocked_Down")
+	return _library.get_animation(&"Knocked_Down").length
 
 
 ## Reaching out to take or use something.
