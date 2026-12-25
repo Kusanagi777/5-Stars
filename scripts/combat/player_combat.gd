@@ -45,8 +45,7 @@ const FOV_PUNCH_HEAVY := 2.6
 ## What the tools for guns do: how far off a suppressed shot is heard, how
 ## much a laser sight steadies the hip, and what a long magazine holds.
 const SUPPRESSED := 0.28
-const SUPPRESSIBLE: Array[StringName] = [&"pistol", &"machine_pistol", &"smg", &"rifle", &"sniper_rifle"]
-const LASER_SPREAD := 0.5
+const SUPPRESSIBLE: Array[StringName] = [&"pistol", &"machine_pistol", &"smg", &"rifle"]
 const LONG_MAGAZINE := 1.5
 ## Guns holding fewer than this are loaded a shell at a time.
 const LONG_FROM := 8
@@ -89,6 +88,10 @@ var magazine_size: int:
 var zoom: float:
 	get:
 		return _stats().get("zoom", 0.0)
+## How much the drawn weapon weighs the player down, as a share of speed.
+var heft: float:
+	get:
+		return _stats().get("heft", 1.0)
 ## True while the bat, or whatever it is, is in the player's hand.
 var is_melee_out: bool:
 	get:
@@ -382,9 +385,8 @@ func attack() -> bool:
 		return false
 	if _player.vehicle != null and not can_fire_from_car:
 		return false
-	if _player.sneak.is_boxed or _player.sneak.is_spying:
-		# The first press only puts the box or the glasses away.
-		_player.sneak.drop_box()
+	if _player.sneak.is_spying:
+		# The first press only puts the glasses away.
 		_player.sneak.is_spying = false
 		_cooldown = 0.3
 		return false
@@ -405,7 +407,6 @@ func attack() -> bool:
 	var weapon_range: float = stats["range"]
 	var noise := noise_made()
 	_cooldown = stats["interval"]
-	_player.sneak.end_camo()
 
 	# Start the ray level with the player so nothing behind them is hit.
 	# The crosshair is the middle of the screen, wherever the camera sits.
@@ -415,8 +416,7 @@ func attack() -> bool:
 	var origin := _camera.project_ray_origin(centre)
 	var direction := _camera.project_ray_normal(centre)
 	if not _player.is_aiming:
-		var steadied := LASER_SPREAD if Loadout.owns(&"laser_sight") else 1.0
-		direction = _stray(direction, stats.get("spread", 0.0) * Upgrades.less(&"steady_aim") * steadied)
+		direction = _stray(direction, stats.get("spread", 0.0) * Upgrades.less(&"steady_aim"))
 	var space := _player.get_world_3d().direct_space_state
 	var ignored: Array[RID] = [_player.get_rid()]
 	if _player.vehicle != null:
@@ -466,7 +466,7 @@ func attack() -> bool:
 		else:
 			Sfx.play(&"click", -6.0)
 	else:
-		if Loadout.melee in [&"", &"knuckles"] or _player.vehicle != null:
+		if Loadout.melee == &"" or _player.vehicle != null:
 			_player.model.punch()
 		else:
 			_player.model.swing(stats["interval"])

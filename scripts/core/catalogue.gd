@@ -22,12 +22,16 @@ class_name Catalogue
 ##   quiet:      footsteps are not heard, short of a sprint.
 ##   sleeps:     its darts put police, guards and gangsters to sleep too.
 ##   keeps:      a gadget that is used again and again, not used up.
-##   free:       everybody has it.
+##   noisy:      using it on a job is heard this far away, in metres. The
+##               player works without it while crouched.
+##   heft:       multiplies all walking and running with it in the hands.
+##   respected:  private guards are slower to move the wearer on.
 const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"street": {"name": "Street clothes", "kind": "costume", "price": 0,
 		"description": "What you walked in wearing.", "color": Color(0.2, 0.45, 0.85)},
 	&"hoodie": {"name": "Dark hoodie", "kind": "costume", "price": 300,
-		"description": "Witnesses notice you 25% slower.", "color": Color(0.16, 0.17, 0.2), "visibility": 0.75},
+		"description": "Witnesses notice you 25% slower, and your footsteps are silent unless you sprint.",
+		"color": Color(0.16, 0.17, 0.2), "visibility": 0.75, "quiet": true},
 	&"ski_mask": {"name": "Ski mask", "kind": "costume", "price": 400,
 		"description": "Hides your face. Reports add 40% less heat, but you are noticed 25% faster.",
 		"color": Color(0.05, 0.05, 0.05), "heat": 0.6, "visibility": 1.25, "covers_face": true},
@@ -37,14 +41,11 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "You look like you belong. Noticed 15% slower, and guards do not follow you for sneaking about.",
 		"color": Color(0.85, 0.45, 0.1), "visibility": 0.85, "belongs": true},
 	&"suit": {"name": "Tailored suit", "kind": "costume", "price": 12_000,
-		"description": "Nobody suspects money. Witnesses notice you 40% slower.",
-		"color": Color(0.07, 0.08, 0.12), "visibility": 0.6},
+		"description": "You look like you were invited. Security and bodyguards let you hang about four times as long, unless you creep or draw a gun.",
+		"color": Color(0.07, 0.08, 0.12), "respected": true},
 	&"riot_gear": {"name": "Riot gear", "kind": "costume", "price": 40_000,
 		"description": "Hides your face and takes 30% off every hit. You are noticed 40% faster.",
 		"color": Color(0.12, 0.14, 0.12), "visibility": 1.4, "covers_face": true, "protection": 0.7},
-	&"sneaking_suit": {"name": "Sneaking suit", "kind": "costume", "price": 18_000,
-		"description": "Soft soles and matt black. Your footsteps are silent unless you sprint, and you are noticed 35% slower.",
-		"color": Color(0.1, 0.12, 0.16), "visibility": 0.65, "quiet": true},
 	&"bandana": {"name": "Bandana", "kind": "tool", "price": 150,
 		"description": "Pull it up (H or D-pad down) before a crime and nobody can describe your face. People notice you 25% faster while it is up."},
 	&"crowbar": {"name": "Crowbar", "kind": "tool", "price": 250,
@@ -57,33 +58,31 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"wiring_kit": {"name": "Wiring kit", "kind": "tool", "price": 350,
 		"description": "Hot-wires a car in less than half the time.", "speeds": {&"wire": 0.4}},
 	&"angle_grinder": {"name": "Angle grinder", "kind": "tool", "price": 2500,
-		"description": "Display cases, strongboxes and money doors open in under a third of the time, and door locks in half.",
-		"speeds": {&"smash": 0.3, &"lock": 0.5}},
+		"description": "Display cases, strongboxes and money doors open in under a third of the time, and door locks in half. Heard 18 metres away: crouch to work without it.",
+		"speeds": {&"smash": 0.3, &"lock": 0.5}, "noisy": 18.0},
 	&"safe_drill": {"name": "Safe drill", "kind": "tool", "price": 15_000,
 		"description": "Locks, safes and bank vaults open in under a third of the time.",
 		"speeds": {&"safe": 0.3, &"lock": 0.3}},
 	&"winch": {"name": "Winch", "kind": "tool", "price": 450,
 		"description": "Park with your back bumper by a cash machine, hook it up, and drive off with it."},
 	&"duffel_bag": {"name": "Duffel bag", "kind": "tool", "price": 500,
-		"description": "Carry six pieces of loot instead of three.", "loot_capacity": 6},
+		"description": "Carry six pieces of loot instead of three. Every piece past the third slows your sprint.", "loot_capacity": 6},
 	&"backpack": {"name": "Hiking pack", "kind": "tool", "price": 5000,
-		"description": "Carry nine pieces of loot.", "loot_capacity": 9},
+		"description": "Carry nine pieces of loot. Every piece past the third slows your sprint, and with nine you cannot climb.", "loot_capacity": 9},
 	&"cargo_rig": {"name": "Cargo rig", "kind": "tool", "price": 50_000,
-		"description": "Carry fourteen pieces of loot.", "loot_capacity": 14},
+		"description": "Carry fourteen pieces of loot. Every piece past the third slows your sprint, and from nine you cannot climb.", "loot_capacity": 14},
 	&"running_shoes": {"name": "Running shoes", "kind": "tool", "price": 900,
-		"description": "Sprint 8% faster, on top of whatever you wear.", "pace": 1.08},
+		"description": "Jump further at a sprint, and land softly from higher up."},
 	&"climbing_gloves": {"name": "Climbing gloves", "kind": "tool", "price": 1200,
 		"description": "Jump and haul yourself onto things up to 3.3 metres high, and climb ladders half as fast again."},
 	&"parachute": {"name": "Parachute", "kind": "tool", "price": 4000,
-		"description": "Press jump in mid air to open it and glide. Press again to let go."},
-	&"laser_sight": {"name": "Laser sight", "kind": "tool", "price": 3000,
-		"description": "Shots from the hip stray half as far."},
+		"description": "Press jump in mid air to open it and glide. Press again to let go. It opens once, then takes four seconds on the ground to repack."},
 	&"extended_magazines": {"name": "Extended magazines", "kind": "tool", "price": 8000,
 		"description": "Every gun that takes a magazine holds half as many rounds again."},
 	&"suppressors": {"name": "Suppressors", "kind": "tool", "price": 20_000,
-		"description": "Pistols, submachine guns and rifles are heard at under a third of the distance."},
+		"description": "Pistols, submachine guns and the rifle are heard at under a third of the distance. They do not fit a sniper rifle."},
 	&"run_flats": {"name": "Run-flat tyres", "kind": "tool", "price": 9000,
-		"description": "Spikes no longer burst the tyres of a car you are driving."},
+		"description": "Burst tyres carry you for another 30 seconds before they go flat."},
 	&"scanner": {"name": "Police scanner", "kind": "tool", "price": 600,
 		"description": "Shows how far away the nearest officer is."},
 	&"pistol": {"name": "Pistol", "kind": "side_arm", "price": 400,
@@ -134,14 +133,10 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"description": "Aim to look down the scope. Nobody survives a hit, however far away.",
 		"damage": 320.0, "interval": 1.4, "range": 220.0, "noise": 80.0, "zoom": 14.0,
 		"magazine": 5, "reload": 2.8, "spread": 8.0},
-	&"tranquilliser_rifle": {"name": "Tranquilliser rifle", "kind": "heavy", "price": 9000,
-		"description": "The pistol's darts through a scope, from as far away as you like. Silent.",
-		"damage": 0.0, "interval": 1.2, "range": 160.0, "noise": 0.0, "tranquilliser": true, "sleeps": true, "zoom": 16.0,
-		"magazine": 3, "reload": 2.6, "spread": 7.0},
 	&"machine_gun": {"name": "Machine gun", "kind": "heavy", "price": 75_000,
-		"description": "A hundred rounds without stopping. Slow to reload.",
+		"description": "A hundred rounds without stopping. Slow to reload, and slow to move with in your hands.",
 		"damage": 60.0, "interval": 0.09, "range": 90.0, "noise": 70.0,
-		"magazine": 100, "reload": 4.5, "spread": 5.0},
+		"magazine": 100, "reload": 4.5, "spread": 5.0, "heft": 0.6},
 	&"grenade_launcher": {"name": "Grenade launcher", "kind": "heavy", "price": 90_000,
 		"description": "Throws the grenades you carry much further. They go off where they land.",
 		"damage": 0.0, "interval": 0.9, "range": 60.0, "noise": 30.0, "fires": &"grenade",
@@ -151,9 +146,6 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"damage": 0.0, "interval": 1.0, "range": 200.0, "noise": 80.0, "fires": &"rocket",
 		"magazine": 1, "reload": 2.6, "spread": 1.0},
 
-	&"knuckles": {"name": "Brass knuckles", "kind": "melee", "price": 120,
-		"description": "Two punches put most people down.",
-		"damage": 55.0, "interval": 0.5, "range": 2.3, "noise": 0.0},
 	&"bat": {"name": "Baseball bat", "kind": "melee", "price": 200,
 		"description": "A long reach, and it knocks people off their feet.",
 		"damage": 65.0, "interval": 0.75, "range": 2.9, "noise": 0.0, "knockback": 2.2},
@@ -168,14 +160,8 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 		"damage": 170.0, "interval": 1.2, "range": 2.9, "noise": 0.0, "knockback": 2.6,
 		"speeds": {&"smash": 0.4}},
 
-	&"magazine": {"name": "Empty magazine", "kind": "gadget", "price": 0, "most": 1, "keeps": true, "free": true,
-		"description": "Throw it and the nearest guard walks over to see what the clatter was. You never run out."},
 	&"binoculars": {"name": "Binoculars", "kind": "gadget", "price": 400, "most": 1, "keeps": true,
 		"description": "Look through them and whoever is in the middle of the view is marked: you see them through walls from then on, coloured by how wary they are."},
-	&"box": {"name": "Cardboard box", "kind": "gadget", "price": 250, "most": 1, "keeps": true,
-		"description": "Get in and keep still, and nobody sees you who is not close enough to trip over it. A box that walks draws the eye."},
-	&"sonar": {"name": "Sonar", "kind": "gadget", "price": 7500, "most": 1, "keeps": true,
-		"description": "A ping marks everyone within 35 metres for 12 seconds, walls or no walls. Anyone right beside you hears it."},
 	&"smoke": {"name": "Smoke grenade", "kind": "gadget", "price": 200, "most": 5,
 		"description": "Nobody can see through the cloud for 14 seconds: not witnesses, police, cameras or the helicopter."},
 	&"decoy": {"name": "Noisemaker", "kind": "gadget", "price": 100, "most": 5,
@@ -187,7 +173,7 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"flashbang": {"name": "Flashbang", "kind": "gadget", "price": 400, "most": 5,
 		"description": "Blinds and stuns everyone in view of it for five seconds, you included if you stand close."},
 	&"sleep_gas": {"name": "Sleeping gas", "kind": "gadget", "price": 450, "most": 4,
-		"description": "A cloud that puts whoever stands in it to sleep. Armed police and armed guards have masks."},
+		"description": "A cloud that puts whoever stands in it to sleep. Armed police and armed guards have masks, and anyone who watches it happen reports it."},
 	&"grenade": {"name": "Grenade", "kind": "gadget", "price": 600, "most": 6,
 		"description": "Three seconds, then a blast that kills people and wrecks police cars."},
 	&"spikes": {"name": "Spike strip", "kind": "gadget", "price": 400, "most": 3,
@@ -197,15 +183,18 @@ const ITEMS: Dictionary[StringName, Dictionary] = {
 	&"armour_plates": {"name": "Body armour", "kind": "gadget", "price": 1500, "most": 2,
 		"description": "Put it on to take 100 damage before you are hurt. It stays on until it is used up."},
 	&"jammer": {"name": "Signal jammer", "kind": "gadget", "price": 3500, "most": 2,
-		"description": "For 45 seconds cameras within 40 metres are blind and nobody nearby can phone the police."},
+		"description": "For 45 seconds cameras within 40 metres are blind. Phones still work: for those, cut a phone mast."},
 	&"charge": {"name": "Remote charge", "kind": "gadget", "price": 5000, "most": 3,
 		"description": "Sticks where it lands. Use it again to set it off. Doors, safes and money doors beside it are left open."},
-	&"balloon": {"name": "Extraction balloon", "kind": "gadget", "price": 2500, "most": 3,
-		"description": "Under open sky, whoever you carry or stand over is whisked away. The dealer pays 60% for a captive sent this way. A body sent up is never found."},
-	&"camo": {"name": "Stealth camouflage", "kind": "gadget", "price": 6000, "most": 2,
-		"description": "For 14 seconds nobody sees you who is not within arm's reach. Attacking ends it."},
 	&"rocket": {"name": "Rocket", "kind": "ammo", "price": 7500, "most": 4,
 		"description": "For the rocket launcher."},
+}
+
+## What has been taken out of the game, and what it cost. A save that still
+## has any of it gets the money back.
+const WITHDRAWN: Dictionary[StringName, int] = {
+	&"balloon": 2500, &"camo": 6000, &"tranquilliser_rifle": 9000, &"sonar": 7500, &"box": 250,
+	&"sneaking_suit": 18_000, &"laser_sight": 3000, &"knuckles": 120,
 }
 
 ## What turns up when something is searched, by where. Anything the player
@@ -217,14 +206,14 @@ const FINDS: Dictionary[StringName, Array] = {
 	&"gangster": [&"knife", &"machete", &"sawn_off", &"molotov", &"revolver", &"bat"],
 	&"tough": [&"machine_pistol", &"smg", &"grenade", &"armour_plates"],
 	&"soldier": [&"rifle", &"grenade", &"armour_plates", &"machine_gun", &"rocket"],
-	&"civilian": [&"knuckles", &"knife", &"medkit", &"decoy"],
+	&"civilian": [&"knife", &"medkit", &"decoy"],
 	&"home": [&"bat", &"running_shoes", &"knife", &"medkit"],
 	&"kitchen": [&"knife", &"machete", &"molotov"],
 	&"medical": [&"medkit", &"adrenaline"],
 	&"workshop": [&"crowbar", &"wiring_kit", &"sledgehammer", &"angle_grinder", &"overalls"],
 	&"office": [&"lock_picks", &"smoke", &"decoy"],
-	&"pawn": [&"revolver", &"knuckles", &"laser_sight", &"parachute", &"climbing_gloves"],
-	&"store_room": [&"backpack", &"spikes", &"molotov", &"smoke", &"charge", &"box"],
+	&"pawn": [&"revolver", &"parachute", &"climbing_gloves"],
+	&"store_room": [&"backpack", &"spikes", &"molotov", &"smoke", &"charge"],
 	&"security": [&"flashbang", &"armour_plates", &"jammer", &"sleep_gas", &"binoculars"],
 }
 ## How likely a body is to have anything on it.
@@ -235,14 +224,14 @@ const ON_BODY: Dictionary[StringName, float] = {
 ## The gear in a hidden crate, by how rough or rich the district is. A
 ## crate holds one of these that the player does not have, and gadgets.
 const CRATE_GEAR: Array[Array] = [
-	[&"bat", &"knuckles", &"sawn_off", &"stun_gun", &"crowbar", &"machete", &"running_shoes", &"box", &"binoculars"],
+	[&"bat", &"sawn_off", &"stun_gun", &"crowbar", &"machete", &"running_shoes", &"binoculars"],
 	[&"revolver", &"sledgehammer", &"climbing_gloves", &"parachute", &"machine_pistol", &"angle_grinder", &"overalls", &"tranquilliser"],
-	[&"laser_sight", &"smg", &"backpack", &"extended_magazines", &"combat_shotgun", &"suppressors", &"suit", &"sonar", &"tranquilliser_rifle"],
+	[&"smg", &"backpack", &"extended_magazines", &"combat_shotgun", &"suppressors", &"suit"],
 ]
 const CRATE_GADGETS: Array[Array] = [
 	[&"smoke", &"decoy", &"molotov", &"medkit"],
 	[&"smoke", &"molotov", &"grenade", &"spikes", &"flashbang", &"medkit", &"sleep_gas"],
-	[&"grenade", &"flashbang", &"adrenaline", &"armour_plates", &"jammer", &"charge", &"sleep_gas", &"camo", &"balloon"],
+	[&"grenade", &"flashbang", &"adrenaline", &"armour_plates", &"jammer", &"charge", &"sleep_gas"],
 ]
 
 

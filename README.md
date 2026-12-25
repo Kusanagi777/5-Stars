@@ -278,29 +278,33 @@ Each district's main block is laid out by hand in `scripts/world/city_block.gd`;
 
 ## Weapons, gadgets and gear
 
-There are 67 things to own, all in `scripts/core/catalogue.gd` with their prices
+There are 58 things to own, all in `scripts/core/catalogue.gd` with their prices
 and numbers. The dealer sells them on six pages, and opens up the dearer ones as
 you rise in rank. Prices are first guesses.
 
 - **Guns.** Side arms: pistol, silenced pistol, tranquilliser, stun gun, heavy
   revolver, sawn-off shotgun and machine pistol. Heavy: shotgun, submachine gun,
-  combat shotgun, rifle, sniper rifle (aiming looks down the scope), tranquilliser rifle, machine
-  gun, grenade launcher and rocket launcher. The launchers use up the grenades
+  combat shotgun, rifle, sniper rifle (aiming looks down the scope), machine
+  gun (slow to move with in your hands), grenade launcher and rocket launcher. The launchers use up the grenades
   and rockets you carry.
-- **Melee.** Brass knuckles, bat, knife, machete and sledgehammer take the place
+- **Melee.** Bat, knife, machete and sledgehammer take the place
   of fists. A knife kills outright anyone who has not seen you.
 - **Gadgets** are used up, and you carry a few of each: smoke, noisemaker,
   molotov, first aid kit, flashbang, grenade, spike strip, adrenaline, body
-  armour, signal jammer, remote charge, sleeping gas, stealth camouflage and
-  extraction balloon. Four are kept and used again: empty magazines, binoculars,
-  the cardboard box and the sonar (see Sneaking). Most work from a car too. With a
+  armour, signal jammer (cameras only: phones need a mast cut), remote charge and
+  sleeping gas. Binoculars are kept and used again (see Sneaking). Most work from a car too. With a
   charge out, the gadget button sets it off. Blasts wreck police cars, open
   locked doors and safes, and are reported as explosions.
 - **Tools** work just by owning them. New ones: angle grinder, safe drill,
-  hiking pack, cargo rig, running shoes, climbing gloves, parachute, laser
-  sight, extended magazines, suppressors and run-flat tyres.
-- **Clothes.** Tracksuit, work overalls, tailored suit, sneaking suit and riot gear join the
-  hoodie and ski mask.
+  hiking pack, cargo rig, running shoes, climbing gloves, parachute, extended magazines,
+  suppressors and run-flat tyres. The strong ones have a price: every piece of
+  loot past the third slows your sprint, and from nine you cannot climb; the
+  grinder is heard 18 metres away unless you crouch and work without it; the
+  parachute opens once, then takes four seconds on the ground to repack; run-flats
+  hold for 30 seconds; and suppressors do not fit the sniper rifle.
+- **Clothes.** Tracksuit, work overalls, tailored suit and riot gear join the
+  hoodie and ski mask. The hoodie silences your footsteps, and private guards are
+  four times slower to move a suit on.
 - **Finding things.** Weapon crates are hidden on rooftops and in alleys of the
   old centre, and beside roads across the real city. The first time
   you open one it has a piece of gear you do not own and two gadgets; after that
@@ -336,23 +340,18 @@ Borrowed from Metal Gear Solid V, and fitted to a city.
   bodyguards and soldiers do not fall for it.
 - **Marks.** A marked person or camera wears a small arrow that shows through
   walls: white when calm, yellow when curious, red when after you.
-- **Lures.** Everybody has empty magazines to throw (pick them with the gadget
-  buttons): the nearest guard within 13 metres walks over to the clatter. In
-  cover, interact knocks on the wall and does the same.
+- **Lures.** In cover, interact knocks on the wall and the nearest guard within
+  12 metres walks over. The noisemaker does it from further off.
 - **Radio checks.** A guard who goes down quietly is missed after about 40
   seconds: one of the others comes to where they were. If the body is still
   lying there the alarm goes up, so hide it. The police do the same for an
   officer on the beat.
-- **Darts.** The tranquilliser pistol and rifle now work on police, guards and
+- **Darts.** The tranquilliser pistol works on police, guards and
   gangs: at once in the head, after three and a half seconds anywhere else.
   Armoured ones need the head.
-- **Gear.** Binoculars mark whoever you look at. The cardboard box hides you
-  from anyone more than 3.5 metres off while it keeps still (7 once the police
-  are hunting you). The sonar marks everyone within 35 metres for 12 seconds.
-  Sleeping gas drops everyone in the cloud without a mask. Stealth camouflage
-  hides you for 14 seconds. The extraction balloon sends a captive to the
-  dealer for 60% of their price, or makes a body disappear; the final job's
-  captive is too valuable for it. The sneaking suit silences your footsteps.
+- **Gear.** Binoculars mark whoever you look at. Sleeping gas drops everyone in
+  the cloud without a mask, and anyone who watches it happen reports it. The dark
+  hoodie silences your footsteps.
 
 ## Upgrades
 
@@ -641,7 +640,7 @@ Sources and licences are in `assets/CREDITS.md`. Put new asset packs in a `From 
   `res://tests/save_test.gd` (saving, loading, new game),
   `res://tests/security_test.gd` (cameras, security box, guard),
   `res://tests/upgrades_test.gd` (buying upgrades, their effects, saving),
-  `res://tests/stealth_test.gd` (choke-outs, hold-ups, darts, lures, the box, sonar, the balloon),
+  `res://tests/stealth_test.gd` (choke-outs, hold-ups, darts, lures, footsteps),
   `res://tests/reactions_test.gd` (bystander temperaments, flanking, cover, search) and
   `res://tests/districts_test.gd` (districts, highways, street routes)
 

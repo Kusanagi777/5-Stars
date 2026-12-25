@@ -84,6 +84,9 @@ var _plate_with_icon := UiTheme.plate(52.0)
 
 
 func _ready() -> void:
+	if Loadout.refunded > 0:
+		say("Some of your gear is no longer sold. $%s has been paid into your bank" % UiTheme.grouped(Loadout.refunded), 8.0)
+		Loadout.refunded = 0
 	# The control hints sit along the bottom, small and out of the way of
 	# the stars, and wrap rather than run off the screen.
 	_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -207,6 +210,13 @@ func _add_focus_bar() -> void:
 
 ## Shows a line at the top of the screen for a few seconds, unless
 ## something more urgent has it.
+## What to say about a car's tyres, if anything.
+func _tyres(car: Car) -> String:
+	if car.tyres_flat:
+		return "Burst tyres   "
+	return "Tyres going: %d s   " % ceili(car.run_flat_left) if car.run_flat_left > 0.0 else ""
+
+
 func say(text: String, seconds := 4.0) -> void:
 	_said = text
 	_said_left = seconds
@@ -571,7 +581,7 @@ func _update_witnesses() -> void:
 		_update_wheel(combat)
 		_update_hints(player)
 		if player.vehicle != null:
-			_weapon.text = "%s   %d km/h   %s%s%s" % ["Auto" if player.vehicle.auto != null else "Driving", roundi(absf(player.vehicle.speed) * 3.6), "Burst tyres   " if player.vehicle.tyres_flat else "",
+			_weapon.text = "%s   %d km/h   %s%s%s" % ["Auto" if player.vehicle.auto != null else "Driving", roundi(absf(player.vehicle.speed) * 3.6), _tyres(player.vehicle),
 				{&"plain": "Tracker   ", &"live": "Live tracker   "}.get(player.vehicle.tracker, ""), _weapon.text]
 		elif player.carried != null:
 			_weapon.text = "Carrying a %s (%s to drop)" % [

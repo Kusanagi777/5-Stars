@@ -38,10 +38,9 @@ const HOMES: Array[Dictionary] = [
 ## here is for sale to anybody.
 const SOLD_FROM: Dictionary[StringName, int] = {
 	&"ski_mask": 1, &"wiring_kit": 1, &"duffel_bag": 1, &"silenced_pistol": 1, &"tranquilliser": 1,
-	&"overalls": 1, &"angle_grinder": 1, &"backpack": 1, &"parachute": 1, &"laser_sight": 1,
+	&"overalls": 1, &"angle_grinder": 1, &"backpack": 1, &"parachute": 1,
 	&"revolver": 1, &"sawn_off": 1, &"machine_pistol": 1, &"flashbang": 1, &"grenade": 1, &"spikes": 1, &"armour_plates": 1,
-	&"tranquilliser_rifle": 1, &"balloon": 1, &"sleep_gas": 1,
-	&"sonar": 2, &"camo": 2, &"sneaking_suit": 2,
+	&"sleep_gas": 1,
 	&"winch": 2, &"scanner": 2, &"shotgun": 2,
 	&"suit": 2, &"safe_drill": 2, &"extended_magazines": 2, &"suppressors": 2, &"run_flats": 2,
 	&"smg": 2, &"combat_shotgun": 2, &"jammer": 2, &"charge": 2,

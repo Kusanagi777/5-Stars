@@ -229,6 +229,12 @@ func witness_instant_crime(crime: StringName, crime_id: int, certain := false) -
 		_add_witnessed(crime, crime_id, _player.global_position)
 
 
+## Something wrong has happened somewhere, whoever did it.
+func witness_at(crime: StringName, crime_id: int, where: Vector3) -> void:
+	if state == State.ROUTINE and perception.can_see_point(where, perception.view_range):
+		_add_witnessed(crime, crime_id, where)
+
+
 ## A loud noise within earshot makes people stop and look toward it.
 func hear_noise(noise_position: Vector3, radius: float) -> void:
 	if state != State.ROUTINE or global_position.distance_to(noise_position) > radius:

@@ -524,6 +524,12 @@ func witness_instant_crime(crime: StringName, crime_id: int, certain := false) -
 		Heat.report_crime(crime, crime_id, _player.global_position)
 
 
+## Something wrong has happened somewhere, whoever did it.
+func witness_at(crime: StringName, crime_id: int, where: Vector3) -> void:
+	if not is_held_up and not is_asleep and perception.can_see_point(where, perception.view_range):
+		Heat.report_crime(crime, crime_id, where)
+
+
 ## Officers on the beat go and look at where a loud noise came from.
 func hear_noise(noise_position: Vector3, radius: float) -> void:
 	if state == State.PATROL and global_position.distance_to(noise_position) <= radius:
