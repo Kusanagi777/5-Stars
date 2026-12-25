@@ -1,9 +1,9 @@
 class_name Penthouse
 extends Node3D
 ## The top of the tower in the City Centre, reached only by its lift. The
-## man who runs the city lives here with his crew until the player comes
-## for him, which is the end of the climb: once the last of them is down
-## the place is the player's, and so is the name on the roof.
+## man who runs the city lives here until the player buys him out at the
+## street door, which is the end of the climb: then the place is the
+## player's, and so is the name on the roof.
 ##
 ## The node sits in the middle of the roof, level with it.
 
@@ -13,9 +13,6 @@ const PARAPET := 1.15
 const PARAPET_WIDTH := 0.4
 const DECK := 0.3
 const LIFT_FADE := 0.35
-const TAKEOVER_PAUSE := 1.6
-const BOSS_HEALTH := 420.0
-const RADIUS := 13.0
 const COLOR_DECK := Color(0.34, 0.25, 0.18)
 const COLOR_WALL := Color(0.75, 0.73, 0.7)
 const COLOR_DARK := Color(0.1, 0.1, 0.12)
@@ -23,21 +20,12 @@ const COLOR_GOLD := Color(0.85, 0.65, 0.2)
 const COLOR_SOFA := Color(0.45, 0.07, 0.09)
 const COLOR_RUG := Color(0.35, 0.05, 0.1)
 const COLOR_LEAF := Color(0.16, 0.36, 0.18)
-## Where each of the crew walks, from the middle of the roof. The first
-## is the boss's.
-const BEATS: Array = [
-	[Vector3(9.8, 0, 1.6), Vector3(9.8, 0, -1.6)],
-	[Vector3(4.0, 0, -5.5), Vector3(4.0, 0, 5.5)],
-	[Vector3(-3.5, 0, 5.8), Vector3(2.0, 0, 5.8)],
-	[Vector3(-3.5, 0, -5.8), Vector3(2.0, 0, -5.8)],
-	[Vector3(-1.0, 0, 1.5), Vector3(-1.0, 0, -1.5)],
-]
 const LIFT_TOP := Vector3(-8.0, 0, 0)
 
 var _half := Vector2.ZERO
 ## Where the lift lets people out on the street, in the world.
 var _street := Vector3.ZERO
-var _crew: GangHideout
+var _price: Label3D
 var _names: Array[Label3D] = []
 var _dark: ColorRect
 var _is_moving := false
@@ -107,7 +95,9 @@ func _build_lift() -> void:
 	up.dynamic_prompt = func(_player: Player) -> String:
 		if Career.is_kingpin:
 			return "take the lift to your penthouse"
-		return "take the lift up to Qiu" if Career.can_take_city() else "ring for the lift"
+		if _is_for_sale():
+			return "buy the penthouse and move in ($%s)" % UiTheme.grouped(Career.next_home()["price"])
+		return "ring for the lift"
 	up.completed.connect(_on_lift_called)
 	add_child(up)
 	var layer := CanvasLayer.new()
@@ -125,7 +115,7 @@ func _build_lift() -> void:
 ## the roof for all of it to read.
 func _build_names() -> void:
 	var door := to_local(_street)
-	for board: Array in [[door + Vector3(0, 3.1, -0.9), 0.012], [Vector3(0, DECK + 5.0, _half.y - 0.3), 0.05]]:
+	for board: Array in [[door + Vector3(0, 3.7, -0.9), 0.012], [Vector3(0, DECK + 5.0, _half.y - 0.3), 0.05]]:
 		var label := Label3D.new()
 		label.font = UiTheme.FONT
 		label.font_size = 96
@@ -136,6 +126,13 @@ func _build_names() -> void:
 		label.double_sided = true
 		add_child(label)
 		_names.append(label)
+	_price = Label3D.new()
+	_price.font_size = 72
+	_price.outline_size = 18
+	_price.pixel_size = 0.01
+	_price.position = door + Vector3(0, 2.75, -0.85)
+	_price.modulate = Color.WHITE
+	add_child(_price)
 	for side: float in [-1.0, 1.0]:
 		_box("SignPost", Vector3(side * 5.0, DECK + 1.9, _half.y - 0.45), Vector3(0.15, 3.8, 0.15), COLOR_DARK, false)
 	_box("SignRail", Vector3(0, DECK + 3.8, _half.y - 0.45), Vector3(13.0, 0.15, 0.15), COLOR_DARK, false)
@@ -144,13 +141,23 @@ func _build_names() -> void:
 func _refresh() -> void:
 	_names[0].text = "YOUR TOWER" if Career.is_kingpin else "%s TOWER" % OWNER
 	_names[1].text = "KINGPIN" if Career.is_kingpin else OWNER
+	_price.visible = _is_for_sale()
+	if _price.visible:
+		_price.text = "FOR SALE  $%s" % UiTheme.grouped(Career.next_home()["price"])
+
+
+## Qiu only deals with whoever is next in line.
+func _is_for_sale() -> bool:
+	return Career.rank == Career.KINGPIN - 1
 
 
 func _on_lift_called(player: Player) -> void:
-	if Career.is_kingpin or Career.can_take_city():
+	if _is_for_sale() and not Career.move_up():
+		get_tree().call_group(&"hud", &"say", "You need $%s. Money in the bank counts" % UiTheme.grouped(Career.next_home()["price"]))
+	elif Career.is_kingpin:
 		_travel(player, true)
 	else:
-		get_tree().call_group(&"hud", &"say", "Nobody answers. Qiu does not see people he has never heard of", 5.0)
+		get_tree().call_group(&"hud", &"say", "Nobody answers. Qiu only talks to whoever holds the hideout in the City Centre", 5.0)
 
 
 func _travel(player: Player, up: bool) -> void:
@@ -160,8 +167,6 @@ func _travel(player: Player, up: bool) -> void:
 	player.start_ride()
 	Sfx.play(&"lock", -8.0)
 	await _fade(1.0)
-	if up and not Career.is_kingpin:
-		_post_crew()
 	var to := to_global(LIFT_TOP + Vector3(0, DECK, 0)) if up else _street
 	# Up top the lift opens towards the lounge; below, onto the street.
 	player.end_ride(to - Vector3.UP * 0.4, -PI / 2 if up else PI)
@@ -173,37 +178,6 @@ func _fade(to: float) -> void:
 	var fade := create_tween()
 	fade.tween_property(_dark, ^"modulate:a", to, LIFT_FADE)
 	await fade.finished
-
-
-## The boss and his crew, all of them, however the last visit went.
-func _post_crew() -> void:
-	if _crew != null:
-		_crew.free()
-	_crew = GangHideout.new()
-	_crew.name = "Crew"
-	_crew.key = "penthouse"
-	_crew.security = 2
-	_crew.radius = RADIUS
-	_crew.boss_health = BOSS_HEALTH
-	_crew.position.y = DECK
-	for beat: Array in BEATS:
-		var walk := PackedVector3Array()
-		for spot: Vector3 in beat:
-			walk.append(to_global(spot + Vector3(0, DECK, 0)))
-		_crew.beats.append(walk)
-	_crew.cleared.connect(_on_cleared)
-	add_child(_crew)
-	# This one is on nobody's map as a gang hideout.
-	_crew.remove_from_group(&"gang_hideouts")
-
-
-func _on_cleared() -> void:
-	await get_tree().create_timer(TAKEOVER_PAUSE).timeout
-	var player := get_tree().get_first_node_in_group(&"player") as Player
-	# Being shot down by the last of them, or leaving, is not winning.
-	if player == null or _crew == null or not _crew.holds(player):
-		return
-	Career.take_city()
 
 
 func _box(box_name: String, at: Vector3, size: Vector3, color: Color, solid := true) -> void:

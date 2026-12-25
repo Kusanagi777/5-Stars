@@ -87,7 +87,7 @@ func _run() -> void:
 	_player.global_position = case_spot
 	await _physics_frames(5)
 	await _hold_interact(310)
-	_check(wallet.loot_value == 600 and _reports.is_empty(), "with the cameras off the display case can be cleared unseen")
+	_check(wallet.loot_value == 2000 and _reports.is_empty(), "with the cameras off the display case can be cleared unseen")
 	for camera in store.cameras:
 		camera._off_left = 0.1
 	await _physics_frames(10)

@@ -14,7 +14,7 @@ const OFFICER_SCENE := preload("res://scenes/police/officer.tscn")
 const REGISTER_CASH := 200
 ## The clerk knows where the rest of it is kept.
 const HOLD_UP_CASH := 350
-const DISPLAY_CASE_LOOT := 600
+const DISPLAY_CASE_LOOT := 2000
 ## Seconds until a robbed register or display case is full again.
 const RESTOCK_TIME := 90.0
 ## Seconds between checks that replace a clerk who has been killed.

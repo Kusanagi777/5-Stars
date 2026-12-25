@@ -97,10 +97,10 @@ func _run() -> void:
 	var hatch: Area3D = get_first_node_in_group("dealer_hatch")
 	_player.global_position = hatch.global_position + Vector3(1.2, -0.6, 0)
 	await _physics_frames(5)
-	_check(_player.focused == hatch and hatch.get_prompt(_player) == "hand over the captive", "the dealer offers to take the captive")
+	_check(_player.focused == hatch and hatch.get_prompt(_player) == "hand over the captive for $10,000", "the dealer offers to take the captive")
 	var cash_before: int = wallet.cash
 	await _hold_interact(40)
-	_check(wallet.cash == cash_before + 1500, "the dealer pays $1500 for a captive")
+	_check(wallet.cash == cash_before + 10000, "the dealer pays $10,000 for a captive from the centre")
 	_check(_player.carried == null and not shop.is_open, "the captive is gone and the shop did not open")
 	await _physics_frames(5)
 	_check(get_nodes_in_group("bodies").is_empty(), "no body is left behind")

@@ -658,9 +658,9 @@ func _update_scanner(player: Player) -> void:
 func _on_busted(cash_lost: int, loot_lost: int, killed: bool) -> void:
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
 	var headline := "SHOT DOWN!" if killed else "BUSTED!"
-	_busted_text = "%s You lost $%d in cash and $%d of loot." % [headline, cash_lost, loot_lost]
+	_busted_text = "%s You lost $%s in cash and $%s of loot." % [headline, UiTheme.grouped(cash_lost), UiTheme.grouped(loot_lost)]
 	if dispatch != null and dispatch.gave_up:
-		_busted_text = "You gave yourself up and lost $%d in cash and $%d of loot." % [cash_lost, loot_lost]
+		_busted_text = "You gave yourself up and lost $%s in cash and $%s of loot." % [UiTheme.grouped(cash_lost), UiTheme.grouped(loot_lost)]
 	_busted_time = 5.0
 	# The screen cuts to black with the verdict, then clears.
 	if _verdict == null:

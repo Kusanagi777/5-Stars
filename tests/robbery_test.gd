@@ -97,7 +97,7 @@ func _run() -> void:
 	await _physics_frames(120)
 	_check(clerk.state == 1, "a clerk watching the robbery becomes a witness")
 	await _physics_frames(200)
-	_check(wallet.loot_value == 600, "clearing the display case gives $600 of loot")
+	_check(wallet.loot_value == 2000, "clearing the display case gives $2,000 of loot")
 	Input.action_release("interact")
 	await _physics_frames(60)
 	_check(is_equal_approx(heat.heat, 25.0) and heat.stars == 2, "the witness's report adds 25 heat, two stars (heat %.1f)" % heat.heat)
@@ -109,8 +109,8 @@ func _run() -> void:
 	Input.action_press("interact")
 	await _physics_frames(70)
 	Input.action_release("interact")
-	_check(wallet.cash == 800 and wallet.loot_value == 0, "the fence turns loot into cash (cash %d)" % wallet.cash)
-	_check(wallet.total_earned == 800, "the score is total cash earned")
+	_check(wallet.cash == 2200 and wallet.loot_value == 0, "the fence turns loot into cash (cash %d)" % wallet.cash)
+	_check(wallet.total_earned == 2200, "the score is total cash earned")
 
 	# --- Cooling off at the hideout. ---
 	var zone: Area3D = get_first_node_in_group("safe_zone")

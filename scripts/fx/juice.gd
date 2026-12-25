@@ -174,11 +174,11 @@ func _on_wallet_changed() -> void:
 	var cash := Wallet.cash + Wallet.banked
 	var loot := Wallet.loot_value
 	if cash > _last_cash:
-		popup.emit("+$%d" % (cash - _last_cash), COLOR_GAIN)
+		popup.emit("+$%s" % UiTheme.grouped(cash - _last_cash), COLOR_GAIN)
 	elif cash < _last_cash:
-		popup.emit("-$%d" % (_last_cash - cash), COLOR_LOSS)
+		popup.emit("-$%s" % UiTheme.grouped(_last_cash - cash), COLOR_LOSS)
 	if loot > _last_loot:
-		popup.emit("+$%d loot" % (loot - _last_loot), COLOR_LOOT)
+		popup.emit("+$%s loot" % UiTheme.grouped(loot - _last_loot), COLOR_LOOT)
 		Sfx.play(&"pickup", -6.0, randf_range(0.95, 1.08))
 	_last_cash = cash
 	_last_loot = loot

@@ -26,8 +26,6 @@ const CHECK_EVERY := 0.4
 const HATCH_ASIDE := 1.9
 ## The space in front of a warehouse where a stolen car can be sold.
 const CAR_DROP_SIZE := Vector3(9.0, 4.0, 10.0)
-## What a dealer pays for a captive delivered alive, as in the old centre.
-const CAPTIVE_PAYOUT := 1500
 ## What is in an ordinary shop's till for a robber with a gun.
 const HOLD_UP_CASH := 160
 ## One mahjong parlour in this many belongs to a gang.
@@ -51,8 +49,9 @@ const LIGHTS := {
 	MAHJONG_PARLOUR: Color(0.85, 1.0, 0.8), NET_CAFE: Color(0.6, 0.7, 1.0), CLINIC: Color(0.85, 1.0, 0.95),
 	PHARMACY: Color(0.95, 1.0, 1.0), WORKSHOP: Color(1.0, 0.9, 0.7), WAREHOUSE: Color(0.9, 0.9, 0.8),
 }
-## What an occupant's cash is worth by how well off they are.
-const WEALTH_VALUE := [0.5, 1.0, 1.8, 3.0]
+## What an occupant has worth taking, by how well off they are. The best
+## off are banks and offices in towers, which are guarded to match.
+const WEALTH_VALUE := [0.5, 1.5, 5.0, 15.0]
 
 const CIVILIAN_SCENE := preload("res://scenes/npc/civilian.tscn")
 const FURNITURE := "res://assets/furniture/%s.gltf"
@@ -214,12 +213,11 @@ func _dealer_hatch(holder: Node3D) -> void:
 	var trade := Interactable.create("trade with the dealer", 0.5, &"", false, 1.0)
 	var has_captive := func(player: Player) -> bool: return player.carried != null and player.carried.alive
 	trade.dynamic_prompt = func(player: Player) -> String:
-		return "hand over the captive" if has_captive.call(player) else trade.prompt
+		return "hand over the captive for $%s" % UiTheme.grouped(player.carried.ransom) if has_captive.call(player) else trade.prompt
 	trade.completed.connect(func(player: Player) -> void:
 		if has_captive.call(player):
+			Wallet.add_cash(player.carried.ransom)
 			player.take_carried()
-			Wallet.add_cash(CAPTIVE_PAYOUT)
-			Career.did(&"captive", player.global_position)
 		else:
 			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")
@@ -513,7 +511,7 @@ func _den(plan: Dictionary) -> void:
 	den.key = str(plan.id)
 	den.security = clampi(int(plan.wealth), 0, 2)
 	den.radius = depth / 2 + 0.3
-	den.worth = plan.worth * 0.5 + 0.5
+	den.worth = 2.0 if int(plan.wealth) > 2 else 1.0
 	var width := minf(half - 0.5, 2.0)
 	for index in GangHideout.STASH.size():
 		var x := lerpf(-width, width, index / 3.0)
@@ -543,7 +541,7 @@ func _pawn_shop(plan: Dictionary) -> void:
 	_box(plan, "Counter", Vector3(0, 0.55, depth - 1.6), Vector3(half * 2 - 0.2, 1.1, 0.5), DARK_WOOD)
 	_box(plan, "Grille", Vector3(0, 1.9, depth - 1.6), Vector3(half * 2 - 0.2, 1.4, 0.06), STEEL.darkened(0.4), false)
 	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
-	_safe(plan, "crack the safe", Vector3(half - 0.5, 1.05, depth - 0.5), 9.0, 1200)
+	_safe(plan, "crack the safe", Vector3(half - 0.5, 1.05, depth - 0.5), 9.0, 5000)
 	_code_note(plan, Vector3(-half * 0.5, 1.1, depth - 1.6))
 	_cameras(plan, Vector3(-half + 0.45, 0, depth - 0.45))
 	_person(plan, "Broker", [Vector3(-0.3, 0, depth - 0.7)], 5.0, STAFF_COLORS[plan.occupant], false)
@@ -668,8 +666,8 @@ func _bank(plan: Dictionary) -> void:
 	_box(plan, "Vault", Vector3(0, 1.1, depth - 0.3), Vector3(1.8, 2.2, 0.5), STEEL.darkened(0.3))
 	_box(plan, "VaultWheel", Vector3(0, 1.2, depth - 0.6), Vector3(0.6, 0.6, 0.1), GOLD, false)
 	_cameras(plan, Vector3(-half + 0.45, 0, depth - 0.45))
-	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 900, false, true)
-	_loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, 14.0, 6000, false, true)
+	_loot(plan, "Drawer", "empty a teller's drawer", Vector3(-half * 0.5, 1.26, depth * 0.55), CASH, 4.0, 2000, false, true)
+	_loot(plan, "VaultCash", "crack the vault", Vector3(0.0, 1.2, depth - 0.75), GOLD, 14.0, 40000, false, true)
 	_person(plan, "Teller", [Vector3(half * 0.4, 0, depth * 0.55 + 0.9)], 5.0, STAFF_COLORS[plan.occupant], false)
 	_person(plan, "Customer", [Vector3(0, 0, depth * 0.55 - 1.0), Vector3(0, 0, 1.2)], 10.0, _pick(plan, PLAIN_CLOTHES), true)
 
@@ -720,7 +718,7 @@ func _back_office(plan: Dictionary) -> void:
 	_model(plan, "couch", Vector3(half - 1.4, 0, 0.6), FROM_FRONT)
 	_model(plan, _pick(plan, PICTURES), Vector3(half - 1.6, 1.8, depth - 0.03), FROM_BACK, MODEL_SCALE, false)
 	_box(plan, "Safe", Vector3(half - 0.5, 0.5, depth - 0.5), Vector3(0.8, 1.0, 0.8), Color(0.2, 0.22, 0.2))
-	_safe(plan, "crack the office safe", Vector3(half - 0.5, 1.05, depth - 0.5), 8.0, 900)
+	_safe(plan, "crack the office safe", Vector3(half - 0.5, 1.05, depth - 0.5), 8.0, 3000)
 	_code_note(plan, Vector3(half - 2.2, 0.77, depth - 1.7))
 	_loot(plan, "Laptop", "take the boss's laptop", Vector3(half - 1.6, 0.84, depth - 1.7), Color(0.6, 0.6, 0.62), 2.0, 400, true)
 
@@ -1018,6 +1016,7 @@ func _loot(plan: Dictionary, item_name: String, prompt: String, at: Vector3, col
 	var item := _box(plan, item_name, at, Vector3(0.3, 0.16, 0.24), color, false)
 	var worth := int(value * plan.worth)
 	var take := Interactable.create(prompt, hold, &"store_robbery" if plan.shop else &"burglary", true, 0.9)
+	take.dynamic_prompt = func(_player: Player) -> String: return "%s ($%s)" % [take.prompt, UiTheme.grouped(worth)]
 	if goods:
 		take.usable_when = func(_player: Player) -> bool: return Wallet.has_room()
 	take.completed.connect(func(_player: Player) -> void:

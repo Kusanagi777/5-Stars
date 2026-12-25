@@ -76,7 +76,7 @@ const KEY_TIME := 0.4
 const GET_IN_TIME := 0.3
 ## Losing this much speed in one frame is a crash worth hearing.
 const CRASH_SPEED_LOSS := 4.0
-const SALE_VALUE := 900
+const SALE_VALUE := 2000
 ## Share of the price lost to a smashed window.
 const DAMAGE_DISCOUNT := 0.3
 
@@ -89,7 +89,7 @@ const FLAT_DROP := 0.09
 
 ## Expensive cars: what one sells for, how much faster it is, and how they
 ## are drawn.
-const LUXURY_VALUE := 3200
+const LUXURY_VALUE := 25_000
 const LUXURY_PACE := 1.2
 const LUXURY_SIZE := Vector3(1.98, 1.32, 4.6)
 const LACQUERS: Array[Color] = [Color(0.75, 0.05, 0.06), Color(0.95, 0.62, 0.05), Color(0.06, 0.06, 0.08), Color(0.93, 0.93, 0.95),
@@ -833,7 +833,7 @@ func driver_prompt() -> String:
 	if car_drop() != null:
 		if tracker != &"":
 			return "get out (nobody buys a car with a tracker: respray it first)"
-		return "sell the car for $%d" % (sale_value + trunk_value)
+		return "sell the car for $%s" % UiTheme.grouped(sale_value + trunk_value)
 	if SprayShop.under(self) != null:
 		return SprayShop.prompt(get_tree(), tracker != &"")
 	return "get out"
@@ -864,7 +864,6 @@ func _on_interact_pressed() -> void:
 	if drop != null:
 		# Whatever is in the trunk goes with the car, and is paid for.
 		Wallet.add_cash(sale_value + empty_trunk())
-		Career.did(&"car", global_position)
 		queue_free()
 
 

@@ -1,14 +1,13 @@
 class_name CareerPanel
 extends Control
-## The player's rank and what it still asks for, down the right of the
-## screen, and the banner when they go up in the world. The list shows for
-## a while whenever something in it moves, and for a player who stands
+## The player's rank and what the next one costs, on the right of the
+## screen, and the banner when they go up in the world. It shows for a
+## while whenever their money changes, and for a player who stands
 ## still, then gets out of the way. The phone always has it.
 
 const SHOW_TIME := 9.0
 const START_TIME := 16.0
 const BANNER_TIME := 5.0
-const DONE := Color(0.45, 0.9, 0.5, 0.75)
 
 ## Set by the display while the player stands still.
 var is_wanted := false
@@ -17,7 +16,9 @@ var _shown_left := START_TIME
 var _banner_left := 0.0
 var _list: VBoxContainer
 var _title: Label
-var _lines: Array[Label] = []
+var _next: Label
+var _have: Label
+var _last_funds := 0
 var _banner: VBoxContainer
 var _banner_title: Label
 var _banner_line: Label
@@ -37,8 +38,8 @@ func _ready() -> void:
 	_list.add_theme_constant_override(&"separation", 2)
 	add_child(_list)
 	_title = _label(_list, 17, UiTheme.GOLD, true)
-	for index in Career.RANKS.reduce(func(most: int, rank: Dictionary) -> int: return maxi(most, rank["goals"].size()), 1):
-		_lines.append(_label(_list, 15, Color.WHITE, false))
+	_next = _label(_list, 15, Color.WHITE, false)
+	_have = _label(_list, 15, Color.WHITE, false)
 
 	_banner = VBoxContainer.new()
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -50,7 +51,8 @@ func _ready() -> void:
 	_banner_line = _label(_banner, 20, Color.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
 
 	Career.changed.connect(_refresh)
-	Career.progressed.connect(func() -> void: _shown_left = SHOW_TIME)
+	Wallet.changed.connect(_on_wallet_changed)
+	_last_funds = Wallet.funds
 	Career.ranked_up.connect(_on_ranked_up)
 	_refresh()
 
@@ -63,25 +65,26 @@ func _process(delta: float) -> void:
 	_list.modulate.a = move_toward(_list.modulate.a, 1.0 if _shown_left > 0.0 or is_wanted else 0.0, real * 1.5)
 
 
+func _on_wallet_changed() -> void:
+	if Wallet.funds != _last_funds:
+		_last_funds = Wallet.funds
+		_shown_left = maxf(_shown_left, SHOW_TIME)
+		_refresh()
+
+
 func _refresh() -> void:
 	var rank := Career.RANKS[Career.rank]
 	_title.text = "%s  -  %s" % [rank["name"], rank["district"]]
-	var goals := Career.goals()
-	var texts: Array[String] = []
-	for goal: Dictionary in goals:
-		texts.append(Career.describe(goal))
-	if Career.can_move_up():
-		# The list is finished: what is left is the door to the next rank.
-		var home := Career.HOMES[Career.rank + 1]
-		texts = ["Buy the %s in %s   $%s" % [home["name"].to_lower(), Career.RANKS[Career.rank + 1]["district"], UiTheme.grouped(home["price"])]]
-		goals = []
-	elif Career.is_kingpin:
-		texts = ["Your districts pay you $%d a minute" % Career.cut_rate]
-	for index in _lines.size():
-		_lines[index].visible = index < texts.size()
-		if index < texts.size():
-			_lines[index].text = texts[index]
-			_lines[index].modulate = DONE if index < goals.size() and Career.is_done(goals[index]) else Color.WHITE
+	_have.visible = not Career.is_kingpin
+	if Career.is_kingpin:
+		_next.text = "The whole city is yours"
+		return
+	var home := Career.next_home()
+	_next.text = "Next: %s in %s   $%s" % [
+		home["name"].to_lower(), Career.RANKS[Career.rank + 1]["district"], UiTheme.grouped(home["price"])]
+	var is_enough: bool = Wallet.funds >= home["price"]
+	_have.text = "You can afford it. Go and buy it" if is_enough else "You have $%s" % UiTheme.grouped(Wallet.funds)
+	_have.modulate = UiTheme.CASH_GREEN if is_enough else Color.WHITE
 
 
 func _on_ranked_up(rank: int) -> void:

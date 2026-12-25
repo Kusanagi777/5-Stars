@@ -51,6 +51,9 @@ const FIGHT_REPORT_DELAY := 2.0
 ## A mugging: from how near a gun stops someone in their tracks, how long
 ## before a fighter makes a grab for it, and what that does.
 const MUG_DISTANCE := 5.0
+## What a dealer pays for a captive from the poorest part of town. Someone
+## from a richer one is worth more, see Districts.
+const CAPTIVE_WORTH := 2500
 const GRAB_TIME := 1.3
 const GRAB_REACH := 2.4
 const GRAB_STUN := 0.8
@@ -106,7 +109,6 @@ func _empty_till(delta: float) -> void:
 	if _handing >= HAND_OVER_TIME * Profile.till_time():
 		_handing = 0.0
 		hand_over.call()
-		Career.did(&"store_robbery", global_position)
 		hand_over = Callable()
 
 
@@ -261,6 +263,7 @@ func knock_out(kidnap_id: int) -> Body:
 		loses_grip.emit(global_position)
 	var body := Body.create_captive(body_color, Heat.new_crime_id(), kidnap_id, model_kind)
 	body.car_key = car_key
+	body.ransom = int(CAPTIVE_WORTH * Districts.at(global_position)["riches"])
 	get_parent().add_child(body)
 	body.global_position = global_position
 	queue_free()

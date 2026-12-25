@@ -24,9 +24,9 @@ const BAG_VALUE := 350
 const BAG_REWARD := 250
 const GOOD_DEED_HEAT := 15.0
 ## The deal gone wrong.
-const STASH_LEAST := 1200
-const STASH_MOST := 2600
-const STASH_GOODS := 500
+const STASH_LEAST := 6000
+const STASH_MOST := 14_000
+const STASH_GOODS := 3000
 const PATROL_AFTER := 25.0
 const GUNFIRE_EARSHOT := 70.0
 const COLOR_BAG := Color(0.45, 0.2, 0.12)

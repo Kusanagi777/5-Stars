@@ -19,8 +19,13 @@ const DOOR_TIME := 6.0
 const FORCED_DOOR_NOISE := 18.0
 ## Seconds between checks that reset an empty, burgled house.
 const RESET_TIME := 120.0
+## An alarmed house takes longer to replace what it lost.
+const ALARMED_RESET_TIME := 300.0
 ## Seconds between the door opening and the alarm calling the police.
 const ALARM_DELAY := 20.0
+## What is inside in the poorest district. Richer ones scale it, and so does
+## having an alarm.
+const ALARMED_WORTH := 3.0
 const JEWELLERY_VALUE := 500
 const LAPTOP_VALUE := 350
 const CASH_STASH := 250
@@ -68,7 +73,7 @@ func build(size: Vector3, color: Color, door_side: String, alarmed := false) -> 
 	_move_in_resident()
 
 	var upkeep := Timer.new()
-	upkeep.wait_time = RESET_TIME
+	upkeep.wait_time = ALARMED_RESET_TIME if alarmed else RESET_TIME
 	upkeep.autostart = true
 	upkeep.timeout.connect(_on_upkeep)
 	add_child(upkeep)
@@ -121,11 +126,11 @@ func _build_interior() -> void:
 		Vector3(partition_length, _size.y, WALL), COLOR_FURNITURE.lightened(0.3))
 
 	_add_valuable("Jewellery", "take the jewellery", Vector3(-half.x + 1.3, 0, far * (half.z - 1.2)),
-		COLOR_JEWELLERY, func() -> void: Wallet.add_loot(JEWELLERY_VALUE), true)
+		COLOR_JEWELLERY, JEWELLERY_VALUE, true)
 	_add_valuable("Laptop", "take the laptop", Vector3(half.x - 1.3, 0, far * (half.z - 1.2)),
-		COLOR_LAPTOP, func() -> void: Wallet.add_loot(LAPTOP_VALUE), true)
+		COLOR_LAPTOP, LAPTOP_VALUE, true)
 	_add_valuable("CashStash", "take the cash", Vector3(-half.x + 1.3, 0, _door_sign * (half.z - 1.4)),
-		COLOR_CASH, func() -> void: Wallet.add_cash(CASH_STASH), false)
+		COLOR_CASH, CASH_STASH, false)
 
 	if has_alarm:
 		_build_alarm()
@@ -166,17 +171,23 @@ func _build_alarm() -> void:
 		Vector3(0.5, 0.5, 0.2), COLOR_ALARM_ARMED, false)
 
 
-## A side table with something worth taking on it.
+## A side table with something worth taking on it. `value` is what it would
+## be worth in the slums.
 func _add_valuable(
-	item_name: String, prompt: String, at: Vector3, color: Color, on_taken: Callable, takes_bag_space: bool
+	item_name: String, prompt: String, at: Vector3, color: Color, value: int, takes_bag_space: bool
 ) -> void:
 	Greybox.box(self, item_name + "Table", at + Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.9), COLOR_FURNITURE)
 	var item := Greybox.box(self, item_name, at + Vector3(0, 0.95, 0), Vector3(0.4, 0.3, 0.4), color, false)
+	var worth := int(value * Districts.at(global_position)["riches"] * (ALARMED_WORTH if has_alarm else 1.0))
 	var take := Interactable.create(prompt, 1.5, &"", true, 1.0)
+	take.dynamic_prompt = func(_player: Player) -> String: return "%s ($%s)" % [prompt, UiTheme.grouped(worth)]
 	if takes_bag_space:
 		take.usable_when = func(_player: Player) -> bool: return Wallet.has_room()
 	take.completed.connect(func(_player: Player) -> void:
-		on_taken.call()
+		if takes_bag_space:
+			Wallet.add_loot(worth)
+		else:
+			Wallet.add_cash(worth)
 		item.visible = false)
 	take.add_to_group(&"valuables")
 	item.add_child(take)

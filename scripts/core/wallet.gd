@@ -123,7 +123,7 @@ func sell_loot(at := Vector3.INF) -> int:
 func fence_prompt() -> String:
 	if marked <= 0:
 		return "sell your loot"
-	var swap := "swap $%d of marked money for $%d" % [marked, marked_worth]
+	var swap := "swap $%s of marked money for $%s" % [UiTheme.grouped(marked), UiTheme.grouped(marked_worth)]
 	return "sell your loot and " + swap if loot_value > 0 else swap
 
 

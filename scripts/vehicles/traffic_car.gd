@@ -210,7 +210,7 @@ func hear_noise(noise_position: Vector3, radius: float) -> void:
 func _refresh_door() -> void:
 	super()
 	if has_driver:
-		_door.prompt = "pull the driver out of a $%d car" % sale_value if is_luxury else "pull the driver out"
+		_door.prompt = "pull the driver out of a $%s car" % UiTheme.grouped(sale_value) if is_luxury else "pull the driver out"
 		_door.hold_time = PULL_OUT_TIME
 		_door.crime = &"vehicle_theft"
 		_door.crime_id = _crime_id
