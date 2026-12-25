@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## The phone: sends for the player's car or a taxi to the marker
-## they are tracking or a place they know, and shows their criminal profile. The game is paused while it is out.
+## they are tracking or a place they know, and shows how far they have
+## climbed and their criminal profile. The game is paused while it is out.
 
 const WIDTH := 330.0
 ## The places a taxi can be asked for, nearest of each.
@@ -81,6 +82,19 @@ func _fill(player: Player) -> void:
 		row.queue_free()
 	var here := CityMap.flat(player.global_position)
 
+	_heading("%s of %s" % [Career.RANKS[Career.rank]["name"], Career.RANKS[Career.rank]["district"]])
+	if Career.is_kingpin:
+		_note("The whole city is yours. It pays you $%d a minute." % Career.cut_rate)
+	for goal: Dictionary in Career.goals():
+		_note(Career.describe(goal))
+	if Career.can_move_up():
+		var home := Career.HOMES[Career.rank + 1]
+		_note("Next: buy the %s in %s for $%s." % [home["name"].to_lower(), Career.RANKS[Career.rank + 1]["district"], UiTheme.grouped(home["price"])])
+	var next := Career.next_place()
+	if next.is_finite():
+		_row("Show me where", 0, "", CityMap.track_point.bind(next))
+	if Career.cut >= 1.0:
+		_note("Your cut is waiting at home: $%d." % int(Career.cut))
 	_heading("Your car")
 	var refusal := _delivery.refusal(player)
 	_row("Bring it to me", CarDelivery.PRICE, refusal, func() -> void:
@@ -152,7 +166,7 @@ func _note(text: String) -> void:
 func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.theme = UiTheme.theme()
-	_panel.custom_minimum_size = Vector2(WIDTH, 440)
+	_panel.custom_minimum_size = Vector2(WIDTH, 600)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -168,10 +182,16 @@ func _build() -> void:
 	_funds.add_theme_color_override("font_color", UiTheme.CASH_GREEN)
 	column.add_child(_funds)
 	column.add_child(HSeparator.new())
+	# With many places to go the list is longer than the phone.
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	column.add_child(scroll)
 	_rows = VBoxContainer.new()
 	_rows.add_theme_constant_override("separation", 6)
-	_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(_rows)
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_rows)
 	var hint := Label.new()
 	hint.text = "P or Esc to put it away      Controller: B"
 	hint.add_theme_font_size_override("font_size", 12)

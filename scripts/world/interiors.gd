@@ -219,6 +219,7 @@ func _dealer_hatch(holder: Node3D) -> void:
 		if has_captive.call(player):
 			player.take_carried()
 			Wallet.add_cash(CAPTIVE_PAYOUT)
+			Career.did(&"captive", player.global_position)
 		else:
 			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")

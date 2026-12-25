@@ -76,6 +76,7 @@ var _busted_text := ""
 var _weapon_icon: TextureRect
 var _health_icon: TextureRect
 var _minimap: MapView
+var _career: CareerPanel
 var _plate := UiTheme.plate()
 var _plate_with_icon := UiTheme.plate(52.0)
 
@@ -144,6 +145,8 @@ func _ready() -> void:
 	_add_hurt_edges()
 	Juice.popup.connect(_on_popup)
 	_dress()
+	_career = CareerPanel.new()
+	add_child(_career)
 	_add_minimap()
 	# Under the whole display, so that Focus leaves it in colour.
 	var focus_view := FocusView.new()
@@ -347,15 +350,15 @@ func _process(delta: float) -> void:
 
 
 func _update_money() -> void:
-	var bank := "     Bank $%s" % _grouped(Wallet.banked) if Wallet.banked > 0 else ""
-	var marked := "     Marked $%s" % _grouped(Wallet.marked) if Wallet.marked > 0 else ""
+	var bank := "     Bank $%s" % UiTheme.grouped(Wallet.banked) if Wallet.banked > 0 else ""
+	var marked := "     Marked $%s" % UiTheme.grouped(Wallet.marked) if Wallet.marked > 0 else ""
 	if _shown_cash < 0.0:
 		_shown_cash = Wallet.cash
 		_shown_loot = Wallet.loot_value
 	elif roundi(_shown_cash) != Wallet.cash or roundi(_shown_loot) != Wallet.loot_value:
 		_money_pop = 1.0
 	_money.text = "$%s%s%s     Loot $%s  (%d of %d)" % [
-		_grouped(roundi(_shown_cash)), bank, marked, _grouped(roundi(_shown_loot)), Wallet.loot_count, Loadout.loot_capacity]
+		UiTheme.grouped(roundi(_shown_cash)), bank, marked, UiTheme.grouped(roundi(_shown_loot)), Wallet.loot_count, Loadout.loot_capacity]
 	_money.reset_size()
 
 
@@ -447,21 +450,11 @@ func _update_hints(player: Player) -> void:
 		_hints_left = HINT_TIME
 	var still := player.velocity.length() < 0.2 and (player.vehicle == null or absf(player.vehicle.speed) < 0.2)
 	_still_for = _still_for + delta if still else 0.0
+	_career.is_wanted = _still_for > HINT_STILL
 	if _still_for > HINT_STILL:
 		_hints_left = maxf(_hints_left, 1.0)
 	_hints_left = maxf(_hints_left - delta, 0.0)
 	_controls.modulate.a = move_toward(_controls.modulate.a, 0.8 if _hints_left > 0.0 else 0.0, delta * 1.5)
-
-
-## A number with commas between the thousands.
-func _grouped(amount: int) -> String:
-	var digits := str(absi(amount))
-	var out := ""
-	for index in digits.length():
-		if index > 0 and (digits.length() - index) % 3 == 0:
-			out += ","
-		out += digits[index]
-	return ("-" if amount < 0 else "") + out
 
 
 func _description_tag() -> Label:

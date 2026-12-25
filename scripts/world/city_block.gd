@@ -83,10 +83,10 @@ const PEDESTRIAN_REPLACE_TIME := 30.0
 ## The outline of every building here on the ground, for the map to draw.
 var footprints: Array[Rect2] = []
 
-var _hideout_spawn := Vector3.ZERO
 var _parked: Array[Car] = []
 var _car_owners: Array[Civilian] = []
 var _pedestrians_spawned := 0
+var _dispatch: PoliceDispatch
 
 ## Buildings on the central block. `rect` is (x, z, width, depth) of the
 ## footprint's north-west corner. `sign_side` is the wall the sign hangs on.
@@ -192,6 +192,11 @@ const ROADSIDE_BILLBOARDS: Array[Dictionary] = [
 	{"at": Vector2(55.6, 93), "side": "west"},
 ]
 const ROADSIDE_BILLBOARD_HEIGHT := 6.0
+## The tower whose roof is the penthouse, and where its lift opens.
+const TOWER := "ApartmentsSouthEast"
+const TOWER_LIFT := Vector3(20.0, KERB_HEIGHT, 28.2)
+## The car drop of the Industrial Estate, on its east road.
+const INDUSTRIAL_CAR_DROP := Rect2(114.4, 14.0, 4.2, 8)
 ## The middle of the gang's yard in the slums.
 const GANG_YARD := Vector2(72.0, 88.5)
 const MIRRORED_SIDE := {"east": "west", "west": "east", "north": "south", "south": "north"}
@@ -202,6 +207,8 @@ func _ready() -> void:
 	_build_sky()
 	_build_ground()
 	_build_buildings()
+	_build_homes()
+	_build_trades()
 	_build_dumpsters()
 	_build_billboards()
 	_build_atms()
@@ -214,7 +221,8 @@ func _ready() -> void:
 		office.lock()
 		office.hire_guard()
 	_spawn_police()
-	_build_car_drop()
+	_build_car_drop(CAR_DROP)
+	_build_car_drop(INDUSTRIAL_CAR_DROP)
 	_build_spray_bay()
 	for store: Store in get_tree().get_nodes_in_group(&"store"):
 		store.hire_guard()
@@ -229,6 +237,9 @@ func _ready() -> void:
 	life.name = "CityLife"
 	add_child(life)
 	add_child(StreetEvents.new())
+	# A script run from the command line starts where the scene puts it.
+	if SaveGame.enabled:
+		_start_at_home.call_deferred()
 
 
 func _build_ground() -> void:
@@ -430,8 +441,6 @@ func _build_building(building: Dictionary, origin: Vector2, tint: Color) -> void
 	match building.get("group"):
 		"fence":
 			_add_fence_counter(centre, rect.size)
-		"hideout":
-			_add_hideout_zone(centre, rect.size)
 		"dealer":
 			_add_dealer_hatch(centre, rect.size)
 
@@ -516,6 +525,7 @@ func _add_dealer_hatch(centre: Vector2, footprint: Vector2) -> void:
 		if _has_captive(player):
 			player.take_carried()
 			Wallet.add_cash(CAPTIVE_PAYOUT)
+			Career.did(&"captive", player.global_position)
 		else:
 			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")
@@ -526,18 +536,53 @@ func _has_captive(player: Player) -> bool:
 	return player.carried != null and player.carried.alive
 
 
-## The strip of pavement outside the hideout's north wall counts as off the
-## street until the hideout has an interior.
-func _add_hideout_zone(centre: Vector2, footprint: Vector2) -> void:
-	var depth := BLOCK_HALF + centre.y - footprint.y / 2
-	var zone_centre := Vector3(centre.x, KERB_HEIGHT, centre.y - footprint.y / 2 - depth / 2)
-	_add_box("HideoutPad", zone_centre + Vector3(0, 0.01, 0), Vector3(footprint.x, 0.02, depth), COLOR_SAFE_ZONE, false)
-	var zone := SafeZone.create(Vector3(footprint.x, 3.0, depth))
-	zone.name = "HideoutZone"
-	zone.position = zone_centre + Vector3(0, 1.5, 0)
-	zone.add_to_group(&"safe_zone")
-	add_child(zone)
-	_hideout_spawn = zone_centre
+## A home for each rank of the player's career, from a shack in the slums
+## to the top of the tower. The ground outside its door counts as off the
+## street once it is theirs.
+func _build_homes() -> void:
+	var grounds: Array[Vector2] = [Vector2(14, 3), Vector2(14, 3), Vector2(16, 4), Vector2(12, 3), Vector2(24, 14)]
+	var doors: Array[Vector3] = [
+		Vector3(0, 1, -1.2), Vector3(0, 1, -1.2), Vector3(0, 1, 1.7), Vector3(0, 1, 1.2), Vector3(7.7, 1, 0),
+	]
+	for index in Career.HOMES.size():
+		var home := Home.create(index, grounds[index], doors[index], index < Career.KINGPIN)
+		home.position = Career.HOMES[index]["spot"]
+		add_child(home)
+		if index < Career.KINGPIN:
+			var out := signf(doors[index].z)
+			Greybox.box(home, "Door", Vector3(0, 1.1, doors[index].z + out * 0.27), Vector3(1.3, 2.2, 0.06), Color(0.2, 0.3, 0.22), false)
+	for building in BUILDINGS:
+		if building["name"] == TOWER:
+			var rect: Rect2 = building["rect"]
+			var penthouse := Penthouse.new()
+			penthouse.name = "Penthouse"
+			penthouse.position = Vector3(rect.get_center().x, building["height"], rect.get_center().y)
+			add_child(penthouse)
+			penthouse.build(rect.size, TOWER_LIFT)
+
+
+## The slums have a fence and a dealer of their own, and the industrial
+## estate a dealer, so that a start can be made without crossing the city.
+func _build_trades() -> void:
+	_add_fence_counter(Vector2(101.5, 63.0), Vector2(19, 12))
+	_add_dealer_hatch(Vector2(106, 85), Vector2(10, 20))
+	_add_dealer_hatch(Vector2(96, 23), Vector2(30, 8))
+	for board: Array in [["PAWN SHOP", Vector3(101.5, 3.4, 56.9), "north"],
+			["BLACK MARKET", Vector3(111.1, 3.4, 85), "east"], ["BLACK MARKET", Vector3(111.1, 3.4, 23), "east"]]:
+		var post := Node3D.new()
+		post.position = board[1]
+		add_child(post)
+		Greybox.sign(post, board[0], board[2], Vector2.ZERO, 0.0)
+
+
+func _on_career_changed() -> void:
+	_dispatch.respawn_point = Career.home_spot()
+
+
+func _start_at_home() -> void:
+	var player := get_tree().get_first_node_in_group(&"player") as Player
+	if player != null:
+		player.global_position = Career.home_spot() + Vector3.UP * 0.1
 
 
 func _spawn_pedestrians() -> void:
@@ -639,14 +684,14 @@ func _build_gang_yard() -> void:
 
 
 ## A painted bay where the dealer takes stolen cars.
-func _build_car_drop() -> void:
-	var centre := CAR_DROP.get_center()
+func _build_car_drop(area: Rect2) -> void:
+	var centre := area.get_center()
 	_add_box("CarDropPaint", Vector3(centre.x, 0.01, centre.y),
-		Vector3(CAR_DROP.size.x, 0.02, CAR_DROP.size.y), COLOR_CAR_DROP, false)
+		Vector3(area.size.x, 0.02, area.size.y), COLOR_CAR_DROP, false)
 	var label := Label3D.new()
 	label.text = "CAR DROP"
 	label.font_size = 96
-	label.position = Vector3(CAR_DROP.position.x - 0.3, 2.6, centre.y)
+	label.position = Vector3(area.position.x - 0.3, 2.6, centre.y)
 	label.rotation.y = PI / 2
 	label.double_sided = true
 	add_child(label)
@@ -656,7 +701,7 @@ func _build_car_drop() -> void:
 	drop.collision_layer = 0
 	drop.collision_mask = Car.LAYER
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(CAR_DROP.size.x, 2, CAR_DROP.size.y)
+	shape.size = Vector3(area.size.x, 2, area.size.y)
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
 	drop.add_child(collision)
@@ -783,8 +828,10 @@ func _spawn_police() -> void:
 			dispatch.patrol_routes.append(route)
 	# Reinforcements arrive at the junctions of the street grid.
 	dispatch.spawn_points = Roads.junctions()
-	dispatch.respawn_point = _hideout_spawn
 	add_child(dispatch)
+	_dispatch = dispatch
+	Career.changed.connect(_on_career_changed)
+	_on_career_changed()
 
 
 func _add_box(box_name: String, centre: Vector3, size: Vector3, color: Color, solid := true) -> Node3D:
