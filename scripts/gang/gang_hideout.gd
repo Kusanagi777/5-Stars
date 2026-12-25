@@ -6,9 +6,6 @@ extends Node3D
 ## well as the player. A hideout that has been emptied fills up again after
 ## a while, with more in it than before.
 
-## Nobody is left to guard the place.
-signal cleared
-
 ## Loaded when needed: officers know of gangs, and gangsters are built on
 ## officers, so neither can wait for the other.
 const GANGSTER_SCENE := "res://scenes/gang/gangster.tscn"
@@ -49,8 +46,6 @@ var security := 0
 ## How far from the middle a visitor is trespassing.
 var radius := 8.0
 var worth := 1.0
-## If set, the first of the guards is the boss, and takes this much.
-var boss_health := 0.0
 ## Where each guard walks and where the stash lies, in the world.
 var beats: Array[PackedVector3Array] = []
 var stash_spots := PackedVector3Array()
@@ -101,7 +96,7 @@ func _physics_process(delta: float) -> void:
 				person.queue_free()
 			_fill()
 			_note()
-	elif not _told and not stash_spots.is_empty() and away < radius + TOLD_FROM:
+	elif not _told and away < radius + TOLD_FROM:
 		_told = true
 		get_tree().call_group(&"hud", &"say", "A gang runs this place. Security: %s. About $%d inside" % [SECURITY[security], estimate()], 6.0)
 
@@ -159,9 +154,7 @@ func lost_one() -> void:
 		if _police_wait > 0.0:
 			get_tree().create_timer(_police_wait, false).timeout.connect(_call_police)
 			_police_wait = 0.0
-	if not stash_spots.is_empty():
-		get_tree().call_group(&"hud", &"say", "Nobody is left guarding the stash")
-	cleared.emit()
+	get_tree().call_group(&"hud", &"say", "Nobody is left guarding the stash")
 
 
 ## Back to business as usual.
@@ -215,7 +208,6 @@ func _fill() -> void:
 		var guard: Gangster = (load(GANGSTER_SCENE) as PackedScene).instantiate()
 		guard.hideout = self
 		guard.is_tough = security == 2 and index % 2 == 0
-		guard.boss_health = boss_health if index == 0 else 0.0
 		guard.look = &"civilian" if index % 3 != 2 else &"civilian_b"
 		guard.color = [Color(0.5, 0.08, 0.08), Color(0.12, 0.12, 0.13), Color(0.35, 0.05, 0.08)][index % 3]
 		guard.squad_index = index
@@ -258,7 +250,6 @@ func _took(index: int) -> void:
 	_record().get_or_add("taken", {})[index] = true
 	if _record()["taken"].size() >= mini(STASH.size(), stash_spots.size()):
 		_record()["emptied"] = Time.get_ticks_msec()
-		Career.did(&"gang", global_position)
 		_record()["times"] = int(_record().get("times", 0)) + 1
 		get_tree().call_group(&"hud", &"say", "You have cleaned the gang out. In a while they will have more", 6.0)
 	_note()

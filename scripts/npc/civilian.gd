@@ -106,7 +106,6 @@ func _empty_till(delta: float) -> void:
 	if _handing >= HAND_OVER_TIME * Profile.till_time():
 		_handing = 0.0
 		hand_over.call()
-		Career.did(&"store_robbery", global_position)
 		hand_over = Callable()
 
 

@@ -32,7 +32,7 @@ static func create(home: int, size: Vector2, door: Vector3, has_pad := true) -> 
 	use.position = door
 	use.usable_when = func(_player: Player) -> bool: return made._is_for_sale() or (made._is_owned() and Career.cut >= 1.0)
 	use.dynamic_prompt = func(_player: Player) -> String:
-		return "collect your cut ($%d)" % int(Career.cut) if made._is_owned() \
+		return "collect your cut ($%s)" % UiTheme.grouped(int(Career.cut)) if made._is_owned() \
 			else "buy the %s and move in ($%s)" % [made._title().to_lower(), UiTheme.grouped(Career.HOMES[home]["price"])]
 	use.completed.connect(func(_player: Player) -> void: made._on_used())
 	made.add_child(use)
@@ -72,7 +72,7 @@ func _refresh() -> void:
 		_label.text = "FOR SALE  $%s" % UiTheme.grouped(Career.HOMES[index]["price"])
 		_label.modulate = COLOR_FOR_SALE
 	else:
-		_label.text = "YOUR CUT  $%d" % (int(Career.cut / 100.0) * 100) if Career.cut >= 100.0 else "HOME"
+		_label.text = "YOUR CUT  $%s" % UiTheme.grouped(int(Career.cut / 100.0) * 100) if Career.cut >= 100.0 else "HOME"
 		_label.modulate = UiTheme.CASH_GREEN
 
 
@@ -85,7 +85,7 @@ func _is_owned() -> bool:
 
 
 func _is_for_sale() -> bool:
-	return index == Career.rank + 1 and Career.can_move_up()
+	return index == Career.rank + 1 and not Career.HOMES[index].has("sold_at")
 
 
 func _on_used() -> void:

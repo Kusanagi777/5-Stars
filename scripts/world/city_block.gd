@@ -525,7 +525,6 @@ func _add_dealer_hatch(centre: Vector2, footprint: Vector2) -> void:
 		if _has_captive(player):
 			player.take_carried()
 			Wallet.add_cash(CAPTIVE_PAYOUT)
-			Career.did(&"captive", player.global_position)
 		else:
 			get_tree().call_group(&"shop_screen", &"open_shop"))
 	trade.add_to_group(&"dealer_hatch")

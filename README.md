@@ -173,37 +173,34 @@ Next up is the backlog in the design doc: bigger interiors, verticality, more ve
 ## From the slums to kingpin
 
 You start as a nobody in the Slums and climb to run the city from the top of a
-tower in the City Centre. Each rank has a district and a short list of goals.
-Finish them and a home in the next district goes up for sale; moving in makes
-you the next rank.
+tower in the City Centre. It is purely about money: buy the home in the next
+district and you are the next rank. How you make the money is up to you.
 
-| Rank | District | Goals | Next home |
+| Rank | Home | Price | What the district you leave pays |
 | --- | --- | --- | --- |
-| Nobody | The Slums | Earn $1,500, break into 2 homes there, clean out the gang's yard | Lock-up, $1,500 |
-| Hustler | Industrial Estate | Earn $4,000, sell 3 stolen cars, deliver a captive | Garden flat, $4,000 |
-| Operator | Maple Row | Earn $8,000, break into 5 homes there, shake off a three-star chase | Hideout, $10,000 |
-| Underboss | City Centre | Earn $15,000, rob the corner store, empty the Meridian Trust safe, take Qiu's penthouse | The penthouse |
-| Kingpin | The city | None left | |
+| Nobody | Shack, the Slums | Yours from the start | |
+| Hustler | Lock-up, Industrial Estate | $25,000 | $2,500 a minute |
+| Operator | Garden flat, Maple Row | $250,000 | $12,500 a minute more |
+| Underboss | Hideout, City Centre | $2,000,000 | $40,000 a minute more |
+| Kingpin | Qiu's penthouse, City Centre | $10,000,000 | $100,000 a minute more |
 
-- **Goals** show on the right of the screen when one moves or you stand still,
-  and always on the phone, where Show me where puts a tracked marker on the
-  next one. Earnings count from when the rank began.
+- **What is next** shows on the right of the screen when your money changes or
+  you stand still, and always on the phone, where Show me where puts a tracked
+  marker on it. Money in the bank counts.
 - **Homes** you own are all safe. You wake up at, and start each session from,
   the best one.
-- **Your cut.** Every district you have left behind pays you by the minute:
-  $30, $70, $120 and, as kingpin, $400 more. Collect it at any home; it stops
-  growing after 15 minutes.
+- **Your cut.** Every district you have left behind pays you by the minute while
+  you play. Collect it at any home; it stops growing after 15 minutes.
 - **Your turf.** Crimes reported in those districts bring 25% less heat.
 - **The dealer** keeps better gear and higher upgrade levels for higher ranks.
   What you already own stays yours.
-- **Qiu** lives on the roof of his tower with four guards. With the other goals
-  done, the lift on the south side takes you up. Leave or go down and his crew
-  is back at full strength next time.
+- **Qiu** sells his penthouse at the lift on the south side of his tower, to
+  an Underboss with the money. The lift is yours after that.
 - The Slums now have a fence and a dealer, and the Industrial Estate a dealer
   and a car drop.
 - A save from before this starts as a nobody and keeps its money and gear.
 
-Goals, prices and pay are first guesses to tune, at the top of
+Prices and pay are first guesses to tune, at the top of
 `scripts/core/career.gd`. Homes are in `scripts/world/home.gd` and the tower in
 `scripts/world/penthouse.gd`.
 

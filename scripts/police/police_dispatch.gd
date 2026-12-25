@@ -106,13 +106,12 @@ func report_sighting(position: Vector3, heading := Vector3.ZERO) -> void:
 
 ## Called when an officer completes an arrest, or with `killed` when the
 ## player is shot down. Either way the player loses their loot and a share
-## of their cash and restarts at home.
+## of their cash and restarts at the hideout.
 func bust(killed := false) -> void:
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	gave_up = not killed and player != null and player.is_surrendering
 	var loot_lost := Wallet.loot_value
 	var cash_lost := Wallet.confiscate(SURRENDER_PENALTY if gave_up else CASH_PENALTY)
-	Career.caught()
 	Heat.reset()
 	_since_sighting = INF
 	if player != null:

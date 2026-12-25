@@ -219,10 +219,7 @@ func _build_loot() -> void:
 	_add_valuable("Bonds", "take the bearer bonds", Vector3(inner.x - 1.2, STOREY * 2, far * (inner.y - 6.0)),
 		COLOR_BONDS, 1.5, func() -> void: Wallet.add_loot(BONDS_VALUE), true)
 	var safe := _add_valuable("Safe", "crack the safe", Vector3(inner.x - 1.0, STOREY * 2, _door_sign * (inner.y - 1.0)),
-		COLOR_SAFE, SAFE_TIME, func() -> void:
-			Wallet.add_cash(SAFE_CASH)
-			Career.did(&"trust_safe", global_position),
-		false)
+		COLOR_SAFE, SAFE_TIME, func() -> void: Wallet.add_cash(SAFE_CASH), false)
 	safe.tool_tag = &"lock"
 	# Somebody on the first floor has the code written down by their laptop.
 	var note := SafeCode.create()
