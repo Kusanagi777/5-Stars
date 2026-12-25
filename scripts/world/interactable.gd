@@ -80,6 +80,8 @@ func cancel() -> void:
 
 func complete(player: Player) -> void:
 	cancel()
+	if crime != &"" and crime != &"kidnapping":
+		Profile.job_done(last_crime_id)
 	if one_shot:
 		use_up()
 	completed.emit(player)

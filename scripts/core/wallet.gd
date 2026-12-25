@@ -104,11 +104,13 @@ func deposit() -> void:
 ## Turns all carried loot and marked money into cash and returns the amount paid. With the
 ## place it is sold at, loot in the trunk of a car parked by goes too.
 func sell_loot(at := Vector3.INF) -> int:
-	var paid := loot_value + marked_worth
+	var goods := loot_value
 	if at.is_finite():
 		for car: Car in get_tree().get_nodes_in_group(&"cars"):
 			if car.trunk_count > 0 and car.global_position.distance_to(at) < FENCE_REACH:
-				paid += car.empty_trunk()
+				goods += car.empty_trunk()
+	# What a fence will pay depends on who they think they are dealing with.
+	var paid := roundi(goods * Profile.fence_rate()) + marked_worth
 	marked = 0
 	loot_value = 0
 	loot_count = 0

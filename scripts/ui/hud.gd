@@ -27,8 +27,8 @@ var _warning_left := 0.0
 @onready var _controls: Label = $Controls
 
 const KEYBOARD_HINT := "WASD move   Shift sprint   Ctrl crouch   Space jump or climb   E interact   Tab loadout   M map   P phone   H bandana   Click attack   Right-click aim   R reload   V focus   1-4 draw weapon   Q holster   F cover (hold to surrender)   Hold X weapon wheel   G drop"
-const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Hold Ctrl duck when stopped   H bandana   M map   E get out"
-const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad left/right change weapon, down bandana   View map   X get out"
+const KEYBOARD_DRIVING_HINT := "W accelerate   S brake and reverse   A/D steer   Space handbrake   Right-click aim   Click fire   R reload   1-2 draw side arm   V focus   Hold Ctrl duck when stopped   Click (no gun) shove door   T auto-drive   H bandana   M map   E get out, or jump out at speed"
+const CONTROLLER_DRIVING_HINT := "RT accelerate   LT brake and reverse   Left stick steer   A handbrake   LB aim   RB fire or shove door   R3 reload   L3+R3 focus   Hold B duck when stopped   D-pad left/right change weapon, down bandana   L3 auto-drive   View map   X get out, or jump out at speed"
 const CONTROLLER_HINT := "Left stick move (click to sprint)   Right stick look   A jump or climb   B crouch   X interact   Y loadout   View map   LT aim   RT attack   R3 reload   L3+R3 focus   RB cover (hold to surrender)   Hold LB weapon wheel   D-pad left/right change weapon, up phone, down bandana"
 
 ## True once the last thing the player touched was a controller.
@@ -38,6 +38,10 @@ const VERDICT_TIME := 2.2
 const WHEEL_RADIUS := 170.0
 ## The minimap: its size on screen, and pixels to a metre on foot and at
 ## speed in a car, when it draws back to show more road ahead.
+## Seconds the list of controls stays up after it changes, and how long
+## the player stands still before it comes back.
+const HINT_TIME := 14.0
+const HINT_STILL := 5.0
 const MINIMAP_SIZE := Vector2(256, 164)
 const MINIMAP_ZOOM := 1.05
 const MINIMAP_ZOOM_FAST := 0.45
@@ -45,6 +49,8 @@ const MINIMAP_FAST := 25.0
 var using_controller := false
 
 var _busted_time := 0.0
+var _hints_left := 0.0
+var _still_for := 0.0
 var _hit_left := 0.0
 var _hit_marker: Label
 var _verdict: ColorRect
@@ -71,8 +77,10 @@ func _ready() -> void:
 	_controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_controls.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_controls.add_theme_font_size_override(&"font_size", 12)
-	_controls.modulate.a = 0.75
+	_controls.add_theme_font_size_override(&"font_size", 13)
+	_controls.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_controls.add_theme_constant_override(&"outline_size", 4)
+	_controls.modulate.a = 0.8
 	# A cross that flashes over the crosshair when an attack lands.
 	_hit_marker = Label.new()
 	_hit_marker.text = "x"
@@ -329,6 +337,25 @@ func _update_money() -> void:
 	_money.reset_size()
 
 
+## The list of controls is in the way once it is known. It shows for a
+## while whenever it changes (on foot, at the wheel, another device), and
+## comes back for a player who stands still as if wondering what to press.
+func _update_hints(player: Player) -> void:
+	var delta := get_process_delta_time()
+	var hints := CONTROLLER_HINT if using_controller else KEYBOARD_HINT
+	if player.vehicle != null:
+		hints = CONTROLLER_DRIVING_HINT if using_controller else KEYBOARD_DRIVING_HINT
+	if hints != _controls.text:
+		_controls.text = hints
+		_hints_left = HINT_TIME
+	var still := player.velocity.length() < 0.2 and (player.vehicle == null or absf(player.vehicle.speed) < 0.2)
+	_still_for = _still_for + delta if still else 0.0
+	if _still_for > HINT_STILL:
+		_hints_left = maxf(_hints_left, 1.0)
+	_hints_left = maxf(_hints_left - delta, 0.0)
+	_controls.modulate.a = move_toward(_controls.modulate.a, 0.8 if _hints_left > 0.0 else 0.0, delta * 1.5)
+
+
 ## A number with commas between the thousands.
 func _grouped(amount: int) -> String:
 	var digits := str(absi(amount))
@@ -376,7 +403,7 @@ func _update_witnesses() -> void:
 			Civilian.State.ROUTINE:
 				awareness = maxf(awareness, civilian.perception.awareness)
 			Civilian.State.ALARMED:
-				reporting = reporting or civilian.is_reporting
+				reporting = reporting or (civilian.is_reporting and not civilian.is_held_up)
 
 	var upload_left := INF
 	for cctv: Cctv in get_tree().get_nodes_in_group(&"cctv"):
@@ -393,7 +420,7 @@ func _update_witnesses() -> void:
 		awareness = maxf(awareness, officer.perception.awareness)
 		arrest = maxf(arrest, officer.arrest_progress)
 		taser_aimed = taser_aimed or officer.is_aiming_taser
-		shooting = shooting or officer.is_shooting
+		shooting = shooting or (officer.is_shooting and officer.state == Officer.State.CHASE)
 
 	var player := get_tree().get_first_node_in_group(&"player") as Player
 	var dispatch := get_tree().get_first_node_in_group(&"police_dispatch") as PoliceDispatch
@@ -425,12 +452,9 @@ func _update_witnesses() -> void:
 		_hit_marker.modulate.a = _hit_left / HIT_MARKER_TIME
 		_hit_marker.position = get_viewport().get_visible_rect().size / 2 - _hit_marker.size / 2
 		_update_wheel(combat)
+		_update_hints(player)
 		if player.vehicle != null:
-			_controls.text = CONTROLLER_DRIVING_HINT if using_controller else KEYBOARD_DRIVING_HINT
-		else:
-			_controls.text = CONTROLLER_HINT if using_controller else KEYBOARD_HINT
-		if player.vehicle != null:
-			_weapon.text = "Driving   %d km/h   %s%s%s" % [roundi(absf(player.vehicle.speed) * 3.6), "Burst tyres   " if player.vehicle.tyres_flat else "",
+			_weapon.text = "%s   %d km/h   %s%s%s" % ["Auto" if player.vehicle.auto != null else "Driving", roundi(absf(player.vehicle.speed) * 3.6), "Burst tyres   " if player.vehicle.tyres_flat else "",
 				{&"plain": "Tracker   ", &"live": "Live tracker   "}.get(player.vehicle.tracker, ""), _weapon.text]
 		elif player.carried != null:
 			_weapon.text = "Carrying a %s (%s to drop)" % [
@@ -506,7 +530,7 @@ func _update_witnesses() -> void:
 
 	_notice.visible = notice != ""
 	_notice.text = notice
-	_place(_notice, Vector2(get_viewport().get_visible_rect().size.x / 2, 60), Vector2(0.5, 0))
+	_place(_notice, Vector2(get_viewport().get_visible_rect().size.x / 2, 90), Vector2(0.5, 0))
 	# Jacob asked for the bar that shows a witness noticing a crime to go.
 	# The written notices above still say when someone has seen it.
 	_detection.visible = false

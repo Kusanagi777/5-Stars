@@ -897,6 +897,15 @@ func leave_vehicle() -> void:
 	_interact_latched = true
 
 
+## Out of a moving car: down hard, with the breath and some skin knocked off.
+func tumble(moving: Vector3, damage: float) -> void:
+	velocity = moving
+	model.land(true)
+	_land_slow_left = HARD_LAND_SLOW_TIME
+	Sfx.play(&"jump", -2.0)
+	take_damage(minf(damage, health - 1.0))
+
+
 ## Slings a body over the player's shoulder.
 func pick_up(body: Body) -> void:
 	if carried != null:

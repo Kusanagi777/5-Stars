@@ -26,7 +26,7 @@ const CHUNKS_PER_FRAME := 1
 const FAR_STEP := 4
 const HOLE_RADIUS := (NEAR_CHUNKS - 0.6) * CHUNK_SIZE
 
-const COLOR_GRASS := Color(0.24, 0.31, 0.2)
+const COLOR_GRASS := Color(0.17, 0.215, 0.14)
 const COLOR_EARTH := Color(0.33, 0.3, 0.25)
 const COLOR_ROCK := Color(0.36, 0.35, 0.34)
 const COLOR_SHORE := Color(0.42, 0.39, 0.32)
@@ -37,6 +37,7 @@ static var _heights := PackedFloat32Array()
 ## 1 where the land is holed for a tunnel mouth.
 static var _holes := PackedByteArray()
 static var _columns := 0
+static var _height_texture: ImageTexture
 static var _rows := 0
 
 var _chunks := {}
@@ -96,6 +97,16 @@ static func _load() -> void:
 	for index in _columns * _rows:
 		_heights[index] = (bytes[index * 3] * 256 + bytes[index * 3 + 1]) / HEIGHT_SCALE - HEIGHT_OFFSET
 		_holes[index] = 1 if bytes[index * 3 + 2] > 127 else 0
+
+
+## The heights as a texture, one float a sample, for shaders that need to
+## know where the ground is.
+static func height_texture() -> ImageTexture:
+	_load()
+	if _height_texture == null:
+		_height_texture = ImageTexture.create_from_image(
+			Image.create_from_data(_columns, _rows, false, Image.FORMAT_RF, _heights.to_byte_array()))
+	return _height_texture
 
 
 static func _sample(column: int, row: int) -> float:

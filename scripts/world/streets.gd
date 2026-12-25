@@ -26,6 +26,12 @@ const TUBE_HEIGHT := 5.5
 const ROOF_REACH := 10.0
 const PORTAL_REACH := 14.0
 const PORTAL_RISE := 8.0
+## The least concrete over the mouth, how far the wings stand above the
+## hill behind them, and how many lengths each wing is built in.
+const PORTAL_CROWN := 1.4
+const PORTAL_PARAPET := 0.7
+const PORTAL_PARTS := 4
+const PORTAL_LEAST := 1.2
 const KERB_HEIGHT := 0.14
 const PAVEMENT_WIDTH := 2.0
 ## Sides of the round end put on each run of road.
@@ -59,9 +65,11 @@ const PAINT_TWO_WAY := 1.0
 
 const COLOR_ASPHALT := Color(0.15, 0.15, 0.17)
 const COLOR_DECK := Color(0.2, 0.2, 0.22)
-const COLOR_CONCRETE := Color(0.5, 0.5, 0.48)
-const COLOR_PAVING := Color(0.46, 0.45, 0.42)
-const COLOR_KERB := Color(0.58, 0.58, 0.56)
+const COLOR_CONCRETE := Color(0.4, 0.4, 0.39)
+const COLOR_PAVING := Color(0.39, 0.385, 0.37)
+const COLOR_KERB := Color(0.44, 0.44, 0.43)
+## Over a tunnel mouth, the colour of the worn earth beside a road.
+const COLOR_EARTH := Color(0.3, 0.28, 0.24)
 const COLOR_TUBE := Color(0.34, 0.33, 0.31)
 
 static var _bytes := PackedByteArray()
@@ -141,9 +149,14 @@ render_mode cull_disabled;
 uniform sampler2D tarmac : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D paving : filter_linear_mipmap_anisotropic, repeat_enable;
 void fragment() {
+	// Both sides are drawn, and each is lit as the side it was built to
+	// be: a road seen from above is lit from above whichever way it winds.
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
 	// Mid-grey textures over the road's own colour: slabs on pavements and
 	// paths (the paler surfaces), tarmac on the carriageway.
-	float pale = smoothstep(0.3, 0.42, dot(COLOR.rgb, vec3(0.333)));
+	float pale = smoothstep(0.34, 0.375, dot(COLOR.rgb, vec3(0.333)));
 	vec3 color = COLOR.rgb * mix(texture(tarmac, UV / 4.0).rgb, texture(paving, UV / 2.0).rgb, pale) * 2.0;
 	float paint = COLOR.a;
 	float side = abs(UV.x);
@@ -264,8 +277,13 @@ static func _mesh(key: Vector2i, detailed: bool) -> ArrayMesh:
 						# Over a tunnel mouth the land is holed; this is what is stood on there.
 						var over := up + Vector3.UP * 0.4
 						var wide := ROOF_REACH
-						_quad(vertices, normals, colors, uvs, left - out * wide + over, right + out * wide + over,
-							next_right + next_out * wide + over, next_left - next_out * wide + over, COLOR_CONCRETE)
+						var slab := [left - out * wide + over, right + out * wide + over,
+							next_right + next_out * wide + over, next_left - next_out * wide + over]
+						_quad(vertices, normals, colors, uvs, slab[0], slab[1], slab[2], slab[3], COLOR_EARTH)
+						# Banked down to the land at its edges, so there is no
+						# seeing in under it.
+						_wall(vertices, normals, colors, uvs, slab[0], slab[3], COLOR_EARTH)
+						_wall(vertices, normals, colors, uvs, slab[2], slab[1], COLOR_EARTH)
 				elif (marks ^ was) & TUBE != 0 and detailed:
 					_portal(vertices, normals, colors, uvs, middle if marks & TUBE != 0 else (left + right) / 2,
 						next_out if marks & TUBE != 0 else out, half_width, tube_height)
@@ -349,15 +367,30 @@ static func _pavement(vertices: PackedVector3Array, normals: PackedVector3Array,
 static func _portal(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
 		middle: Vector3, out: Vector3, half_width: float, tube_height: float) -> void:
 	var low := Vector3.DOWN * 2.0
-	var high := Vector3.UP * (tube_height + PORTAL_RISE)
 	var lintel := Vector3.UP * tube_height
+	var crown := tube_height + PORTAL_CROWN
+	# Each wing is only as tall as the hill behind it and stops where the
+	# hill has come down to the road, so nothing stands up on its own.
 	for side: float in [-1.0, 1.0]:
 		var inner: Vector3 = middle + out * half_width * side
-		var outer: Vector3 = middle + out * (half_width + PORTAL_REACH) * side
-		_quad(vertices, normals, colors, uvs, inner + low, inner + high, outer + high, outer + low, COLOR_CONCRETE)
+		var hill_inner := Terrain.height_at(inner.x, inner.z) + PORTAL_PARAPET - inner.y
+		for part in PORTAL_PARTS:
+			var outer: Vector3 = middle + out * (half_width + PORTAL_REACH * (part + 1) / PORTAL_PARTS) * side
+			var hill_outer := Terrain.height_at(outer.x, outer.z) + PORTAL_PARAPET - outer.y
+			# Level-topped lengths that step down with the hill.
+			var top := clampf(maxf(hill_inner, hill_outer), 0.0, tube_height + PORTAL_RISE)
+			if part == 0:
+				top = maxf(top, crown)
+			elif top < PORTAL_LEAST:
+				break
+			_quad(vertices, normals, colors, uvs, inner + low, inner + Vector3.UP * top, outer + Vector3.UP * top, outer + low, COLOR_CONCRETE)
+			inner = outer
+			hill_inner = hill_outer
 	var a := middle - out * half_width
 	var b := middle + out * half_width
-	_quad(vertices, normals, colors, uvs, a + lintel, a + high, b + high, b + lintel, COLOR_CONCRETE)
+	var over_a := maxf(crown, minf(Terrain.height_at(a.x, a.z) + PORTAL_PARAPET - a.y, tube_height + PORTAL_RISE))
+	var over_b := maxf(crown, minf(Terrain.height_at(b.x, b.z) + PORTAL_PARAPET - b.y, tube_height + PORTAL_RISE))
+	_quad(vertices, normals, colors, uvs, a + lintel, a + Vector3.UP * over_a, b + Vector3.UP * over_b, b + lintel, COLOR_CONCRETE)
 
 
 ## One length of tunnel lining: two walls, a sloped haunch above each, and
@@ -403,12 +436,12 @@ static func _lining(vertices: PackedVector3Array, normals: PackedVector3Array, c
 		uvs.append(Vector2(across[index], runs[index]))
 
 
-static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, a: Vector3, b: Vector3) -> void:
+static func _wall(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, a: Vector3, b: Vector3, color := COLOR_CONCRETE) -> void:
 	var foot_a := Terrain.height_at(a.x, a.z)
 	var foot_b := Terrain.height_at(b.x, b.z)
 	if a.y - foot_a < WALL_FROM and b.y - foot_b < WALL_FROM:
 		return
-	_quad(vertices, normals, colors, uvs, a, b, Vector3(b.x, foot_b - 0.5, b.z), Vector3(a.x, foot_a - 0.5, a.z), COLOR_CONCRETE)
+	_quad(vertices, normals, colors, uvs, a, b, Vector3(b.x, foot_b - 0.5, b.z), Vector3(a.x, foot_a - 0.5, a.z), color)
 
 
 ## A square column from under the deck down into the ground or the river bed.
@@ -428,8 +461,12 @@ static func _quad(vertices: PackedVector3Array, normals: PackedVector3Array, col
 		a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	var normal := (c - a).cross(b - a).normalized()
 	var plain := Color(color, PAINT_NONE)
+	# Metres across and up (or across and along, if it lies flat), so the
+	# concrete shows its slabs instead of one flat colour.
+	var flat := absf(normal.y) > 0.7
+	var across := Vector3.RIGHT if flat else Vector3.UP.cross(normal).normalized()
 	for corner: Vector3 in [a, b, c, a, c, d]:
 		vertices.append(corner)
 		normals.append(normal)
 		colors.append(plain)
-		uvs.append(Vector2.ZERO)
+		uvs.append(Vector2(corner.dot(across), corner.z if flat else corner.y))

@@ -41,6 +41,7 @@ from collections import defaultdict
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage, sparse
+from scipy.sparse.linalg import cg
 from scipy.sparse.linalg import spsolve
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +97,10 @@ SHOULDER = 12.0         # level ground kept either side of a road's edge
 UNDER_ROAD = 9.0       # the land is kept below a road this far past its edge
 BANK = 22.0             # and the width of the slope back to the real land
 FAR_CLASSES = ("motorway", "trunk", "primary")
+SETTLE_NEAR = 60.0      # land this close to a road lies as a sheet between the roads
+SETTLE_FAR = 260.0      # and beyond this it keeps the shape the elevation data gives it
+SETTLE_HOLD = 0.05
+SETTLE_CLEAR = 14.0     # bridges and bored tunnels keep their land this far to each side
 ROAD_SETBACK = 2.5      # metres kept clear between a road's edge and a building
 SMALLEST_BUILDING = 30.0
 FAR_BUILDING = 30.0     # buildings this tall are drawn from any distance
@@ -498,6 +503,8 @@ def grade(net: Network, heights: np.ndarray, land: Land) -> None:
     touched = np.isfinite(nearest)
     land.height = np.where(touched, bed + (land.height - bed) * blend, land.height)
     land.height = np.minimum(land.height, lowest)
+    settle(net, heights, land, touched & (nearest <= flat))
+    land.height = np.minimum(land.height, lowest)
 
     # Just inside a tunnel mouth the cutting's slope would lie across the
     # tube. The land is holed there, and the tube gets a wide roof to stand on.
@@ -515,6 +522,54 @@ def grade(net: Network, heights: np.ndarray, land: Land) -> None:
             r1 = min(int((z + reach) / land.cell + land.origin_y) + 2, land.rows)
             near = np.hypot(land.gx[None, c0:c1] - x, land.gz[r0:r1, None] - z) < reach
             land.holes[r0:r1, c0:c1] |= near
+
+
+def settle(net: Network, heights: np.ndarray, land: Land, by_road: np.ndarray) -> None:
+    """Lays the land between roads as a sheet stretched from one road to the
+    next. The elevation data is lumpy in a built-up city (it reads towers as
+    hills), which left streets in trenches and buildings half buried. Far
+    from any road the land keeps its own shape."""
+    rows, columns = land.height.shape
+    before = land.height.copy()
+    # Land that must stay as it is: beside a road, in or beside the rivers,
+    # the old centre's pad, and over a bored tunnel, which needs its hill.
+    fixed = by_road | (before < land.water_level + 1.0)
+    dx = np.maximum(np.maximum(PAD_MIN - land.gx, land.gx - PAD_MAX), 0)[None, :]
+    dz = np.maximum(np.maximum(PAD_MIN - land.gz, land.gz - PAD_MAX), 0)[:, None]
+    fixed |= np.hypot(dx, dz) < PAD_BLEND
+    # Under a bridge the land may be cut down but never filled in.
+    no_fill = np.zeros(fixed.shape, bool)
+    xz = net.xz_array
+    for piece in net.pieces:
+        nodes = np.array(piece["nodes"])
+        if piece["bridge"]:
+            marks, reach, target = nodes, piece["width"] / 2 + SETTLE_CLEAR, no_fill
+        else:
+            marks, reach, target = nodes[piece["tube"]], piece["width"] / 2 + SETTLE_CLEAR, fixed
+        for node in marks:
+            x, z = xz[node]
+            c0 = max(int((x - reach) / land.cell + land.origin_x), 0)
+            c1 = min(int((x + reach) / land.cell + land.origin_x) + 2, columns)
+            r0 = max(int((z - reach) / land.cell + land.origin_y), 0)
+            r1 = min(int((z + reach) / land.cell + land.origin_y) + 2, rows)
+            target[r0:r1, c0:c1] |= np.hypot(land.gx[None, c0:c1] - x, land.gz[r0:r1, None] - z) < reach
+    away = ndimage.distance_transform_edt(~by_road) * land.cell
+    keep = np.clip((away - SETTLE_NEAR) / (SETTLE_FAR - SETTLE_NEAR), 0, 1) ** 2 * SETTLE_HOLD + 1e-4
+    keep[fixed] = 1e4
+    index = np.arange(rows * columns).reshape(rows, columns)
+    pairs = [(index[:, :-1].ravel(), index[:, 1:].ravel()), (index[:-1, :].ravel(), index[1:, :].ravel())]
+    a = np.concatenate([p[0] for p in pairs])
+    b = np.concatenate([p[1] for p in pairs])
+    links = sparse.coo_matrix((np.ones(a.size), (a, b)), shape=(rows * columns,) * 2).tocsr()
+    links = links + links.T
+    system = (sparse.diags(np.asarray(links.sum(axis=1)).ravel() + keep.ravel()) - links).tocsr()
+    preconditioner = sparse.diags(1.0 / system.diagonal())
+    sheet, _ = cg(system, keep.ravel() * before.ravel(), x0=before.ravel(), M=preconditioner, rtol=1e-6, maxiter=4000)
+    sheet = sheet.reshape(rows, columns)
+    land.height = np.where(fixed, before, np.where(no_fill, np.minimum(sheet, before), sheet))
+    moved = np.abs(land.height - before)
+    print(f"  land settled between roads: {(moved > 1).mean() * 100:.0f}% of it moved over 1 m, "
+        f"{(moved > 5).mean() * 100:.0f}% over 5 m, most {moved.max():.0f} m")
 
 
 GRAPH_CELL = 64.0       # metres: road points are filed by square for quick lookup

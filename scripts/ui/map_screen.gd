@@ -233,6 +233,8 @@ func _update_tip(at: Vector2) -> void:
 		for place in CityMap.places:
 			if _view.shows_place(place) and _view.to_screen(place.at).distance_to(at) < 13.0:
 				text = CityMap.PLACE_KINDS[place.kind]["name"]
+				if place.kind == &"gang" and GangHideout.note_at(place.at) != "":
+					text += "   " + GangHideout.note_at(place.at)
 	_tip.visible = text != ""
 	if text != "":
 		_tip.text = text

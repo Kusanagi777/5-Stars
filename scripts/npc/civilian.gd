@@ -83,6 +83,8 @@ const THREAT_DISTANCE := 12.0
 ## Cosine of how squarely the gun must point at someone to threaten them.
 const THREAT_AIM := 0.96
 const CLOSE_MISS := 0.7
+## How near someone has to be to know a psycho when they see one.
+const KNOWN_FACE_RANGE := 6.0
 ## Having seen a gun, people keep moving off this long without looking back.
 const WARY_TIME := 3.0
 ## Staff watch anyone who comes this close to them in their shop.
@@ -101,7 +103,7 @@ func _empty_till(delta: float) -> void:
 		_handing = 0.0
 		return
 	_handing += delta
-	if _handing >= HAND_OVER_TIME:
+	if _handing >= HAND_OVER_TIME * Profile.till_time():
 		_handing = 0.0
 		hand_over.call()
 		hand_over = Callable()
@@ -149,6 +151,10 @@ var _wary_left := 0.0
 var _stagger_left := 0.0
 ## True while this person stands with their hands up in front of a gun.
 var is_held_up := false
+## True for someone who has gone for the player, with fists or a gun.
+var is_fighting: bool:
+	get:
+		return _gun_out or state == State.ALARMED and _reaction() == Temperament.FIGHTER
 ## True once they have handed over what they had.
 var was_robbed := false
 ## True for a witness who has not yet got word to the police.
@@ -311,7 +317,7 @@ func _physics_process(delta: float) -> void:
 			# them: held at gunpoint, the clock stops.
 			at_gunpoint = _held_at_gunpoint()
 			if not at_gunpoint:
-				_state_time += delta * (BUTTON_SPEED if is_staff and nerve == Nerve.BUTTON else 1.0)
+				_state_time += delta * (BUTTON_SPEED if is_staff and nerve == Nerve.BUTTON else 1.0) / Profile.report_time()
 			_empty_till(delta)
 			move = _react_move(delta)
 			_staff_fight(delta)
@@ -477,7 +483,14 @@ func _speak(line: String) -> void:
 ## hand: in earlier games a drawn gun drew no reaction; here people who
 ## see one give it room, and run if it is levelled at them.
 func _wary_move(routine: Vector3) -> Vector3:
-	if _player == null or _player.vehicle != null or not _player.combat.is_armed:
+	if _player == null or _player.vehicle != null:
+		return routine
+	if not _player.combat.is_armed:
+		if flees and not is_staff and not is_thief and Profile.is_feared() and perception.can_see_point(_player.get_aim_point(), KNOWN_FACE_RANGE):
+			# They have seen that face on the news.
+			_noise_position = _player.global_position
+			_enter(State.PANIC)
+			return Vector3.ZERO
 		return routine
 	var distance := global_position.distance_to(_player.global_position)
 	_wary_left -= get_physics_process_delta_time()

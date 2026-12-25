@@ -150,12 +150,29 @@ uniform sampler2D floor_wood : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D floor_tiles : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D floor_stone : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D floor_carpet : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ground_heights : filter_nearest, repeat_disable;
+// The land's grid: which sample is at the world's origin, and metres apart.
+uniform vec3 ground_grid;
 varying vec3 world;
 varying vec3 facing;
+varying vec3 outward;
 varying flat float pick;
+// Walls start this far under the lowest ground their building stands on.
+const float BURIED = 2.0;
+float ground_at(vec2 place) {
+	vec2 at = place / ground_grid.z + ground_grid.xy;
+	ivec2 cell = ivec2(floor(at));
+	vec2 part = at - vec2(cell);
+	float a = texelFetch(ground_heights, cell, 0).r;
+	float b = texelFetch(ground_heights, cell + ivec2(1, 0), 0).r;
+	float c = texelFetch(ground_heights, cell + ivec2(0, 1), 0).r;
+	float d = texelFetch(ground_heights, cell + ivec2(1, 1), 0).r;
+	return mix(mix(a, b, part.x), mix(c, d, part.x), part.y);
+}
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	facing = abs(normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz));
+	outward = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	facing = abs(outward);
 	// The same for every corner of a building, so each keeps one material.
 	pick = fract(dot(COLOR.rgb, vec3(37.0, 57.0, 91.0)));
 }
@@ -187,15 +204,47 @@ void fragment() {
 	} else if (kind > 0.1) {
 		detail = texture(roof, world.xz / 4.0).rgb;
 	}
-	vec2 cell = fract(UV / vec2(3.2, 3.2));
-	float glass = step(0.18, cell.x) * step(cell.x, 0.82) * step(0.3, cell.y) * step(cell.y, 0.8) * outside;
-	float shopfront = step(UV.y, 3.2) * outside;
-	vec2 pane = floor(UV / vec2(3.2, 3.2));
-	float lit = step(0.82, fract(sin(dot(pane, vec2(12.9898, 78.233))) * 43758.5453));
-	vec3 window = mix(vec3(0.1, 0.13, 0.17), vec3(0.75, 0.68, 0.45), lit * 0.6);
-	vec3 wall = mix(COLOR.rgb, COLOR.rgb * 0.55, shopfront) * detail * 2.0;
+	// Storeys are counted from the lowest ground the building stands on, and
+	// a window shows only if all of it is clear of the ground beside it.
+	vec2 storey_uv = vec2(UV.x, UV.y - BURIED) / 3.2;
+	vec2 cell = fract(storey_uv);
+	vec2 pane = floor(storey_uv);
+	float chance = fract(sin(dot(pane, vec2(12.9898, 78.233))) * 43758.5453);
+	float above = world.y - ground_at(world.xz);
+	// Each bay goes by the ground at its middle, so none is half shop.
+	vec2 bay_middle = world.xz + vec2(-outward.z, outward.x) * (0.5 - cell.x) * 3.2;
+	float storey_above = world.y - cell.y * 3.2 - ground_at(bay_middle);
+	// Only upright walls have windows: not canopies, nor what is buried.
+	float windowed = outside * step(facing.y, 0.5) * step(-0.6, storey_above);
+	float shopfront = step(storey_above, 1.0) * windowed;
+	float footing = outside * step(facing.y, 0.5) * step(above, 0.45);
+	vec4 hole = mix(vec4(0.18, 0.82, 0.3, 0.8), vec4(0.07, 0.93, 0.1, 0.74), shopfront);
+	float opening = step(hole.x - 0.035, cell.x) * step(cell.x, hole.y + 0.035) * step(hole.z - 0.035, cell.y) * step(cell.y, hole.w + 0.035) * windowed;
+	float glass = step(hole.x, cell.x) * step(cell.x, hole.y) * step(hole.z, cell.y) * step(cell.y, hole.w) * windowed;
+	glass *= 1.0 - step(abs(cell.x - 0.5), 0.012) * (1.0 - shopfront);
+	float sill = step(hole.z - 0.075, cell.y) * step(cell.y, hole.z - 0.035) * step(hole.x - 0.06, cell.x) * step(cell.x, hole.y + 0.06) * windowed * (1.0 - shopfront);
+	float fascia = step(0.8, cell.y) * step(cell.y, 0.97) * shopfront;
+	float band = step(cell.y, 0.035) * windowed * (1.0 - shopfront);
+	float lit = step(0.82, chance);
+	// Glass darkens towards the foot, as if the sky showed in the top of it,
+	// and some rooms have blinds drawn.
+	vec3 window = mix(vec3(0.07, 0.09, 0.12), vec3(0.2, 0.26, 0.33), smoothstep(hole.z, hole.w, cell.y));
+	window = mix(window, vec3(0.5, 0.48, 0.42), step(chance, 0.14) * step(0.45 + chance, cell.y) * (1.0 - shopfront));
+	window = mix(window, vec3(0.75, 0.68, 0.45), lit * 0.6);
+	vec3 wall = COLOR.rgb * detail * 2.0;
+	vec3 trim = mix(wall * 0.45, vec3(0.62, 0.61, 0.58) * detail * 2.0, step(0.5, pick));
+	wall = mix(wall, wall * 0.78, band);
+	wall = mix(wall, wall * 0.6, shopfront);
+	wall = mix(wall, trim, max(opening, sill));
+	wall = mix(wall, vec3(0.3, 0.3, 0.29) * detail * 2.0, footing);
+	// Each shop's fascia has its own colour.
+	vec3 sign_color = 0.22 + 0.26 * fract(vec3(chance * 7.3, chance * 13.7 + pick, chance * 29.1 + pick * 3.0));
+	wall = mix(wall, sign_color * mix(0.8, 1.0, detail.r), fascia);
+	glass *= 1.0 - footing;
 	ALBEDO = mix(wall, window, glass);
-	ROUGHNESS = mix(0.95, 0.25, glass);
+	EMISSION = vec3(0.75, 0.62, 0.38) * lit * glass * 0.18;
+	SPECULAR = mix(0.5, 0.9, glass);
+	ROUGHNESS = mix(0.95, 0.12, glass);
 }
 """
 	if _bytes.size() < 8:
@@ -215,6 +264,8 @@ static func material(hole_radius: float) -> ShaderMaterial:
 	made.set_shader_parameter(&"hole_radius", hole_radius)
 	for texture in TEXTURES:
 		made.set_shader_parameter(texture, load("res://assets/textures/%s.png" % texture))
+	made.set_shader_parameter(&"ground_heights", Terrain.height_texture())
+	made.set_shader_parameter(&"ground_grid", Vector3(Terrain.ORIGIN.x, Terrain.ORIGIN.y, Terrain.CELL))
 	return made
 
 

@@ -1,6 +1,7 @@
 extends Node
 ## Autoload "SaveGame". Keeps the one persistent save: cash, carried loot,
-## everything owned and equipped, and the map as far as it is explored. It loads when the game starts and
+## everything owned and equipped, the map as far as it is explored, and
+## the criminal profile. It loads when the game starts and
 ## saves by itself a moment after anything changes, and again on quitting.
 ## Heat, the police and the state of the city are not saved: every session
 ## starts fresh on the street.
@@ -29,6 +30,7 @@ func _ready() -> void:
 	Loadout.changed.connect(_mark_dirty)
 	Upgrades.changed.connect(_mark_dirty)
 	CityMap.changed.connect(_mark_dirty)
+	Profile.changed.connect(_mark_dirty)
 
 
 func _process(delta: float) -> void:
@@ -57,6 +59,7 @@ func save_game() -> bool:
 		"loadout": Loadout.to_save(),
 		"upgrades": Upgrades.to_save(),
 		"map": CityMap.to_save(),
+		"profile": Profile.to_save(),
 	}, "\t"))
 	return true
 
@@ -80,6 +83,8 @@ func load_game() -> bool:
 	# Nor a map, from before there was one.
 	var map: Variant = data.get("map")
 	CityMap.from_save(map if map is Dictionary else {})
+	var profile: Variant = data.get("profile")
+	Profile.from_save(profile if profile is Dictionary else {})
 	_dirty = false
 	return true
 
@@ -91,6 +96,7 @@ func new_game() -> void:
 	Loadout.reset()
 	Upgrades.reset()
 	CityMap.reset()
+	Profile.reset()
 	if enabled:
 		save_game()
 	var tree := get_tree()

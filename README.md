@@ -34,6 +34,9 @@ response climbs through five stars.
 | Drive: handbrake | Space | A |
 | Drive: aim a side arm | Right click | Left bumper |
 | Drive: fire | Left click | Right bumper |
+| Drive: shove the door open (no side arm drawn) | Left click | Right bumper |
+| Drive: auto-drive to your marker, on or off | T | Click the left stick |
+| Drive: get out, or jump out at speed | E | X |
 | Free the mouse | Esc (click to capture it again) | |
 
 On-screen prompts follow whichever device you touched last. In the shop, the
@@ -272,6 +275,69 @@ Every price, time and distance here is a first guess to tune.
   wall with its alarm ringing. Knocks and a long drag break it open, or stop
   and break it by hand. Three boxes of marked money spill out. Another
   machine is put in after four minutes.
+
+## Gangs, auto-drive and your reputation
+
+The fifth round of ideas from GTA 6. The prices, times and distances are first
+guesses to tune.
+
+- **Gang hideouts.** There is one in a yard in the Slums (G on the map), and
+  about one mahjong parlour in three in the real city is another. Security is
+  low, medium or high, with two, three or five armed guards, and you are told
+  roughly what is inside as you come near. Stay and they warn you, then shoot
+  after five seconds; walk in with a gun out and they do not wait. Guards can
+  be taken down quietly from behind. Robbing a gang adds no heat, but gunfire
+  brings a patrol, which fights the gang as well. A cleaned-out place fills up
+  again after eight minutes, with more in it each time, up to double
+  (`scripts/gang/gang_hideout.gd`).
+- **Auto-drive.** Track a marker, then press T (click the left stick) and the
+  car follows the route, waiting for people and traffic. The accelerator
+  hurries it, the brake slows it, and steering takes over. It refuses at two
+  stars or more. Where the real streets are too tight it nudges through what
+  blocks it, and after 30 seconds without progress it hands the wheel back
+  (`scripts/vehicles/auto_drive.gd`).
+- **Criminal profile.** How you work makes your name: Professional,
+  Aggressive, Violent or Psycho, shown on the phone and saved. Clean jobs make
+  you a professional: the fence pays 10% more, and witnesses are slower to
+  call and cheaper to pay off. Killing makes you feared: tills empty faster,
+  but witnesses call sooner and cost more, and at worst people run at the
+  sight of your face, the fence pays 10% less and police shoot sooner. It
+  drifts back to the middle while you lie low (`scripts/core/profile.gd`).
+- **Car tricks.** Jump out at speed and take the bruises. Hold the accelerator
+  as you do and the car runs on without you, and police who had lost you go
+  after it. With no side arm drawn, fire shoves the door into whoever is
+  beside you.
+
+## Look and feel pass
+
+No new features: what is there, made to look and play better.
+
+- **Light and air.** Distant buildings fade into haze, the sun is warmer and
+  its shadows softer, and bright things glow a little
+  (`scenes/world/city_block.tscn`). Shading in corners is switched on too; it
+  only shows with the Forward+ renderer.
+- **Real-city roads.** They were lit from underneath, so they looked black and
+  took no shadows. They are lit from above now.
+- **Real-city buildings.** Windows have frames, sills and a bar down the
+  middle, some have blinds drawn, the glass catches the sky, and the ground
+  floor has shop glass under a coloured fascia.
+- **Ground.** Grass and pavements are less glaring.
+- **Land that fits the city.** The height data reads towers as hills, which
+  left streets in trenches and buildings buried to the roof. The land between
+  roads is now a sheet stretched from one road to the next
+  (`settle` in `tools/make_chongqing.py`); far from any road it keeps its own
+  shape.
+- **Buildings that stand on it.** Storeys are counted from the ground, no
+  window or shopfront is drawn below it, and a concrete footing follows the
+  slope along each wall.
+- **Tunnel mouths.** The walls are only as tall as the hill behind them and
+  step down with it, the roof over the mouth is banked to the land, and
+  concrete shows its slabs.
+- **Screen.** The list of controls fades after 14 seconds and comes back when
+  you stand still for five, or when it changes. Notices sit below the cash
+  instead of over it.
+- **Streets.** The real city keeps 18 people and 7 cars round you, up from 12
+  and 5.
 
 ## Interiors and verticality
 

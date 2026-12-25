@@ -1,6 +1,6 @@
 extends CanvasLayer
-## The phone: sends for the player's car, or for a taxi to the marker they
-## are tracking or a place they know. The game is paused while it is out.
+## The phone: sends for the player's car or a taxi to the marker
+## they are tracking or a place they know, and shows their criminal profile. The game is paused while it is out.
 
 const WIDTH := 330.0
 ## The places a taxi can be asked for, nearest of each.
@@ -95,13 +95,16 @@ func _fill(player: Player) -> void:
 			var away := here.distance_to(place.at)
 			var problem := ""
 			if away < 30.0:
-				problem = "You are there"
-			elif Taxi.stop_near(place.at).is_empty():
+				continue  # Already there.
+			if Taxi.stop_near(place.at).is_empty():
 				problem = "No road goes near it"
 			_row("%s   %s" % [place.name, MarkerPin.distance_text(away)], Taxi.fare(here, place.at), problem,
 				_taxi.ride.bind(player, place.at))
 		if CityMap.tracked == null:
 			_note("Track a marker on the map to be taken there.")
+
+	_heading("Criminal profile: %s" % Profile.NAMES[Profile.level])
+	_note(Profile.NOTES[Profile.level])
 
 	for row in _rows.get_children():
 		if row is Button and not row.disabled:
@@ -115,7 +118,7 @@ func _row(text: String, price: int, refusal: String, action: Callable) -> void:
 	if refusal == "" and Wallet.funds < price:
 		refusal = "You cannot afford it"
 	var button := Button.new()
-	button.text = "%s   $%d" % [text, price]
+	button.text = "%s   $%d" % [text, price] if price > 0 else text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.disabled = refusal != ""
 	button.focus_entered.connect(func() -> void: Sfx.play(&"ui_move", -14.0))
